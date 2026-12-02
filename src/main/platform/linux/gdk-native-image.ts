@@ -11,6 +11,10 @@ const handleToPtr = (handle: NativeImageHandle) => (handle === 0n ? null : Numbe
 
 const EMPTY: DecodedImage = { handle: 0n, width: 0, height: 0, empty: true };
 
+const GDK_COLORSPACE_RGB = 0;
+const GDK_INTERP_NEAREST = 0;
+const GDK_INTERP_BILINEAR = 2;
+
 const decodeFromPixbuf = (pixbuf: number | null): DecodedImage => {
   if (pixbuf === null || pixbuf === 0) {
     return EMPTY;
@@ -62,12 +66,57 @@ const decodePath = (path: string): DecodedImage => {
   }
 };
 
+/**
+ * An opaque copy over black, or null when the pixbuf has no alpha. JPEG has no alpha and
+ * gdk-pixbuf 2.44's glycin encoder refuses RGBA outright (the old saver dropped it);
+ * black matches Chromium's toJPEG, which ignores alpha on premultiplied pixels.
+ */
+const flattenAlpha = (pixbuf: Pointer): Pointer | null => {
+  const pixbufFFI = loadGdkPixbufFFI();
+  if (pixbufFFI.symbols.gdk_pixbuf_get_has_alpha(pixbuf) !== 1) {
+    return null;
+  }
+  const width = pixbufFFI.symbols.gdk_pixbuf_get_width(pixbuf);
+  const height = pixbufFFI.symbols.gdk_pixbuf_get_height(pixbuf);
+  const opaque = pixbufFFI.symbols.gdk_pixbuf_new(GDK_COLORSPACE_RGB, 0, 8, width, height);
+  if (opaque === null) {
+    return null;
+  }
+  pixbufFFI.symbols.gdk_pixbuf_fill(opaque, 0x000000ff);
+  pixbufFFI.symbols.gdk_pixbuf_composite(
+    pixbuf,
+    opaque,
+    0,
+    0,
+    width,
+    height,
+    0,
+    0,
+    1,
+    1,
+    GDK_INTERP_NEAREST,
+    255,
+  );
+  return opaque;
+};
+
 /** Encode to `type` ("png"/"jpeg"); `quality` (0-100) applies to JPEG only. */
 const encode = (handle: NativeImageHandle, type: string, quality?: number): Uint8Array => {
-  const pixbuf = handleToPtr(handle);
-  if (pixbuf === null) {
+  const source = handleToPtr(handle);
+  if (source === null) {
     return new Uint8Array(0);
   }
+  const opaque = type === 'jpeg' ? flattenAlpha(source as Pointer) : null;
+  try {
+    return save(opaque ?? source, type, quality);
+  } finally {
+    if (opaque !== null) {
+      loadGObjectFFI().symbols.g_object_unref(opaque);
+    }
+  }
+};
+
+const save = (pixbuf: Pointer | number, type: string, quality?: number): Uint8Array => {
   const pixbufFFI = loadGdkPixbufFFI();
   const glib = loadGlibFFI();
 
@@ -106,9 +155,6 @@ const encode = (handle: NativeImageHandle, type: string, quality?: number): Uint
   glib.symbols.g_free(Number(outPtr) as Parameters<typeof glib.symbols.g_free>[0]);
   return copy;
 };
-
-/** `GdkInterpType` BILINEAR. */
-const GDK_INTERP_BILINEAR = 2;
 
 const resize = (handle: NativeImageHandle, width: number, height: number): DecodedImage => {
   const pixbuf = handleToPtr(handle);
