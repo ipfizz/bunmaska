@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       webkit_tag:
-        description: 'WebKit git tag to build (STABLE train only - even minor, e.g. wpewebkit-2.52.5)'
+        description: 'WebKit git tag to build (STABLE train only - even minor, e.g. wpewebkit-2.54.4)'
         required: true
-        default: 'wpewebkit-2.52.5'
+        default: 'wpewebkit-2.54.4'
       rev:
         description: 'Build revision; bump it to rebuild a tag (a published engine id never changes)'
         required: false
@@ -36,6 +36,10 @@ on:
         description: 'LLVM version for clang-cl (older WebKit trains may need an older clang)'
         required: false
         default: '20.1.8'
+      attempt:
+        description: 'Set by the continue job: a build out of time re-dispatches itself and resumes from the sccache cache'
+        required: false
+        default: '1'
   push:
     branches: [feat/windows-engine]
 
@@ -52,11 +56,12 @@ jobs:
     timeout-minutes: 350
     outputs:
       engine_id: ${{ steps.id.outputs.engine_id }}
+      complete: ${{ steps.build.outputs.complete }}
     env:
       # Hosted engines track the STABLE WPE train only (even minor; WSAs land
       # there). Development tags (odd minor) are for local experiments, never
       # the feed.
-      WEBKIT_TAG: ${{ github.event.inputs.webkit_tag || 'wpewebkit-2.52.5' }}
+      WEBKIT_TAG: ${{ github.event.inputs.webkit_tag || 'wpewebkit-2.54.4' }}
       ENGINE_REV: ${{ github.event.inputs.rev || 'bunmaska1' }}
       # Short build-output root (WebKit honours WEBKIT_OUTPUTDIR): vcpkg's ICU build
       # generates pathologically deep try-compile object paths that blow past
@@ -64,6 +69,14 @@ jobs:
       WEBKIT_OUTPUTDIR: C:\wkb
       LLVM_VER: ${{ github.event.inputs.llvm || '20.1.8' }}
       LLVM_DIR: C:\llvm\clang+llvm-${{ github.event.inputs.llvm || '20.1.8' }}-x86_64-pc-windows-msvc
+      # One full build does not fit the 6 h job cap on a 4-core runner. Every compile goes
+      # through sccache (CMake reads these launcher env vars); a build that runs out of its
+      # budget saves the cache and the continue job re-dispatches it to resume from there.
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      SCCACHE_DIR: C:\sccache
+      SCCACHE_CACHE_SIZE: 8G
+      BUILD_BUDGET_MIN: '270'
     steps:
       - name: Checkout bunmaska
         uses: actions/checkout@v4
@@ -100,8 +113,9 @@ jobs:
       # 2-byte "no" stub, which broke every build at Expand-Archive.
       - name: Install build tools (ninja, perl, ruby, gperf)
         run: |
-          choco install -y ninja strawberryperl ruby gperf
+          choco install -y ninja strawberryperl ruby gperf sccache
           gperf --version | Select-Object -First 1
+          sccache --version
         shell: pwsh
 
       # WinCairo builds with clang-cl (the find_library for clang_rt.builtins
@@ -118,6 +132,24 @@ jobs:
           tar.exe -xf "$env:TEMP\llvm.tar.xz" -C C:\llvm
         shell: pwsh
 
+      - name: Restore the compile cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\sccache
+          key: sccache-wincairo-${{ env.WEBKIT_TAG }}-${{ github.run_id }}
+          restore-keys: |
+            sccache-wincairo-${{ env.WEBKIT_TAG }}-
+            sccache-wincairo-
+
+      - name: Restore the vcpkg binary cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-wincairo-${{ env.WEBKIT_TAG }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-wincairo-${{ env.WEBKIT_TAG }}-
+            vcpkg-wincairo-
+
       - name: Set up MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -127,21 +159,54 @@ jobs:
       # on the broken dev-tooling target, so a follow-up `ninja -k 0` finishes the
       # product DLLs. clang-cl is the compiler (CC/CXX); gperf + clang on PATH.
       - name: Build WebKit (WinCairo, Release, clang-cl)
+        id: build
         working-directory: C:\WebKit
         env:
           CC: ${{ env.LLVM_DIR }}\bin\clang-cl.exe
           CXX: ${{ env.LLVM_DIR }}\bin\clang-cl.exe
         run: |
           $env:Path = "$env:LLVM_DIR\bin;$env:Path"
-          perl Tools/Scripts/build-webkit --wincairo --release
-          if (-not (Test-Path "$env:WEBKIT_OUTPUTDIR\Release\bin\WebKit2.dll")) {
-            Write-Host "finishing past the dev-tooling target with ninja -k 0 ..."
-            ninja -C "$env:WEBKIT_OUTPUTDIR\Release" -k 0
+          $deadline = (Get-Date).AddMinutes([int]$env:BUILD_BUDGET_MIN)
+          # Runs one build command until the shared deadline; $false means it ran out of time.
+          function Invoke-Budgeted([string]$file, [string[]]$arguments) {
+            $p = Start-Process -FilePath $file -ArgumentList $arguments -NoNewWindow -PassThru
+            $null = $p.Handle
+            $left = [int][Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
+            if ($p.WaitForExit($left)) { return $true }
+            taskkill /T /F /PID $p.Id | Out-Null
+            return $false
           }
-          if (-not (Test-Path "$env:WEBKIT_OUTPUTDIR\Release\bin\WebKit2.dll")) {
+          $dll = "$env:WEBKIT_OUTPUTDIR\Release\bin\WebKit2.dll"
+          $inTime = Invoke-Budgeted 'perl' @('Tools/Scripts/build-webkit', '--wincairo', '--release')
+          if ($inTime -and -not (Test-Path $dll)) {
+            Write-Host "finishing past the dev-tooling target with ninja -k 0 ..."
+            $inTime = Invoke-Budgeted 'ninja' @('-C', "$env:WEBKIT_OUTPUTDIR\Release", '-k', '0')
+          }
+          sccache --show-stats
+          sccache --stop-server
+          if (Test-Path $dll) {
+            "complete=true" >> $env:GITHUB_OUTPUT
+          } elseif (-not $inTime) {
+            Write-Host "::warning::build budget spent; the continue job resumes from the compile cache"
+            "complete=false" >> $env:GITHUB_OUTPUT
+          } else {
             Write-Error "WebKit2.dll was not produced"; exit 1
           }
         shell: pwsh
+
+      - name: Save the compile cache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\sccache
+          key: sccache-wincairo-${{ env.WEBKIT_TAG }}-${{ github.run_id }}
+
+      - name: Save the vcpkg binary cache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-wincairo-${{ env.WEBKIT_TAG }}-${{ github.run_id }}
 
       # A failed CMake probe (e.g. the atomics check) only explains itself in
       # CMakeError.log, which dies with the runner - surface it in the job log.
@@ -159,6 +224,7 @@ jobs:
 
       # Relocate the from-source closure (Release/bin) into the store, mark installed.
       - name: Relocate into the engine store
+        if: steps.build.outputs.complete == 'true'
         run: |
           $store = "$env:RUNNER_TEMP\store"
           & bunmaska/tools/engine/build-wincairo-windows.ps1 `
@@ -169,16 +235,19 @@ jobs:
         shell: pwsh
 
       - uses: oven-sh/setup-bun@v2
+        if: steps.build.outputs.complete == 'true'
         with:
           bun-version-file: bunmaska/.bun-version
 
       - name: Install bun deps
+        if: steps.build.outputs.complete == 'true'
         working-directory: bunmaska
         run: bun install --frozen-lockfile
 
       # Prove the relocated engine works resolved purely from the store (no
       # BUNMASKA_WEBKIT_PATH): a real BrowserWindow + executeJavaScript.
       - name: Prove it loads from the store
+        if: steps.build.outputs.complete == 'true'
         working-directory: bunmaska
         env:
           BUNMASKA_ENGINES_PATH: ${{ runner.temp }}\store
@@ -190,6 +259,7 @@ jobs:
         shell: pwsh
 
       - name: Upload the engine artifact
+        if: steps.build.outputs.complete == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.id.outputs.engine_id }}
@@ -199,6 +269,7 @@ jobs:
   publish:
     name: pack, sign and publish the engine
     needs: build
+    if: needs.build.outputs.complete == 'true'
     runs-on: windows-2022
     timeout-minutes: 30
     # Configure required reviewers on this environment: it gates every use of the key.
@@ -253,3 +324,24 @@ jobs:
         run: |
           bun tools/engine/publish-engine-r2.ts "$env:RUNNER_TEMP\feed" "$env:ENGINE_ID" --bucket bunmaska-engines
         shell: pwsh
+
+  # The only job holding actions:write, and it runs nothing from WebKit or vcpkg.
+  continue:
+    name: resume an out-of-time build
+    needs: build
+    if: always() && needs.build.outputs.complete == 'false' && fromJSON(github.event.inputs.attempt || '1') < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-dispatch the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.webkit_tag || 'wpewebkit-2.54.4' }}
+          REV: ${{ github.event.inputs.rev || 'bunmaska1' }}
+          LLVM: ${{ github.event.inputs.llvm || '20.1.8' }}
+          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+        run: |
+          gh workflow run build-engine-windows.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f webkit_tag="$TAG" -f rev="$REV" -f llvm="$LLVM" -f attempt="$((ATTEMPT + 1))"

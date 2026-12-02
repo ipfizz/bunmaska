@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Apply Bunmaska's WinCairo build patches to a WebKit checkout (idempotent).
 
-The only patch we currently carry is a Windows command-line-length fix: WebKit's
+Two patches. First, no debug info: OptionsMSVC.cmake forces /Zi + /DEBUG on Release, which
+slows every compile and link, defeats sccache (it cannot cache /Zi objects), and buys PDBs a
+hosted engine never ships. Second, a Windows command-line-length fix: WebKit's
 `generate-serializers` custom command passes ~300 absolute `.serialization.in`
 paths inline, which (run via a cmd `.bat` wrapper) overflows Windows' ~8191-char
 command-line limit and aborts the build. We route those inputs through a response
@@ -10,7 +12,7 @@ sys.argv and passes the list bare; 2.53+ uses argparse and --split-by-directory)
 so the Python patch is two-mode and the CMake patch is line-based: it rewrites
 whatever `COMMAND ... generate-serializers.py ...` line carries the inline list.
 
-A build-only patch: it does not change the produced binary's behaviour. Usage:
+Build-only patches: they do not change the produced binary's behaviour. Usage:
 
     python patch-webkit-wincairo.py <path-to-webkit-checkout>
 
@@ -100,12 +102,35 @@ def patch_cmake(cml: Path) -> None:
     print("  patched: CMakeLists.txt (@rsp command + response-file generation)")
 
 
+DEBUG_INFO_EDITS = (
+    ("MSVC_ADD_COMPILE_OPTIONS(/Zi /GS)", "MSVC_ADD_COMPILE_OPTIONS(/GS)"),
+    ("add_link_options(/DEBUG /OPT:NOICF /OPT:REF)", "add_link_options(/OPT:NOICF /OPT:REF)"),
+)
+
+
+def patch_debug_info(opts: Path) -> None:
+    """Drop /Zi and /DEBUG from Release. A missing anchor only warns: the build still works,
+    just slower and uncached."""
+    text = opts.read_text(encoding="utf-8")
+    for before, after in DEBUG_INFO_EDITS:
+        if before in text:
+            text = text.replace(before, after, 1)
+            print(f"  patched: {opts.name}: {after}")
+        elif after in text:
+            print(f"  already patched: {opts.name}: {after}")
+        else:
+            print(f"  WARNING: {before!r} not found in {opts.name}; building with debug info")
+    opts.write_text(text, encoding="utf-8")
+
+
 def main(webkit: Path) -> None:
     gen = webkit / "Source/WebKit/Scripts/generate-serializers.py"
     cml = webkit / "Source/WebKit/CMakeLists.txt"
-    for p in (gen, cml):
+    opts = webkit / "Source/cmake/OptionsMSVC.cmake"
+    for p in (gen, cml, opts):
         if not p.exists():
             raise SystemExit(f"FATAL: {p} not found; is this a WebKit checkout?")
+    patch_debug_info(opts)
     patch_generator(gen)
     patch_cmake(cml)
 
