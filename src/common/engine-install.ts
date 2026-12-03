@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { withLock } from './engine-lock';
+import { errorCode, withLock } from './engine-lock';
 import {
   assertSafeEngineId,
   engineDir,
@@ -37,6 +37,40 @@ export type InstallDeps = {
 
 export type InstallResult = { readonly id: string; readonly installed: boolean };
 
+/** Errors a Windows rename hits while an antivirus scan still holds the freshly written DLLs. */
+const SCAN_HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+export type RenameRetry = {
+  readonly platform?: NodeJS.Platform;
+  readonly rename?: (from: string, to: string) => void;
+  readonly delayMs?: number;
+};
+
+/** `renameSync`, retried for about 4.5 s on Windows while a scan holds the tree. */
+export const renameWithRetry = async (
+  from: string,
+  to: string,
+  opts: RenameRetry = {},
+): Promise<void> => {
+  const rename = opts.rename ?? renameSync;
+  const delayMs = opts.delayMs ?? 100;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      const retry =
+        (opts.platform ?? process.platform) === 'win32' &&
+        attempt < 10 &&
+        SCAN_HELD.has(errorCode(error) ?? '');
+      if (!retry) {
+        throw error;
+      }
+      await Bun.sleep(attempt * delayMs);
+    }
+  }
+};
+
 /** Swap populated staging into place under the store lock; the slow extract/copy ran outside it. */
 const swapIn = async (
   root: string,
@@ -57,7 +91,7 @@ const swapIn = async (
     }
     const dest = engineDir(root, id);
     rmSync(dest, { recursive: true, force: true }); // clear a partial prior install
-    renameSync(staging, dest);
+    await renameWithRetry(staging, dest);
     writeFileSync(markerPath(root, id), `${new Date().toISOString()}\n`);
     onMarker?.();
     return { id, installed: true };

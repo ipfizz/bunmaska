@@ -6,6 +6,7 @@ import {
   installFromDir,
   installFromSource,
   type InstallSource,
+  renameWithRetry,
 } from '../../../src/common/engine-install';
 import { engineDir, isInstalled, verifyEngine } from '../../../src/common/engine-store';
 import { fakeExtract, fakeSource, ID, ID2, makeEngineDir } from '../../helpers/engine-fixtures';
@@ -173,5 +174,32 @@ describe('installFromDir', () => {
     writeFileSync(join(src, 'engine.json'), `\uFEFF${manifest}`);
     const result = await installFromDir(root, src);
     expect(result).toEqual({ id: ID, installed: true });
+  });
+});
+
+describe('renameWithRetry', () => {
+  const busyTwice = () => {
+    let calls = 0;
+    const rename = (): void => {
+      calls += 1;
+      if (calls < 3) {
+        throw Object.assign(new Error('held by a scan'), { code: 'EPERM' });
+      }
+    };
+    return { rename, calls: () => calls };
+  };
+
+  test('retries a Windows rename that an antivirus scan briefly holds', async () => {
+    const fs = busyTwice();
+    await renameWithRetry('a', 'b', { platform: 'win32', rename: fs.rename, delayMs: 0 });
+    expect(fs.calls()).toBe(3);
+  });
+
+  test('fails at once off Windows, where the same error is real', async () => {
+    const fs = busyTwice();
+    await expect(
+      renameWithRetry('a', 'b', { platform: 'darwin', rename: fs.rename, delayMs: 0 }),
+    ).rejects.toThrow('held by a scan');
+    expect(fs.calls()).toBe(1);
   });
 });
