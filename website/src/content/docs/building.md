@@ -141,7 +141,7 @@ export default defineConfig({
 With that block in place:
 
 - **`bunmaska dev`** builds the renderer up front, then **rebuilds and live-reloads** the open windows when you edit anything under the renderer entry's directory - a React component edit no longer restarts the whole app. A broken edit prints the bundler error and keeps the dev loop alive.
-- **`bunmaska build`** builds the renderer first and ships the output as a `renderer/` directory beside the executable, on all three platforms. In dev the output stays in `outDir` (`dist/renderer` by default) under the project, so point `loadFile` at whichever applies:
+- **`bunmaska build`** builds the renderer first and ships the output as a `renderer/` directory with the app's other files, on all three platforms. In dev the output stays in `outDir` (`dist/renderer` by default) under the project, so point `loadFile` at whichever applies:
 
 ```ts
 import { join } from 'node:path';
