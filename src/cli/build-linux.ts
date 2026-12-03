@@ -1,7 +1,6 @@
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   rmSync,
@@ -12,13 +11,7 @@ import { dirname, join, posix } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import {
-  bundlePreloadAssets,
-  copyAppAssets,
-  sourceDirDefine,
-  writeAppManifest,
-} from './app-assets';
-import { runTool } from './run-tool';
+import { compileApp, stageAppPayload } from './build-common';
 import { packageDeb, tarGz } from './deb';
 
 export type LinuxLayout = {
@@ -71,19 +64,6 @@ export const buildDesktopEntry = (opts: DesktopEntryOptions): string =>
     '',
   ].join('\n');
 
-const compileLinuxBinary = async (entry: string, outfile: string, arch: Arch): Promise<void> => {
-  await runTool('bun build --compile', [
-    process.execPath,
-    'build',
-    entry,
-    '--compile',
-    `--target=bun-linux-${arch}`,
-    ...sourceDirDefine(entry),
-    '--outfile',
-    outfile,
-  ]);
-};
-
 export type BuildLinuxAppOptions = {
   /** A built renderer directory to ship as `renderer/` beside the executable. */
   readonly rendererDir?: string;
@@ -132,17 +112,10 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   mkdirSync(dirname(layout.desktopPath), { recursive: true });
 
   const arch = opts.arch ?? currentArch();
-  await compileLinuxBinary(opts.entry, layout.binPath, arch);
+  await compileApp(opts.entry, layout.binPath, [`--target=bun-linux-${arch}`]);
   chmodSync(layout.binPath, 0o755);
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);
-
-  const assetsDir = dirname(layout.binPath);
-  copyAppAssets(opts.entry, assetsDir);
-  bundlePreloadAssets(opts.entry, assetsDir, opts.preloads);
-  writeAppManifest(assetsDir, opts.entry, opts.name, version, opts.channel);
-  if (opts.rendererDir !== undefined) {
-    cpSync(opts.rendererDir, join(assetsDir, 'renderer'), { recursive: true });
-  }
+  stageAppPayload(dirname(layout.binPath), { ...opts, version });
 
   writeFileSync(
     layout.desktopPath,

@@ -1,26 +1,12 @@
-import {
-  copyFileSync,
-  cpSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
-import {
-  bundlePreloadAssets,
-  copyAppAssets,
-  sourceDirDefine,
-  writeAppManifest,
-} from './app-assets';
+import { compileApp, stageAppPayload } from './build-common';
 import { type BuildDmg, buildDmg } from './mac-dmg';
 import { codesignApp, type SignApp } from './mac-codesign';
 import { type ConvertIcon, convertPngToIcns } from './mac-icon';
 import { buildInfoPlist } from './mac-plist';
-import { runTool } from './run-tool';
 
 export const defaultBundleId = (name: string): string => `com.bunmaska.${slugifyName(name)}`;
 
@@ -80,17 +66,6 @@ export type BuildMacAppOptions = {
   readonly channel?: string;
 };
 
-const compileBinary = (entry: string, outfile: string): Promise<void> =>
-  runTool('bun build --compile', [
-    process.execPath,
-    'build',
-    entry,
-    '--compile',
-    ...sourceDirDefine(entry),
-    '--outfile',
-    outfile,
-  ]);
-
 export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => {
   const out = opts.out ?? process.cwd();
   const bundleId = opts.id ?? defaultBundleId(opts.name);
@@ -102,15 +77,9 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
   mkdirSync(layout.macosDir, { recursive: true });
   mkdirSync(layout.resourcesDir, { recursive: true });
 
-  await compileBinary(opts.entry, layout.executablePath);
+  await compileApp(opts.entry, layout.executablePath);
   chmodSync(layout.executablePath, 0o755);
-
-  copyAppAssets(opts.entry, layout.macosDir);
-  bundlePreloadAssets(opts.entry, layout.macosDir, opts.preloads);
-  writeAppManifest(layout.macosDir, opts.entry, opts.name, version, opts.channel);
-  if (opts.rendererDir !== undefined) {
-    cpSync(opts.rendererDir, join(layout.macosDir, 'renderer'), { recursive: true });
-  }
+  stageAppPayload(layout.macosDir, { ...opts, version });
 
   let iconFile: string | undefined;
   if (opts.icon !== undefined) {

@@ -14,14 +14,8 @@ import { join } from 'node:path';
 import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import {
-  bundlePreloadAssets,
-  copyAppAssets,
-  sourceDirDefine,
-  writeAppManifest,
-} from './app-assets';
+import { compileArgs, numericVersion, stageAppPayload } from './build-common';
 import { runTool } from './run-tool';
-import { numericVersion } from './build-common';
 import { buildZipArchive, type ZipEntry } from './zip';
 
 export type WindowsLayout = {
@@ -61,34 +55,24 @@ export const buildCompileArgs = (
   meta: WindowsMetadata,
   host: Platform = currentPlatform(),
 ): string[] => {
-  const args = [
-    'build',
-    entry,
-    '--compile',
-    '--target=bun-windows-x64',
-    ...sourceDirDefine(entry),
-    '--outfile',
-    outfile,
-  ];
   // Shrink the binary WITHOUT mangling identifiers: mangling would rename the user
   // app's functions/classes, breaking Function.name, instanceof-by-name, and stack
   // traces at runtime. Whitespace + syntax minification keeps the size win safely.
-  args.push('--minify-whitespace', '--minify-syntax');
+  const extra = ['--target=bun-windows-x64', '--minify-whitespace', '--minify-syntax'];
   if (meta.hideConsole) {
-    args.push('--windows-hide-console');
+    extra.push('--windows-hide-console');
   }
   // Bun rejects every other --windows-* flag unless it runs on Windows (Bun 1.4.2).
-  if (host !== 'windows') {
-    return args;
+  if (host === 'windows') {
+    extra.push('--windows-title', meta.title);
+    extra.push('--windows-publisher', meta.publisher);
+    extra.push('--windows-version', meta.version);
+    extra.push('--windows-description', meta.description);
+    if (meta.icon !== undefined) {
+      extra.push('--windows-icon', meta.icon);
+    }
   }
-  args.push('--windows-title', meta.title);
-  args.push('--windows-publisher', meta.publisher);
-  args.push('--windows-version', meta.version);
-  args.push('--windows-description', meta.description);
-  if (meta.icon !== undefined) {
-    args.push('--windows-icon', meta.icon);
-  }
-  return args;
+  return compileArgs(entry, outfile, extra);
 };
 
 const compileWindowsBinary = async (
@@ -189,18 +173,7 @@ export const buildWindowsApp = async (
   };
   await compileWindowsBinary(opts.entry, layout.exePath, meta);
 
-  copyAppAssets(opts.entry, layout.appDir);
-  bundlePreloadAssets(opts.entry, layout.appDir, opts.preloads);
-  writeAppManifest(
-    layout.appDir,
-    opts.entry,
-    opts.name,
-    opts.version ?? BUNMASKA_VERSION,
-    opts.channel,
-  );
-  if (opts.rendererDir !== undefined) {
-    cpSync(opts.rendererDir, join(layout.appDir, 'renderer'), { recursive: true });
-  }
+  stageAppPayload(layout.appDir, { ...opts, version: opts.version ?? BUNMASKA_VERSION });
 
   writeFileSync(layout.engineIdPath, `${opts.engineId ?? 'system'}\n`);
 

@@ -1,7 +1,16 @@
 /** Steps every `bunmaska build` target shares. */
 
+import { cpSync } from 'node:fs';
+import { join } from 'node:path';
 import { classifyPin } from '../common/engine-id';
 import type { Arch, Platform } from '../common/platform';
+import {
+  bundlePreloadAssets,
+  copyAppAssets,
+  sourceDirDefine,
+  writeAppManifest,
+} from './app-assets';
+import { runTool } from './run-tool';
 
 /**
  * Info.plist and a Windows VERSIONINFO accept only numeric `major.minor.patch`:
@@ -31,3 +40,47 @@ export const resolveBuildEngineId = (
   webkitPin !== undefined && classifyPin(webkitPin, target).kind === 'usable'
     ? webkitPin
     : 'system';
+
+/** The `bun build --compile` argv after the Bun binary; `extra` (target, minify) follows `--compile`. */
+export const compileArgs = (
+  entry: string,
+  outfile: string,
+  extra: readonly string[] = [],
+): string[] => [
+  'build',
+  entry,
+  '--compile',
+  ...extra,
+  ...sourceDirDefine(entry),
+  '--outfile',
+  outfile,
+];
+
+/** Compiles with the running Bun, never whichever `bun` is first on PATH. */
+export const compileApp = (
+  entry: string,
+  outfile: string,
+  extra: readonly string[] = [],
+): Promise<void> =>
+  runTool('bun build --compile', [process.execPath, ...compileArgs(entry, outfile, extra)]);
+
+export type AppPayload = {
+  readonly entry: string;
+  readonly name: string;
+  readonly version: string;
+  readonly channel?: string;
+  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
+  readonly preloads?: readonly string[];
+  /** A built renderer directory, shipped as `renderer/`. */
+  readonly rendererDir?: string;
+};
+
+/** Everything the app reads at runtime besides the executable, written into `destination`. */
+export const stageAppPayload = (destination: string, payload: AppPayload): void => {
+  copyAppAssets(payload.entry, destination);
+  bundlePreloadAssets(payload.entry, destination, payload.preloads);
+  writeAppManifest(destination, payload.entry, payload.name, payload.version, payload.channel);
+  if (payload.rendererDir !== undefined) {
+    cpSync(payload.rendererDir, join(destination, 'renderer'), { recursive: true });
+  }
+};
