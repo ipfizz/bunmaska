@@ -25,14 +25,14 @@ export type DefaultDevOptions = {
 
 export const defaultDevDeps = (cwd: string, options: DefaultDevOptions): DevDeps => ({
   spawn: (entry, opts) => {
-    // BUNMASKA_DEV turns on the app's stdin reload listener; BUNMASKA_DEV_RESTART
-    // shows a respawned window without stealing focus from the editor.
+    // BUNMASKA_DEV (this pid) turns on the child's stdin reload listener, and only the child's;
+    // BUNMASKA_DEV_RESTART shows a respawned window without stealing focus from the editor.
     const proc = Bun.spawn([process.execPath, 'run', entry], {
       cwd,
       env: {
         ...process.env,
         ...options.env,
-        BUNMASKA_DEV: '1',
+        BUNMASKA_DEV: String(process.pid),
         BUNMASKA_DEV_STATE: resolve(cwd, DEV_STATE_FILE),
         ...(opts?.restart ? { BUNMASKA_DEV_RESTART: '1' } : {}),
       },

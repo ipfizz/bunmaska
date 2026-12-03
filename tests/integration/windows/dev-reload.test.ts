@@ -4,7 +4,7 @@ import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webk
 
 /**
  * Windows + engine only. Proves `bunmaska dev`'s live-reload end-to-end: with
- * BUNMASKA_DEV=1 a `reload` command written on the child's stdin reloads the open
+ * BUNMASKA_DEV naming its parent a `reload` command written on its stdin reloads the open
  * window's page in place (a second navigation), with no process restart — the
  * supervisor sends exactly this for a renderer-only change.
  *
@@ -16,7 +16,7 @@ describe.skipIf(!hasEngine)('Windows dev live-reload', () => {
   test('a reload command on stdin reloads the page in place', async () => {
     const fixture = `${import.meta.dir}/fixtures/dev-reload-probe.ts`;
     const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env, BUNMASKA_DEV: '1' },
+      env: { ...process.env, BUNMASKA_DEV: String(process.pid) },
       stdin: 'pipe',
       stdout: 'pipe',
       stderr: 'pipe',

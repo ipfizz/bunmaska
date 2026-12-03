@@ -429,7 +429,7 @@ describe('defaultDevDeps', () => {
         `import { startDevReload } from ${JSON.stringify(devReload)};`,
         'const deadline = setTimeout(() => process.exit(2), 5000);',
         'startDevReload(() => {',
-        "  writeFileSync('reloaded.txt', process.env.BUNMASKA_DEV ?? '');",
+        "  writeFileSync('reloaded.txt', process.env.BUNMASKA_DEV + ':' + process.ppid);",
         '  clearTimeout(deadline);',
         '  process.exit(0);',
         '});',
@@ -442,6 +442,7 @@ describe('defaultDevDeps', () => {
     }).spawn('app.ts');
     child.reload();
     expect(await child.exited).toBe(0);
-    expect(readFileSync(join(p.dir, 'reloaded.txt'), 'utf8')).toBe('1');
+    // The child knows it is the supervised one: BUNMASKA_DEV names its parent.
+    expect(readFileSync(join(p.dir, 'reloaded.txt'), 'utf8')).toBe(`${process.pid}:${process.pid}`);
   });
 });

@@ -6,6 +6,15 @@ export const DEV_RELOAD_COMMAND = 'reload';
 /** True in a dev respawn: windows show without taking focus from the editor. */
 export const isDevRestart = (): boolean => process.env['BUNMASKA_DEV_RESTART'] === '1';
 
+/**
+ * True in the process `bunmaska dev` spawned, which `BUNMASKA_DEV` names by its parent's pid. An
+ * app it relaunches, or a helper it spawns, inherits the variable but not the supervisor's stdin.
+ */
+export const isSupervisedDevChild = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  ppid: number = process.ppid,
+): boolean => env['BUNMASKA_DEV'] === String(ppid);
+
 /** Split a stdin chunk into the trimmed, non-empty commands it carries. */
 export const parseDevCommands = (chunk: string): string[] =>
   chunk

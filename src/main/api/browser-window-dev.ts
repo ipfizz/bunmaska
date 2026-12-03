@@ -1,4 +1,4 @@
-import { startDevReload } from '../dev-reload';
+import { isSupervisedDevChild, startDevReload } from '../dev-reload';
 import { makeDevWindowStateWriter, restoreDevBounds } from '../dev-window-state';
 import type { Rect } from '../platform/native';
 import { app } from './app';
@@ -11,7 +11,8 @@ let devReloadInstalled = false;
 
 /** Once, in dev, so a renderer change live-reloads every window instead of restarting. */
 export const installDevReload = (windows: () => readonly BrowserWindow[]): void => {
-  if (process.env['BUNMASKA_DEV'] !== '1' || devReloadInstalled) {
+  // Anyone else's stdin may end at once (a relaunch gets /dev/null), quitting the app as it opens.
+  if (!isSupervisedDevChild() || devReloadInstalled) {
     return;
   }
   devReloadInstalled = true;

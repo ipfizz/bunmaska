@@ -3,6 +3,7 @@ import {
   DEV_RELOAD_COMMAND,
   type DevStdin,
   handleDevChunk,
+  isSupervisedDevChild,
   parseDevCommands,
   startDevReload,
 } from '../../../src/main/dev-reload';
@@ -88,5 +89,14 @@ describe('startDevReload', () => {
     );
     fake.listeners.get('end')?.();
     expect(gone).toBe(1);
+  });
+});
+
+describe('isSupervisedDevChild', () => {
+  test("only bunmaska dev's own child listens, not an app that child relaunches", () => {
+    expect(isSupervisedDevChild({ BUNMASKA_DEV: '4242' }, 4242)).toBe(true);
+    // app.relaunch: the same environment under another parent, with stdin at end of file.
+    expect(isSupervisedDevChild({ BUNMASKA_DEV: '4242' }, 5151)).toBe(false);
+    expect(isSupervisedDevChild({}, 4242)).toBe(false);
   });
 });
