@@ -160,3 +160,32 @@ export const routedClass = <Routes>(
     };
   };
 };
+
+/**
+ * The one shared instance of a target-action class (D026), defined on first use: its `action`
+ * hands the sender to `onAction`, which finds the sender's handler.
+ */
+export const sharedActionTarget = (
+  name: string,
+  action: string,
+  onAction: (sender: Handle) => void,
+  methods: ReadonlyArray<ObjcMethodSpec> = [],
+): (() => Handle) => {
+  let target: Handle | undefined;
+  return () => {
+    if (target === undefined) {
+      const rt = cocoa();
+      const cls = defineObjcClass(name, 'NSObject', [
+        {
+          selector: action,
+          typeEncoding: 'v@:@',
+          args: ['object'],
+          impl: (_self, _cmd, sender) => onAction(sender),
+        },
+        ...methods,
+      ]);
+      target = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
+    }
+    return target;
+  };
+};

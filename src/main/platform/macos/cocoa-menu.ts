@@ -16,14 +16,12 @@ import {
   msgSendU8,
 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
+import { sharedActionTarget } from './cocoa-runtime-class';
 import type { NativeMenuItemSpec } from '../services';
 import type { Handle } from './objc';
 
 // Every non-role item targets one shared BunmaskaMenuTarget (D026), which looks its spec up here.
 const clickRegistry = new Map<Handle, NativeMenuItemSpec>();
-
-let sharedTarget: Handle | undefined;
 
 const setState = (item: Handle, on: boolean): void => {
   msgSendI64(item, cocoa().selectors.get('setState:'), on ? 1n : 0n);
@@ -54,24 +52,17 @@ const toggleChecked = (item: Handle, type: 'checkbox' | 'radio'): void => {
   setState(item, true);
 };
 
-const ensureTarget = (): Handle => {
-  if (sharedTarget !== undefined) {
-    return sharedTarget;
-  }
-  const rt = cocoa();
-  const targetClass = defineObjcClass('BunmaskaMenuTarget', 'NSObject', [
-    {
-      selector: 'bunmaskaMenuAction:',
-      typeEncoding: 'v@:@',
-      args: ['object'],
-      impl: (_self, _cmd, sender) => {
-        const spec = clickRegistry.get(sender);
-        if (spec?.type === 'checkbox' || spec?.type === 'radio') {
-          toggleChecked(sender, spec.type);
-        }
-        spec?.onClick?.();
-      },
-    },
+const ensureTarget = sharedActionTarget(
+  'BunmaskaMenuTarget',
+  'bunmaskaMenuAction:',
+  (sender) => {
+    const spec = clickRegistry.get(sender);
+    if (spec?.type === 'checkbox' || spec?.type === 'radio') {
+      toggleChecked(sender, spec.type);
+    }
+    spec?.onClick?.();
+  },
+  [
     {
       // AppKit autoenabling overwrites setEnabled: with this answer on every menu update.
       selector: 'validateMenuItem:',
@@ -79,15 +70,10 @@ const ensureTarget = (): Handle => {
       args: ['object'],
       returns: 'bool',
       impl: (_self, _cmd, item) =>
-        msgSendReturnsU8(item, rt.selectors.get('isEnabled')) === 1 ? 1 : 0,
+        msgSendReturnsU8(item, cocoa().selectors.get('isEnabled')) === 1 ? 1 : 0,
     },
-  ]);
-  sharedTarget = rt.msgSend(
-    rt.msgSend(targetClass, rt.selectors.get('alloc')),
-    rt.selectors.get('init'),
-  );
-  return sharedTarget;
-};
+  ],
+);
 
 const sharedApplication = (): Handle =>
   cocoa().msgSend(cocoa().classes.get('NSApplication'), cocoa().selectors.get('sharedApplication'));
