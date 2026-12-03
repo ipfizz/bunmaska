@@ -67,8 +67,11 @@ describe('dispatch run forwards the engine pin', () => {
 
   test("another machine's engine warns and launches on the system WebKit", async () => {
     const arch = currentArch() === 'x64' ? 'arm64' : 'x64';
-    const { env } = await runWithPin(`webkit-2-2.52.4-bunmaska1-${currentPlatform()}-${arch}`);
+    const { env, stderr } = await runWithPin(
+      `webkit-2-2.52.4-bunmaska1-${currentPlatform()}-${arch}`,
+    );
     expect(env).toEqual({});
+    expect(stderr).toContain(`is built for ${currentPlatform()}-${arch}, not`);
   });
 });
 

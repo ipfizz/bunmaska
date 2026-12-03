@@ -222,7 +222,13 @@ const resolveProjectEngine = (
 ): { engineId: string; embed: boolean } => {
   const webkitPin = config.engine?.webkit;
   const engineId = resolveBuildEngineId(webkitPin, target);
-  if (webkitPin !== undefined && engineId === 'system' && webkitPin !== 'system') {
+  const pin = webkitPin === undefined ? undefined : classifyPin(webkitPin, target);
+  if (pin?.kind === 'foreign') {
+    err(
+      `bunmaska ${command}: engine pin ${webkitPin} is built for ${pin.ref.os}-${pin.ref.arch}, ` +
+        `not ${target.os}-${target.arch}. Using the system WebKit.`,
+    );
+  } else if (pin?.kind === 'malformed') {
     err(
       `bunmaska ${command}: engine pin ${JSON.stringify(webkitPin)} is not a full engine id ` +
         `for ${target.os}-${target.arch} (see bunmaska engine available). Using the system WebKit.`,
