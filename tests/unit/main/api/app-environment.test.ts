@@ -200,6 +200,18 @@ describe('resolveAppFile', () => {
   });
 });
 
+describe('defaultAppEnvironment - entry', () => {
+  test('reads the entry from Bun.main, not the argv bootstrap rewrites', () => {
+    const saved = process.argv;
+    process.argv = ['bun', '/$bunfs/root/Demo'];
+    try {
+      expect(defaultAppEnvironment().isPackaged).toBe(false);
+    } finally {
+      process.argv = saved;
+    }
+  });
+});
+
 describe('defaultAppEnvironment - relaunch', () => {
   test('spawns ahead of exit listeners registered earlier', () => {
     const earlier = (): void => undefined;

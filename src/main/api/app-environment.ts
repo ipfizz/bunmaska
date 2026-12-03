@@ -10,7 +10,7 @@ export type EnvironmentDeps = {
   readonly home: string;
   readonly temp: string;
   readonly execPath: string;
-  /** The entry script (`process.argv[1]`), or `''` if none. */
+  /** The entry script (`Bun.main`), or `''` if none. */
   readonly mainScript: string;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -73,6 +73,10 @@ export const resolveAppFile = (
   }
   return resolve(appPath, path);
 };
+
+/** Electron's packaged argv, `[exe, ...args]`, from a compiled binary's `[bun, entry, ...args]`. */
+export const electronArgv = (argv: readonly string[], execPath: string): string[] =>
+  COMPILED_ENTRY.test(argv[1] ?? '') ? [execPath, ...argv.slice(2)] : [...argv];
 
 /** `$LANGUAGE`/`$LANG` only on Linux: macOS and Windows `Intl` follow the system, not the env. */
 const computePreferredLanguages = (deps: EnvironmentDeps, normalizedLocale: string): string[] => {
@@ -143,7 +147,8 @@ export const defaultAppEnvironment = (): AppEnvironment =>
     home: homedir(),
     temp: tmpdir(),
     execPath: process.execPath,
-    mainScript: process.argv[1] ?? '',
+    // Not argv[1]: bootstrap drops a packaged app's embedded entry from argv.
+    mainScript: Bun.main,
     cwd: process.cwd(),
     env: process.env,
     locale: new Intl.DateTimeFormat().resolvedOptions().locale,

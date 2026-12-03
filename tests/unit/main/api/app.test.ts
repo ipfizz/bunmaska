@@ -412,28 +412,18 @@ describe('App.isPackaged', () => {
 });
 
 describe('App.relaunch', () => {
-  /** Relaunch with default args while `process.argv` is `argv`; returns the args passed on. */
-  const relaunchArgs = (argv: string[], mainScript: string): string[] => {
+  test("defaults to this launch's arguments, argv minus the executable, as in Electron", () => {
     const calls: string[][] = [];
-    const a = appWith({ mainScript, relaunch: (_execPath, args) => calls.push(args) });
+    const a = appWith({ mainScript: '/$bunfs/root/Demo', relaunch: (_, args) => calls.push(args) });
     const saved = process.argv;
-    process.argv = argv;
+    // A packaged argv after bootstrap dropped Bun's embedded entry.
+    process.argv = ['/Applications/Demo.app/Contents/MacOS/Demo', 'notes.txt'];
     try {
       a.relaunch();
     } finally {
       process.argv = saved;
     }
-    return calls[0] ?? [];
-  };
-
-  test('keeps the script path under the dev runner', () => {
-    const argv = ['/opt/homebrew/bin/bun', '/proj/src/main.ts', '--flag'];
-    expect(relaunchArgs(argv, '/proj/src/main.ts')).toEqual(['/proj/src/main.ts', '--flag']);
-  });
-
-  test('drops the embedded entry path in a compiled binary', () => {
-    const argv = ['bun', '/$bunfs/root/Demo', '--flag'];
-    expect(relaunchArgs(argv, '/$bunfs/root/Demo')).toEqual(['--flag']);
+    expect(calls).toEqual([['notes.txt']]);
   });
 
   test('relaunches with the env execPath', () => {

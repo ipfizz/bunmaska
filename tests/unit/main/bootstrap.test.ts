@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
+import { ELECTRON_COMPAT_VERSION } from '../../../src/common/version';
 import { app } from '../../../src/main/api/app';
 import {
   Menu,
@@ -10,6 +11,7 @@ import { resetNativeThemeObservingForTesting } from '../../../src/main/api/nativ
 import { resetPowerMonitorObservingForTesting } from '../../../src/main/api/power-monitor';
 import { setDialogBackendForTesting } from '../../../src/main/api/dialog';
 import {
+  applyElectronProcess,
   ensureNativeStarted,
   reportUncaughtException,
   resetBootstrapForTesting,
@@ -308,5 +310,44 @@ describe("Electron's default uncaughtException handler", () => {
       process.off('uncaughtException', own);
     }
     expect(shown).toEqual([]);
+  });
+});
+
+describe("Electron's main-process globals", () => {
+  type Proc = Parameters<typeof applyElectronProcess>[0];
+  const proc = (argv: string[], execPath: string): Proc => ({
+    argv,
+    execPath,
+    versions: { bun: '1.4.2' },
+  });
+
+  test('gives a dev run the browser type, the Electron version, resourcesPath and defaultApp', () => {
+    const p = proc(
+      ['/opt/homebrew/bin/bun', '/proj/src/main.ts', '--flag'],
+      '/opt/homebrew/bin/bun',
+    );
+    applyElectronProcess(p, '/proj', false);
+    expect(p).toEqual({
+      argv: ['/opt/homebrew/bin/bun', '/proj/src/main.ts', '--flag'],
+      execPath: '/opt/homebrew/bin/bun',
+      versions: { bun: '1.4.2', electron: ELECTRON_COMPAT_VERSION },
+      type: 'browser',
+      resourcesPath: '/proj',
+      defaultApp: true,
+    });
+  });
+
+  test("gives a packaged app Electron's [exe, ...args] argv and no defaultApp", () => {
+    const exe = '/Applications/Demo.app/Contents/MacOS/Demo';
+    const p = proc(['bun', '/$bunfs/root/Demo', 'notes.txt'], exe);
+    applyElectronProcess(p, '/Applications/Demo.app/Contents/MacOS', true);
+    expect(p.argv).toEqual([exe, 'notes.txt']);
+    expect(p.defaultApp).toBeUndefined();
+    expect(p.resourcesPath).toBe('/Applications/Demo.app/Contents/MacOS');
+  });
+
+  test('are set on the real process as soon as bunmaska loads', () => {
+    expect((process as { type?: string }).type).toBe('browser');
+    expect(process.versions['electron']).toBe(ELECTRON_COMPAT_VERSION);
   });
 });
