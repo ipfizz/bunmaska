@@ -3,7 +3,8 @@ import { DEV_RELOAD_COMMAND } from '../main/dev-reload';
 import { loadConfig } from './config';
 import { type DevDeps, type DevTimers, resolveDevEntry, runDev } from './dev';
 import { devClassifier, devProject } from './dev-classify';
-import { DEV_STATE_FILE, watchTree } from './dev-watch';
+import { DEV_STATE_FILE } from './dev-watch';
+import { watchTree, type WatchTreeOptions } from './dev-watch-tree';
 import { err, out } from './io';
 import { launchEngineEnv } from './launch';
 import type { Command } from './parse-args';
@@ -14,11 +15,14 @@ const defaultTimers: DevTimers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-export const defaultDevDeps = (
-  cwd: string,
-  log: (message: string) => void,
-  extraEnv: Readonly<Record<string, string>> = {},
-): DevDeps => ({
+export type DefaultDevOptions = {
+  readonly log: (message: string) => void;
+  /** The engine pin and other variables the app launches with. */
+  readonly env: Readonly<Record<string, string>>;
+  readonly watch: WatchTreeOptions;
+};
+
+export const defaultDevDeps = (cwd: string, options: DefaultDevOptions): DevDeps => ({
   spawn: (entry, opts) => {
     // BUNMASKA_DEV turns on the app's stdin reload listener; BUNMASKA_DEV_RESTART
     // shows a respawned window without stealing focus from the editor.
@@ -26,7 +30,7 @@ export const defaultDevDeps = (
       cwd,
       env: {
         ...process.env,
-        ...extraEnv,
+        ...options.env,
         BUNMASKA_DEV: '1',
         BUNMASKA_DEV_STATE: resolve(cwd, DEV_STATE_FILE),
         ...(opts?.restart ? { BUNMASKA_DEV_RESTART: '1' } : {}),
@@ -50,9 +54,9 @@ export const defaultDevDeps = (
       },
     };
   },
-  watch: (dir, onChange) => watchTree(dir, onChange, log),
+  watch: (dir, onChange) => watchTree(dir, onChange, options.watch),
   timers: defaultTimers,
-  log,
+  log: options.log,
 });
 
 /** Block until SIGINT/SIGTERM, then run `stop` and resolve. */
@@ -69,35 +73,55 @@ const awaitInterrupt = (stop: () => void): Promise<void> =>
 export const runDevCommand = async (
   command: Extract<Command, { kind: 'dev' }>,
 ): Promise<number> => {
-  const { config } = await loadConfig(process.cwd());
-  const entry = resolveDevEntry(config, command.entry);
-  const renderer = config.renderer;
   const dir = process.cwd();
-  const log = (message: string): void => out(message);
-  const project = devProject(dir, config, entry, log, err);
-  const baseDeps = {
-    ...defaultDevDeps(dir, log, launchEngineEnv(config, 'dev')),
-    watch: (root: string, onChange: (relPath: string) => void) =>
-      watchTree(root, onChange, log, project.ignored),
+  const { config } = await loadConfig(dir);
+  const entry = resolveDevEntry(config, command.entry);
+  const log = (message: string): void => out(`bunmaska dev: ${message}`);
+  const warn = (message: string): void => err(`bunmaska dev: ${message}`);
+  const project = devProject(dir, config, entry, log, warn);
+  // A watcher that cannot recover ends dev: an app left running with dead live reload looks fine.
+  let watchStopped: string | undefined;
+  let stopForWatch: () => void = () => undefined;
+  const watchFailed = new Promise<void>((resolvePromise) => {
+    stopForWatch = resolvePromise;
+  });
+  const onFatal = (message: string): void => {
+    watchStopped = message;
+    stopForWatch();
+  };
+  let deps: DevDeps = {
+    ...defaultDevDeps(dir, {
+      log,
+      env: launchEngineEnv(config, 'dev'),
+      watch: { ignored: project.ignored, warn, onFatal },
+    }),
     classify: devClassifier(project),
   };
-  let deps = baseDeps;
+  const renderer = config.renderer;
   if (renderer !== undefined) {
-    const rendererConfig = renderer;
     const rebuild = async (): Promise<void> => {
       // A broken renderer edit must never take the dev loop down with it.
       try {
-        const result = await buildRenderer(dir, rendererConfig, 'development');
+        const result = await buildRenderer(dir, renderer, 'development');
         log(`renderer rebuilt (${result.written.join(', ')})`);
       } catch (error) {
-        err(error instanceof Error ? error.message : String(error));
+        warn(error instanceof Error ? error.message : String(error));
       }
     };
     // Build once up front so the first launch shows current code.
     await rebuild();
-    deps = { ...baseDeps, rebuild };
+    deps = { ...deps, rebuild };
   }
-  out(`bunmaska dev: running ${entry} (Ctrl-C to stop)`);
-  await runDev(dir, entry, awaitInterrupt, deps);
+  log(`running ${entry} (Ctrl-C to stop)`);
+  await runDev(
+    dir,
+    entry,
+    (stop) => Promise.race([awaitInterrupt(stop), watchFailed.then(stop)]),
+    deps,
+  );
+  if (watchStopped !== undefined) {
+    warn(`${watchStopped}, so the app was stopped; run bunmaska dev again.`);
+    return 1;
+  }
   return 0;
 };

@@ -451,7 +451,11 @@ describe('defaultDevDeps', () => {
         '});',
       ].join('\n'),
     });
-    const child = defaultDevDeps(p.dir, () => undefined, { PATH: '' }).spawn('app.ts');
+    const child = defaultDevDeps(p.dir, {
+      log: noop,
+      env: { PATH: '' },
+      watch: { warn: noop, onFatal: noop },
+    }).spawn('app.ts');
     child.reload();
     expect(await child.exited).toBe(0);
     expect(readFileSync(join(p.dir, 'reloaded.txt'), 'utf8')).toBe('1');
