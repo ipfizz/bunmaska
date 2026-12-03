@@ -55,14 +55,10 @@ export type WindowsMenuRealizer = MenuRealizer & {
 
 type Command = (window: AppMenuWindow) => void;
 
-/** A role wins over a click (D035); quit has no native command, so it keeps its click. */
-const commandFor = ({ onClick, role, windowAction }: NativeMenuItemSpec): Command | undefined => {
-  if (windowAction !== undefined) {
-    return (window) => window.performWindowAction(windowAction);
-  }
-  // ponytail: editing roles are inert; WinCairo's C API has no editing-command call
-  return role === undefined || role === 'quit' ? onClick : undefined;
-};
+/** A window role acts natively (D035); other items run their onClick, a role's JS action or the click. */
+const commandFor = ({ onClick, windowAction }: NativeMenuItemSpec): Command | undefined =>
+  // ponytail: editing roles get no native command; WinCairo's C API has no editing-command call
+  windowAction !== undefined ? (window) => window.performWindowAction(windowAction) : onClick;
 
 export const createWindowsMenuRealizer = (
   user32: () => MenuApi = () => loadUser32().symbols,

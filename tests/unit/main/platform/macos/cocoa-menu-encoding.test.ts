@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  appMenuSetter,
   keyEquivalent,
   keyEquivalentModifierMask,
   roleSelector,
@@ -53,5 +54,28 @@ describe('roleSelector', () => {
     expect(roleSelector('quit')).toBe('terminate:');
     expect(roleSelector('not-a-role')).toBeUndefined();
     expect(roleSelector(undefined)).toBeUndefined();
+  });
+
+  test("Electron's other macOS roles map to AppKit's selectors, as electron_menu_controller does", () => {
+    expect(roleSelector('front')).toBe('arrangeInFront:');
+    expect(roleSelector('startSpeaking')).toBe('startSpeaking:');
+    expect(roleSelector('showAllTabs')).toBe('toggleTabOverview:');
+    expect(roleSelector('toggleSmartQuotes')).toBe('toggleAutomaticQuoteSubstitution:');
+  });
+
+  test('the roles Electron runs in JS on macOS have no selector', () => {
+    expect(roleSelector('reload')).toBeUndefined();
+    expect(roleSelector('toggleDevTools')).toBeUndefined();
+    expect(roleSelector('zoomIn')).toBeUndefined();
+  });
+});
+
+describe('appMenuSetter', () => {
+  test('the Window, Help and Services submenus are handed to NSApp, which keeps them filled', () => {
+    expect(appMenuSetter('window')).toBe('setWindowsMenu:');
+    expect(appMenuSetter('windowMenu')).toBe('setWindowsMenu:');
+    expect(appMenuSetter('help')).toBe('setHelpMenu:');
+    expect(appMenuSetter('services')).toBe('setServicesMenu:');
+    expect(appMenuSetter('editMenu')).toBeUndefined();
   });
 });

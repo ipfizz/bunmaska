@@ -178,13 +178,13 @@ The application menu bar and context menus work on all three. `click(menuItem, w
 
 Checkbox and radio items toggle themselves. After a `MenuItem` is built, only `checked` can change. `label` and `enabled` are read-only, so to change one, build the menu again and set it again.
 
-On macOS, an app that sets no menu gets Electron's default one once it is ready: an app menu (About, Hide, Quit), File > Close Window, and the standard Edit and Window menus. So Cmd+Q and copy/paste work out of the box. Call `Menu.setApplicationMenu` (even with `null`) before `ready` to skip it. Linux and Windows get no default menu bar, where Electron gives you one.
+On macOS, an app that sets no menu gets Electron's default one once it is ready: the app, File, Edit, View and Window menus. So Cmd+Q, copy/paste and Cmd+R work out of the box. Call `Menu.setApplicationMenu` (even with `null`) before `ready` to skip it. Linux and Windows get no default menu bar, where Electron gives you one.
 
 Roles (`copy`, `quit`, `minimize` and so on):
 
-- **macOS:** every role works, exactly like the native menu item.
-- **Linux:** the editing roles (undo, redo, cut, copy, paste, delete, select all), the window roles (minimize, close, zoom, toggle fullscreen) and `quit` work. `about`, `hide`, `hideOthers` and `unhide` appear but do nothing when clicked.
-- **Windows:** the window roles and `quit` work. The editing roles and `about`, `hide`, `hideOthers` and `unhide` appear but do nothing, because WinCairo has no call for editing commands like copy and paste.
+- **macOS:** every role works, as in Electron, including the `appMenu`, `fileMenu`, `editMenu`, `viewMenu` and `windowMenu` macros. Exceptions: "Open Recent" (`recentDocuments`) is not filled with your recent files and the Share menu stays empty.
+- **Linux:** the editing roles (undo, redo, cut, copy, paste, delete, select all), the window roles (minimize, close, zoom, toggle fullscreen), the view roles (reload, devtools, zoom), `about` and `quit` work. The macOS-only roles (`hide`, `services`, `front` and so on) appear but only run your `click`, if you gave one.
+- **Windows:** the window roles, the view roles, `about` and `quit` work. The editing roles and the macOS-only roles appear but only run your `click`, because WinCairo has no call for editing commands like copy and paste.
 
 Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the shortcut is neither bound nor shown next to the label, so pressing it does nothing. If you need one there today, listen for the key in your page and tell main over IPC.
 

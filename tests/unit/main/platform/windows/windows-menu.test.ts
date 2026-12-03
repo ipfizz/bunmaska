@@ -114,4 +114,13 @@ describe('createWindowsMenuRealizer roles', () => {
     realizer.dispatchMenuCommand(fake.commandIds.at(-1) ?? 0, window(actions));
     expect(actions).toEqual(['minimize']);
   });
+
+  test("a role without a window action runs its onClick (Electron's JS action)", () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    let reloads = 0;
+    realizer.realize([{ ...item('Reload', () => (reloads += 1)), role: 'reload' }]);
+    realizer.dispatchMenuCommand(fake.commandIds.at(-1) ?? 0, window());
+    expect(reloads).toBe(1);
+  });
 });

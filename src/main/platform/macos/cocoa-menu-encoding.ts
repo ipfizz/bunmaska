@@ -60,7 +60,7 @@ export const keyEquivalentModifierMask = (accelerator: string | undefined): bigi
   );
 };
 
-/** Electron's native macOS roles: the first-responder selector AppKit routes each through (D035). */
+/** Electron's native macOS roles (electron_menu_controller.mm): AppKit routes each up the responder chain (D035). */
 const ROLE_SELECTORS: Readonly<Record<string, string>> = {
   undo: 'undo:',
   redo: 'redo:',
@@ -79,8 +79,40 @@ const ROLE_SELECTORS: Readonly<Record<string, string>> = {
   hide: 'hide:',
   hideOthers: 'hideOtherApplications:',
   unhide: 'unhideAllApplications:',
+  front: 'arrangeInFront:',
+  startSpeaking: 'startSpeaking:',
+  stopSpeaking: 'stopSpeaking:',
+  showSubstitutions: 'orderFrontSubstitutionsPanel:',
+  toggleSmartQuotes: 'toggleAutomaticQuoteSubstitution:',
+  toggleSmartDashes: 'toggleAutomaticDashSubstitution:',
+  toggleTextReplacement: 'toggleAutomaticTextReplacement:',
+  toggleSpellChecker: 'toggleContinuousSpellChecking:',
+  toggleTabBar: 'toggleTabBar:',
+  selectNextTab: 'selectNextTab:',
+  selectPreviousTab: 'selectPreviousTab:',
+  showAllTabs: 'toggleTabOverview:',
+  mergeAllWindows: 'mergeAllWindows:',
+  moveTabToNewWindow: 'moveTabToNewWindow:',
+  clearRecentDocuments: 'clearRecentDocuments:',
 };
 
-/** `undefined` for no role, or one AppKit has no selector for. */
+const lookup = (
+  table: Readonly<Record<string, string>>,
+  key: string | undefined,
+): string | undefined => (key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined);
+
+/** `undefined` for no role, or one Electron runs in JS (reload, the zoom roles, devtools). */
 export const roleSelector = (role: string | undefined): string | undefined =>
-  role !== undefined && Object.hasOwn(ROLE_SELECTORS, role) ? ROLE_SELECTORS[role] : undefined;
+  lookup(ROLE_SELECTORS, role);
+
+/** NSApp keeps these filled: the open-window list, Help's search field, the Services items. */
+const APP_MENU_SETTERS: Readonly<Record<string, string>> = {
+  window: 'setWindowsMenu:',
+  windowMenu: 'setWindowsMenu:',
+  help: 'setHelpMenu:',
+  services: 'setServicesMenu:',
+};
+
+/** The NSApp setter a role's submenu is handed to, as Electron does. */
+export const appMenuSetter = (role: string | undefined): string | undefined =>
+  lookup(APP_MENU_SETTERS, role);

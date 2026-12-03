@@ -10,7 +10,7 @@ import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
 import { type Dock, displayBadgeCount, getDock } from './app-desktop';
 import { Menu } from './menu';
-import { installQuitHandler } from './menu-roles';
+import { installAppHooks } from './menu-roles';
 import { engineUserAgent, nativeApp } from '../native-app';
 import {
   exitAfterAppHandOff,
@@ -323,4 +323,8 @@ export const resetAppForTesting = (target: App): void => testAccess.reset(target
 
 export const app = new App();
 
-installQuitHandler(() => app.quit());
+installAppHooks({
+  quit: () => app.quit(),
+  showAboutPanel: () => app.showAboutPanel(),
+  name: () => app.name,
+});

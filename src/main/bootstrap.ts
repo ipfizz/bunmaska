@@ -56,7 +56,7 @@ export const ensureNativeStarted = (): void => {
   native.onReady(() => {
     // Cmd+C/V/X/A/Z reach the web view only through the app menu's Edit items.
     if (currentPlatform() === 'macos') {
-      installDefaultApplicationMenu(app.name);
+      installDefaultApplicationMenu();
     }
     markAppReady(app);
     // Observers attach native hooks, which need NSApp / GTK initialised first. One failing

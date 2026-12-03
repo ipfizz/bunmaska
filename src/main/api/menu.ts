@@ -9,17 +9,8 @@ import {
   type PopupTarget,
   resolvePopupTarget,
 } from './menu-popup';
-import {
-  isMacroRole,
-  isRole,
-  MACRO_ROLE_SUBMENUS,
-  type MenuMacroRole,
-  type MenuRole,
-  quitApp,
-  ROLE_DEFAULTS,
-  ROLE_NAMES,
-  type UnsupportedRole,
-} from './menu-roles';
+import type { MenuMacroRole } from './menu-role-macros';
+import { type MenuRole, resolveRole, roleAction, roleSpecFields } from './menu-roles';
 import type { NativeImage } from './native-image';
 
 export type MenuItemType = 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
@@ -36,7 +27,7 @@ export type MenuItemOptions = {
   readonly checked?: boolean;
   /** e.g. `'CmdOrCtrl+Q'`. macOS only: Linux and Windows neither bind nor show it. */
   readonly accelerator?: string; // ponytail: Linux GtkShortcutController, Windows accelerator table
-  readonly role?: MenuRole | MenuMacroRole | UnsupportedRole;
+  readonly role?: MenuRole | MenuMacroRole;
   readonly click?: MenuItemClick;
   readonly submenu?: Menu | ReadonlyArray<MenuItemOptions>;
 } & IgnoredMenuItemOptions;
@@ -69,25 +60,22 @@ export class MenuItem {
   readonly visible: boolean;
   checked: boolean;
   readonly accelerator: string | undefined;
-  readonly role: MenuRole | undefined;
+  readonly role: MenuRole | MenuMacroRole | undefined;
   readonly click: MenuItemClick | undefined;
   readonly submenu: Menu | undefined;
 
   constructor(options: MenuItemOptions) {
     this.id = options.id;
-    const role =
-      options.role === undefined ? undefined : ROLE_NAMES.get(options.role.toLowerCase());
-    const macro = role !== undefined && isMacroRole(role) ? MACRO_ROLE_SUBMENUS[role] : undefined;
-    // An unsupported role degrades to a plain item labelled with the role name.
-    this.role = role !== undefined && isRole(role) ? role : undefined;
-    const roleDefault = this.role !== undefined ? ROLE_DEFAULTS[this.role] : undefined;
-    this.label = options.label ?? macro?.label ?? roleDefault?.label ?? options.role ?? '';
+    // An unknown role gives a plain item with an empty label, as in Electron.
+    const role = options.role === undefined ? undefined : resolveRole(options.role);
+    this.role = role?.role;
+    this.label = options.label ?? role?.label ?? '';
     this.enabled = options.enabled ?? true;
     this.visible = options.visible ?? true;
     this.checked = options.checked ?? false;
-    this.accelerator = options.accelerator ?? roleDefault?.accelerator;
+    this.accelerator = options.accelerator ?? role?.accelerator;
     this.click = options.click;
-    const submenu = options.submenu ?? macro?.submenu;
+    const submenu = options.submenu ?? role?.submenu;
     this.submenu =
       submenu === undefined || submenu instanceof Menu ? submenu : Menu.buildFromTemplate(submenu);
     this.type = options.type ?? (this.submenu !== undefined ? 'submenu' : 'normal');
@@ -135,31 +123,26 @@ const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSp
     enabled: item.enabled,
     checked: item.checked,
     ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
-    ...(item.role !== undefined
-      ? {
-          role: item.role,
-          ...(ROLE_DEFAULTS[item.role].editingCommand !== undefined
-            ? { editingCommand: ROLE_DEFAULTS[item.role].editingCommand }
-            : {}),
-          ...(ROLE_DEFAULTS[item.role].windowAction !== undefined
-            ? { windowAction: ROLE_DEFAULTS[item.role].windowAction }
-            : {}),
-        }
-      : {}),
+    ...(item.role !== undefined ? roleSpecFields(item.role) : {}),
   };
   if (item.type === 'submenu' && item.submenu !== undefined) {
     return { ...base, submenu: toSpecs(item.submenu.items) };
   }
-  // macOS routes terminate: through the app delegate; elsewhere the quit role has no native command.
-  if (item.role === 'quit') {
-    return { ...base, onClick: quitApp };
+  // A realizer's native action for the role wins over onClick (D035). Like Electron, a role's
+  // JS action wins over the click, which still runs when the role has nothing to act on.
+  const action = item.role === undefined ? undefined : roleAction(item.role);
+  if (action !== undefined) {
+    return {
+      ...base,
+      onClick: () => {
+        if (!action()) {
+          activate(item, siblings);
+        }
+      },
+    };
   }
-  // A role wins over a click: one native item cannot run both (D035).
   const checkable = item.type === 'checkbox' || item.type === 'radio';
-  if (
-    item.role === undefined &&
-    (checkable || (item.type === 'normal' && item.click !== undefined))
-  ) {
+  if (checkable || (item.type === 'normal' && item.click !== undefined)) {
     return { ...base, onClick: () => activate(item, siblings) };
   }
   return base;
@@ -239,27 +222,17 @@ export const realizeMenu = (menu: Menu): bigint => getRealizer().realize(toSpecs
 let applicationMenu: Menu | null = null;
 let applicationMenuSet = false;
 
-/** Electron's default menu minus unsupported roles; skipped once the app set one, even `null`. */
-export const installDefaultApplicationMenu = (appName: string): void => {
+/** Electron's macOS default menu without its Help links; skipped once the app set one, even `null`. */
+export const installDefaultApplicationMenu = (): void => {
   if (applicationMenuSet) {
     return;
   }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      {
-        label: appName,
-        submenu: [
-          { role: 'about', label: `About ${appName}` },
-          { type: 'separator' },
-          { role: 'hide', label: `Hide ${appName}` },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
-          { type: 'separator' },
-          { role: 'quit', label: `Quit ${appName}` },
-        ],
-      },
-      { label: 'File', submenu: [{ role: 'close' }] },
+      { role: 'appMenu' },
+      { role: 'fileMenu' },
       { role: 'editMenu' },
+      { role: 'viewMenu' },
       { role: 'windowMenu' },
     ]),
   );

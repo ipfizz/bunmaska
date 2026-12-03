@@ -83,6 +83,56 @@ if (currentPlatform() === 'macos') {
       expect(rt.msgSend(item, rt.selectors.get('target'))).toBe(0n);
     });
 
+    test('a role with a click still takes the native selector, never the click', () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        { label: 'Paste', type: 'normal', enabled: true, role: 'paste', onClick: () => undefined },
+      ]);
+      const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
+      expect(rt.msgSend(item, rt.selectors.get('action'))).toBe(rt.selectors.get('paste:'));
+      expect(rt.msgSend(item, rt.selectors.get('target'))).toBe(0n);
+    });
+
+    test('a role Electron runs in JS on macOS (reload) fires its onClick', () => {
+      let reloads = 0;
+      const menu = realizeMenu([
+        {
+          label: 'Reload',
+          type: 'normal',
+          enabled: true,
+          role: 'reload',
+          accelerator: 'CmdOrCtrl+R',
+          onClick: () => {
+            reloads += 1;
+          },
+        },
+      ]);
+      performMenuItem(menu, 0);
+      expect(reloads).toBe(1);
+    });
+
+    test('a Window role submenu becomes NSApp windowsMenu, so it lists the open windows', () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        {
+          label: 'Window',
+          type: 'submenu',
+          enabled: true,
+          role: 'windowMenu',
+          submenu: [{ label: 'Minimize', type: 'normal', enabled: true, role: 'minimize' }],
+        },
+      ]);
+      const submenu = rt.msgSend(
+        msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n),
+        rt.selectors.get('submenu'),
+      );
+      const app = rt.msgSend(
+        rt.classes.get('NSApplication'),
+        rt.selectors.get('sharedApplication'),
+      );
+      expect(rt.msgSend(app, rt.selectors.get('windowsMenu'))).toBe(submenu);
+    });
+
     test('performMenuItem fires the clicked item JS callback with the right item', () => {
       const fired: string[] = [];
       const menu = realizeMenu([

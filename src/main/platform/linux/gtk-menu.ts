@@ -200,8 +200,8 @@ const appendItems = (
       ctx.b.gMenuAppendSubmenu(model, gtkLabel(spec.label), child);
       continue;
     }
-    // Role items act on THIS window via dispatchRole. Roles with no Linux action (quit, about)
-    // or realized without a dispatcher fall through to an inert label (D039).
+    // Role items act on THIS window via dispatchRole (D039). Roles with no Linux action, or
+    // realized without a dispatcher, fall through to their onClick, else an inert label.
     if (
       spec.role !== undefined &&
       ctx.dispatchRole !== undefined &&

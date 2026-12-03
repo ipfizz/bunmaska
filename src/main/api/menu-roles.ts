@@ -1,7 +1,11 @@
+import { currentPlatform, type Platform } from '../../common/platform';
 import type { MenuWindowAction } from '../platform/services';
 import type { MenuItemOptions } from './menu';
+import { MACROS, type MenuMacroRole } from './menu-role-macros';
+import { currentWindowResolver } from './menu-popup';
+import type { WebContents } from './web-contents';
 
-/** Electron's `MenuItem.role`: a default label, accelerator and native action (D035, D039). */
+/** Electron's `MenuItem.role` values that are one item (D035, D039). */
 export type MenuRole =
   | 'undo'
   | 'redo'
@@ -11,21 +15,6 @@ export type MenuRole =
   | 'pasteAndMatchStyle'
   | 'delete'
   | 'selectAll'
-  | 'minimize'
-  | 'close'
-  | 'zoom'
-  | 'quit'
-  | 'togglefullscreen'
-  | 'about'
-  | 'hide'
-  | 'hideOthers'
-  | 'unhide';
-
-/** A role that expands into a standard submenu. */
-export type MenuMacroRole = 'editMenu' | 'windowMenu'; // ponytail: no appMenu/fileMenu/viewMenu; unknown roles degrade to plain items
-
-/** Electron's other roles: typed so templates compile, they degrade to plain items. */
-export type UnsupportedRole =
   | 'reload'
   | 'forceReload'
   | 'toggleDevTools'
@@ -33,70 +22,101 @@ export type UnsupportedRole =
   | 'zoomIn'
   | 'zoomOut'
   | 'toggleSpellChecker'
+  | 'togglefullscreen'
   | 'window'
+  | 'minimize'
+  | 'close'
   | 'help'
+  | 'about'
   | 'services'
+  | 'hide'
+  | 'hideOthers'
+  | 'unhide'
+  | 'quit'
   | 'showSubstitutions'
   | 'toggleSmartQuotes'
   | 'toggleSmartDashes'
   | 'toggleTextReplacement'
   | 'startSpeaking'
   | 'stopSpeaking'
+  | 'zoom'
   | 'front'
-  | 'appMenu'
-  | 'fileMenu'
-  | 'viewMenu'
-  | 'shareMenu'
   | 'recentDocuments'
+  | 'clearRecentDocuments'
   | 'toggleTabBar'
   | 'selectNextTab'
   | 'selectPreviousTab'
   | 'showAllTabs'
   | 'mergeAllWindows'
-  | 'clearRecentDocuments'
   | 'moveTabToNewWindow';
 
-/**
- * macOS runs a role through its first-responder selector (D035); `editingCommand` or
- * `windowAction` drive Linux (D039); Windows runs only `windowAction`, its editing roles are inert.
- */
-export const ROLE_DEFAULTS: Record<
-  MenuRole,
-  {
-    label: string;
-    accelerator?: string;
-    editingCommand?: string;
-    windowAction?: MenuWindowAction;
+/** What roles need from `app`, installed by it at load: importing it here would be a cycle. */
+export type AppHooks = {
+  readonly quit: () => void;
+  readonly showAboutPanel: () => void;
+  readonly name: () => string;
+};
+
+let appHooks: AppHooks | undefined;
+
+/** Returns the hooks it replaced, so a test can put them back. @internal */
+export const installAppHooks = (hooks: AppHooks | undefined): AppHooks | undefined => {
+  const previous = appHooks;
+  appHooks = hooks;
+  return previous;
+};
+
+export type RoleEnv = { readonly platform: Platform; readonly appName: string };
+
+type PerOs<T> = T | ((env: RoleEnv) => T);
+
+const onMac =
+  <T>(mac: T, elsewhere: T) =>
+  (env: RoleEnv): T =>
+    env.platform === 'macos' ? mac : elsewhere;
+
+type RoleDefault = {
+  readonly label: PerOs<string>;
+  readonly accelerator?: PerOs<string | undefined>;
+  /** Linux: the WebKitGTK editing command run on the window's own view (D039). */
+  readonly editingCommand?: string;
+  /** Linux and Windows: the op run on the activating window. */
+  readonly windowAction?: MenuWindowAction;
+  /** Electron's JS action; `false` when nothing was there to act on, so the item's click runs. */
+  readonly action?: () => boolean;
+};
+
+/** Electron's view roles act on the focused window's page. */
+const onFocusedPage = (act: (contents: WebContents) => void) => (): boolean => {
+  const contents = currentWindowResolver()?.focusedWindow()?.webContents;
+  if (contents === undefined) {
+    return false;
   }
-> = {
-  undo: {
-    label: 'Undo',
-    accelerator: 'CommandOrControl+Z',
-    editingCommand: 'Undo',
-  },
+  act(contents);
+  return true;
+};
+
+const fromApp = (act: (hooks: AppHooks) => void) => (): boolean => {
+  if (appHooks !== undefined) {
+    act(appHooks);
+  }
+  return appHooks !== undefined;
+};
+
+/** Electron's labels, accelerators and actions; macOS runs most roles through a selector instead. */
+const ROLE_DEFAULTS: Record<MenuRole, RoleDefault> = {
+  undo: { label: 'Undo', accelerator: 'CommandOrControl+Z', editingCommand: 'Undo' },
   redo: {
     label: 'Redo',
-    accelerator: 'Shift+CommandOrControl+Z',
+    accelerator: (env) => (env.platform === 'windows' ? 'Control+Y' : 'Shift+CommandOrControl+Z'),
     editingCommand: 'Redo',
   },
-  cut: {
-    label: 'Cut',
-    accelerator: 'CommandOrControl+X',
-    editingCommand: 'Cut',
-  },
-  copy: {
-    label: 'Copy',
-    accelerator: 'CommandOrControl+C',
-    editingCommand: 'Copy',
-  },
-  paste: {
-    label: 'Paste',
-    accelerator: 'CommandOrControl+V',
-    editingCommand: 'Paste',
-  },
+  cut: { label: 'Cut', accelerator: 'CommandOrControl+X', editingCommand: 'Cut' },
+  copy: { label: 'Copy', accelerator: 'CommandOrControl+C', editingCommand: 'Copy' },
+  paste: { label: 'Paste', accelerator: 'CommandOrControl+V', editingCommand: 'Paste' },
   pasteAndMatchStyle: {
     label: 'Paste and Match Style',
-    accelerator: 'Option+Shift+CommandOrControl+V',
+    accelerator: onMac('Cmd+Option+Shift+V', 'Shift+CommandOrControl+V'),
     editingCommand: 'PasteAsPlainText',
   },
   delete: { label: 'Delete', editingCommand: 'Delete' },
@@ -105,78 +125,149 @@ export const ROLE_DEFAULTS: Record<
     accelerator: 'CommandOrControl+A',
     editingCommand: 'SelectAll',
   },
-  minimize: {
-    label: 'Minimize',
-    accelerator: 'CommandOrControl+M',
-    windowAction: 'minimize',
+  reload: {
+    label: 'Reload',
+    accelerator: 'CmdOrCtrl+R',
+    action: onFocusedPage((page) => page.reload()),
   },
+  forceReload: {
+    label: 'Force Reload',
+    accelerator: 'Shift+CmdOrCtrl+R',
+    action: onFocusedPage((page) => page.reloadIgnoringCache()),
+  },
+  toggleDevTools: {
+    label: 'Toggle Developer Tools',
+    accelerator: onMac('Alt+Command+I', 'Ctrl+Shift+I'),
+    action: onFocusedPage((page) => page.toggleDevTools()),
+  },
+  resetZoom: {
+    label: 'Actual Size',
+    accelerator: 'CommandOrControl+0',
+    action: onFocusedPage((page) => page.setZoomLevel(0)),
+  },
+  zoomIn: {
+    label: 'Zoom In',
+    accelerator: 'CommandOrControl+Plus',
+    action: onFocusedPage((page) => page.setZoomLevel(page.getZoomLevel() + 0.5)),
+  },
+  zoomOut: {
+    label: 'Zoom Out',
+    accelerator: 'CommandOrControl+-',
+    action: onFocusedPage((page) => page.setZoomLevel(page.getZoomLevel() - 0.5)),
+  },
+  toggleSpellChecker: { label: 'Check Spelling While Typing' },
+  togglefullscreen: {
+    label: 'Toggle Full Screen',
+    accelerator: onMac('Control+Command+F', 'F11'),
+    windowAction: 'togglefullscreen',
+  },
+  window: { label: 'Window' },
+  minimize: { label: 'Minimize', accelerator: 'CommandOrControl+M', windowAction: 'minimize' },
   close: {
-    label: 'Close Window',
+    label: onMac('Close Window', 'Close'),
     accelerator: 'CommandOrControl+W',
     windowAction: 'close',
   },
-  zoom: { label: 'Zoom', windowAction: 'zoom' },
-  quit: { label: 'Quit', accelerator: 'CommandOrControl+Q' },
-  togglefullscreen: {
-    label: 'Toggle Full Screen',
-    accelerator: 'Control+Command+F',
-    windowAction: 'togglefullscreen',
+  help: { label: 'Help' },
+  about: {
+    label: (env) => (env.platform === 'linux' ? 'About' : `About ${env.appName}`),
+    action: fromApp((hooks) => hooks.showAboutPanel()),
   },
-  about: { label: 'About' },
-  hide: { label: 'Hide', accelerator: 'Command+H' },
-  hideOthers: {
-    label: 'Hide Others',
-    accelerator: 'Command+Alt+H',
-  },
+  services: { label: 'Services' },
+  hide: { label: (env) => `Hide ${env.appName}`, accelerator: 'Command+H' },
+  hideOthers: { label: 'Hide Others', accelerator: 'Command+Alt+H' },
   unhide: { label: 'Show All' },
-};
-
-/** Electron's defaults, minus the deferred items. */
-export const MACRO_ROLE_SUBMENUS: Record<
-  MenuMacroRole,
-  { readonly label: string; readonly submenu: ReadonlyArray<MenuItemOptions> }
-> = {
-  editMenu: {
-    label: 'Edit',
-    submenu: [
-      { role: 'undo' },
-      { role: 'redo' },
-      { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'pasteAndMatchStyle' },
-      { role: 'delete' },
-      { role: 'selectAll' },
-    ],
+  quit: {
+    label: (env) =>
+      env.platform === 'macos'
+        ? `Quit ${env.appName}`
+        : env.platform === 'windows'
+          ? 'Exit'
+          : 'Quit',
+    accelerator: (env) => (env.platform === 'windows' ? undefined : 'CommandOrControl+Q'),
+    action: fromApp((hooks) => hooks.quit()),
   },
-  windowMenu: {
-    label: 'Window',
-    submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'close' }],
-  },
+  showSubstitutions: { label: 'Show Substitutions' },
+  toggleSmartQuotes: { label: 'Smart Quotes' },
+  toggleSmartDashes: { label: 'Smart Dashes' },
+  toggleTextReplacement: { label: 'Text Replacement' },
+  startSpeaking: { label: 'Start Speaking' },
+  stopSpeaking: { label: 'Stop Speaking' },
+  zoom: { label: 'Zoom', windowAction: 'zoom' },
+  front: { label: 'Bring All to Front' },
+  recentDocuments: { label: 'Open Recent' },
+  clearRecentDocuments: { label: 'Clear Menu' },
+  // Electron gives the tab roles no label either.
+  toggleTabBar: { label: '' },
+  selectNextTab: { label: '' },
+  selectPreviousTab: { label: '' },
+  showAllTabs: { label: '' },
+  mergeAllWindows: { label: '' },
+  moveTabToNewWindow: { label: '' },
 };
-
-export const isMacroRole = (role: string): role is MenuMacroRole =>
-  Object.hasOwn(MACRO_ROLE_SUBMENUS, role);
-
-export const isRole = (role: string): role is MenuRole => Object.hasOwn(ROLE_DEFAULTS, role);
 
 /** Electron matches roles case-insensitively. */
-export const ROLE_NAMES = new Map(
-  [...Object.keys(ROLE_DEFAULTS), ...Object.keys(MACRO_ROLE_SUBMENUS)].map((r) => [
-    r.toLowerCase(),
-    r,
-  ]),
+const ROLE_NAMES = new Map(
+  [...Object.keys(ROLE_DEFAULTS), ...Object.keys(MACROS)].map((role) => [role.toLowerCase(), role]),
 );
 
-let quitHandler: (() => void) | undefined;
+const isMacroRole = (role: string): role is MenuMacroRole => Object.hasOwn(MACROS, role);
 
-/** Called by `app` at load so the quit role can run `app.quit()` without an import cycle. @internal */
-export const installQuitHandler = (handler: () => void): void => {
-  quitHandler = handler;
+const valueFor = <T>(value: PerOs<T>, env: RoleEnv): T =>
+  typeof value === 'function' ? (value as (env: RoleEnv) => T)(env) : value;
+
+export type ResolvedRole = {
+  readonly role: MenuRole | MenuMacroRole;
+  readonly label: string;
+  readonly accelerator: string | undefined;
+  readonly submenu: MenuItemOptions[] | undefined;
 };
 
-/** Runs the quit role's `app.quit()`. */
-export const quitApp = (): void => {
-  quitHandler?.();
+/** Electron's defaults for `name` on this OS; `undefined` for an unknown role. */
+export const resolveRole = (
+  name: string,
+  env: RoleEnv = { platform: currentPlatform(), appName: appHooks?.name() ?? '' },
+): ResolvedRole | undefined => {
+  const role = ROLE_NAMES.get(name.toLowerCase()) as MenuRole | MenuMacroRole | undefined;
+  if (role === undefined) {
+    return undefined;
+  }
+  if (isMacroRole(role)) {
+    const macro = MACROS[role];
+    return {
+      role,
+      label: valueFor(macro.label, env),
+      accelerator: undefined,
+      submenu: macro.submenu(env),
+    };
+  }
+  const defaults = ROLE_DEFAULTS[role];
+  return {
+    role,
+    label: valueFor(defaults.label, env),
+    accelerator:
+      defaults.accelerator === undefined ? undefined : valueFor(defaults.accelerator, env),
+    // macOS fills the Services submenu itself.
+    submenu: role === 'services' ? [] : undefined,
+  };
 };
+
+/** The spec fields a role adds: its name, and its Linux/Windows native action. */
+export const roleSpecFields = (
+  role: MenuRole | MenuMacroRole,
+): {
+  readonly role: string;
+  readonly editingCommand?: string;
+  readonly windowAction?: MenuWindowAction;
+} => {
+  const defaults = isMacroRole(role) ? undefined : ROLE_DEFAULTS[role];
+  return {
+    role,
+    ...(defaults?.editingCommand !== undefined ? { editingCommand: defaults.editingCommand } : {}),
+    ...(defaults?.windowAction !== undefined ? { windowAction: defaults.windowAction } : {}),
+  };
+};
+
+/** Electron's JS action for `role`, if it has one. */
+export const roleAction = (role: MenuRole | MenuMacroRole): (() => boolean) | undefined =>
+  isMacroRole(role) ? undefined : ROLE_DEFAULTS[role].action;

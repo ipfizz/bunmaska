@@ -1,5 +1,10 @@
 import { nsString } from './cocoa-foundation';
-import { keyEquivalent, keyEquivalentModifierMask, roleSelector } from './cocoa-menu-encoding';
+import {
+  appMenuSetter,
+  keyEquivalent,
+  keyEquivalentModifierMask,
+  roleSelector,
+} from './cocoa-menu-encoding';
 import {
   msgSendI64,
   msgSendPtr,
@@ -79,6 +84,9 @@ const ensureTarget = (): Handle => {
   return sharedTarget;
 };
 
+const sharedApplication = (): Handle =>
+  cocoa().msgSend(cocoa().classes.get('NSApplication'), cocoa().selectors.get('sharedApplication'));
+
 const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   const rt = cocoa();
   if (spec.type === 'separator') {
@@ -132,6 +140,11 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   if (spec.type === 'submenu' && spec.submenu !== undefined) {
     const submenu = realizeMenu(spec.submenu);
     msgSendPtr(item, rt.selectors.get('setSubmenu:'), submenu);
+    const setter = appMenuSetter(spec.role);
+    // As in Electron, only a non-empty Window menu is handed over.
+    if (setter !== undefined && (setter !== 'setWindowsMenu:' || spec.submenu.length > 0)) {
+      msgSendPtr(sharedApplication(), rt.selectors.get(setter), submenu);
+    }
     rt.msgSend(submenu, rt.selectors.get('release'));
   }
 
@@ -186,9 +199,7 @@ let lastPopup: Handle = 0n;
 
 /** Install `menu` as the main menu; `0n` (nil) clears the menu bar. The replaced menu is disposed. */
 export const setApplicationMenu = (menu: Handle): void => {
-  const rt = cocoa();
-  const app = rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
-  msgSendPtr(app, rt.selectors.get('setMainMenu:'), menu);
+  msgSendPtr(sharedApplication(), cocoa().selectors.get('setMainMenu:'), menu);
   if (mainMenu !== menu) {
     disposeMenu(mainMenu);
     mainMenu = menu;
