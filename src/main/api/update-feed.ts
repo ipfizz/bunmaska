@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fetchCapped, isSecureFeedUrl } from '../../common/feed-fetch';
 import {
   type ArtifactOs,
@@ -121,15 +121,13 @@ export const stageUpdate = async (dir: string, tarBytes: Uint8Array): Promise<st
   return tarPath;
 };
 
-/** What `bunmaska build` recorded beside a compiled app's binary; older builds recorded none. */
+/** What `bunmaska build` recorded in a compiled app's package.json; older builds recorded none. */
 const readBuiltFor = (): BuiltFor | undefined => {
   if (!app.isPackaged) {
     return undefined;
   }
   try {
-    const pkg: unknown = JSON.parse(
-      readFileSync(join(dirname(process.execPath), 'package.json'), 'utf8'),
-    );
+    const pkg: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
     return builtForOf(pkg);
   } catch {
     return undefined;

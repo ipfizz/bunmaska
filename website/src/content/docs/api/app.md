@@ -99,7 +99,7 @@ app.exit(0)
 
 ### `app.getAppPath()`
 
-Returns `string` - the application directory: in a packaged app, the folder `bunmaska build` ships your files to, beside the executable (`Contents/MacOS` on macOS); otherwise the directory of the nearest `package.json` above the entry script, or the current working directory if there is none. Relative `loadFile` and preload paths resolve against it, and `process.resourcesPath` is the same folder (see [Building](/docs/building#paths-in-a-packaged-app)).
+Returns `string` - the application directory: in a packaged app, the folder `bunmaska build` ships your files to (`Contents/Resources` inside a macOS `.app`, the executable's folder elsewhere); otherwise the directory of the nearest `package.json` above the entry script, or the current working directory if there is none. Relative `loadFile` and preload paths resolve against it, and `process.resourcesPath` is the same folder (see [Building](/docs/building#paths-in-a-packaged-app)).
 
 ```ts
 import { app } from 'bunmaska'
@@ -151,7 +151,7 @@ app.setAppLogsPath('/var/log/my-app')
 
 Returns `string` - the application name: the `setName` override if set, otherwise `productName` (falling back to `name`) from the app's `package.json`, otherwise `bunmaska-app`.
 
-Which `package.json`: under the dev runner, the nearest one above the entry script; in a packaged app, the one beside the executable. `bunmaska build` writes that one with your project's `name`, `productName` and `version` (the build name stands in if your project names nothing), so a packaged app answers with the same name as in dev, and its `userData` folder stays where dev put it.
+Which `package.json`: under the dev runner, the nearest one above the entry script; in a packaged app, the one in the folder `bunmaska build` ships your files to. `bunmaska build` writes that one with your project's `name`, `productName` and `version` (the build name stands in if your project names nothing), so a packaged app answers with the same name as in dev, and its `userData` folder stays where dev put it.
 
 ```ts
 import { app } from 'bunmaska'

@@ -114,7 +114,7 @@ export class App extends EventEmitter {
     this.#userAgentFallback = value;
   }
 
-  /** A compiled binary's own directory, else the nearest `package.json` directory, else cwd. */
+  /** A compiled app's shipped files (a `.app`'s Resources), else the nearest `package.json` folder, else cwd. */
   getAppPath(): string {
     return this.#environment().appPath;
   }

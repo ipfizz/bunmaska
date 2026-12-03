@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { currentPlatform, type Platform } from '../../common/platform';
 import { findManifest, type Manifest, type ManifestReader, readManifest } from './app-metadata';
 import { normalizeLocale, parsePreferredLanguages } from './app-locale';
@@ -90,11 +90,19 @@ const computePreferredLanguages = (deps: EnvironmentDeps, normalizedLocale: stri
   return normalizedLocale.length > 0 ? [normalizedLocale] : [];
 };
 
+/** Where the build ships a compiled app's files: a `.app`'s Resources, else beside the binary. */
+const shippedFilesDir = (execPath: string): string => {
+  const exeDir = dirname(execPath);
+  const contents = dirname(exeDir);
+  return basename(exeDir) === 'MacOS' && basename(contents) === 'Contents'
+    ? join(contents, 'Resources')
+    : exeDir;
+};
+
 const locateApp = (deps: EnvironmentDeps): { dir: string; manifest: Manifest | undefined } => {
   if (COMPILED_ENTRY.test(deps.mainScript)) {
-    // The build ships assets and package.json beside the binary; walking above it
-    // would adopt whatever package.json the install location happens to sit under.
-    const dir = dirname(deps.execPath);
+    // Walking above it would adopt whatever package.json the install location sits under.
+    const dir = shippedFilesDir(deps.execPath);
     return { dir, manifest: readManifest(dir, deps.readFile) };
   }
   const startDir = deps.mainScript.length > 0 ? dirname(deps.mainScript) : deps.cwd;

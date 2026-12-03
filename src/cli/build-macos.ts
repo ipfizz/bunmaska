@@ -1,5 +1,16 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, extname, join, posix, relative } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
 import { compileApp, stageAppPayload } from './build-common';
@@ -14,7 +25,9 @@ export type AppBundleLayout = {
   readonly appDir: string;
   readonly contentsDir: string;
   readonly macosDir: string;
+  /** The app's own files: `app.getAppPath()` and `process.resourcesPath` in the built app. */
   readonly resourcesDir: string;
+  readonly frameworksDir: string;
   readonly executablePath: string;
   readonly infoPlistPath: string;
   readonly iconFileName: string;
@@ -33,6 +46,7 @@ export const appBundleLayout = (out: string, name: string): AppBundleLayout => {
     contentsDir,
     macosDir,
     resourcesDir,
+    frameworksDir: join(contentsDir, 'Frameworks'),
     executablePath: join(macosDir, name),
     infoPlistPath: join(contentsDir, 'Info.plist'),
     iconFileName,
@@ -40,8 +54,35 @@ export const appBundleLayout = (out: string, name: string): AppBundleLayout => {
   };
 };
 
+/**
+ * codesign signs code only in code locations, one flat folder each, and seals Resources as data
+ * (Apple, "Placing content in a bundle"): each dylib moves into Frameworks and a relative link
+ * keeps the path it shipped at, so `join(app.getAppPath(), 'native/x.dylib')` still loads.
+ */
+const moveDylibsToFrameworks = (layout: AppBundleLayout): void => {
+  const moved = new Map<string, string>();
+  for (const path of readdirSync(layout.resourcesDir, { recursive: true, encoding: 'utf8' })) {
+    const from = join(layout.resourcesDir, path);
+    if (extname(path).toLowerCase() !== '.dylib' || !lstatSync(from).isFile()) {
+      continue;
+    }
+    const name = basename(path);
+    const earlier = moved.get(name);
+    if (earlier !== undefined) {
+      throw new Error(
+        `bunmaska build: ${earlier} and ${path} would both ship as Contents/Frameworks/${name}; rename one.`,
+      );
+    }
+    moved.set(name, path);
+    const to = join(layout.frameworksDir, name);
+    mkdirSync(layout.frameworksDir, { recursive: true });
+    renameSync(from, to);
+    symlinkSync(relative(dirname(from), to), from);
+  }
+};
+
 export type BuildMacAppOptions = {
-  /** A built renderer directory to ship as `renderer/` beside the executable. */
+  /** A built renderer directory to ship as `renderer/` in Contents/Resources. */
   readonly rendererDir?: string;
   /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
   readonly preloads?: readonly string[];
@@ -79,7 +120,8 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
 
   await compileApp(opts.entry, layout.executablePath);
   chmodSync(layout.executablePath, 0o755);
-  stageAppPayload(layout.macosDir, { ...opts, version });
+  stageAppPayload(layout.resourcesDir, { ...opts, version });
+  moveDylibsToFrameworks(layout);
 
   let iconFile: string | undefined;
   if (opts.icon !== undefined) {

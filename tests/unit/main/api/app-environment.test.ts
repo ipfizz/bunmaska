@@ -56,28 +56,37 @@ describe('buildAppEnvironment - manifest & appPath', () => {
 });
 
 describe('buildAppEnvironment - compiled binary', () => {
-  const exeDir = '/Applications/Demo.app/Contents/MacOS';
-  const compiled = (files: Record<string, string>): AppEnvironment =>
+  const contents = '/Applications/Demo.app/Contents';
+  const compiled = (files: Record<string, string>, execPath = `${contents}/MacOS/Demo`) =>
     build({
-      execPath: `${exeDir}/Demo`,
+      execPath,
       mainScript: '/$bunfs/root/Demo',
       cwd: '/',
       readFile: (path) => files[slash(path)],
     });
 
-  test('reads the package.json beside the executable', () => {
+  test("reads a .app's files, package.json included, from Contents/Resources", () => {
     const env = compiled({
-      [`${exeDir}/package.json`]: JSON.stringify({ productName: 'Demo', version: '1.2.0' }),
+      [`${contents}/Resources/package.json`]: JSON.stringify({
+        productName: 'Demo',
+        version: '1.2.0',
+      }),
     });
+    expect(slash(env.appPath)).toBe(`${contents}/Resources`);
     expect(env.manifest?.productName).toBe('Demo');
     expect(env.manifest?.version).toBe('1.2.0');
   });
 
-  test('uses the executable directory as appPath', () => {
-    expect(slash(compiled({}).appPath)).toBe(exeDir);
+  test('reads the files beside a binary that is not in a .app', () => {
+    const env = compiled(
+      { '/opt/demo/package.json': JSON.stringify({ version: '1.2.0' }) },
+      '/opt/demo/demo',
+    );
+    expect(slash(env.appPath)).toBe('/opt/demo');
+    expect(env.manifest?.version).toBe('1.2.0');
   });
 
-  test('never adopts a package.json above the executable directory', () => {
+  test('never adopts a package.json above the app folder', () => {
     const env = compiled({ '/Applications/package.json': JSON.stringify({ version: '9.9.9' }) });
     expect(env.manifest).toBeUndefined();
   });

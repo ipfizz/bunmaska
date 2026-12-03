@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -55,7 +59,8 @@ if (currentPlatform() === 'macos') {
 
       const exe = join(appPath, 'Contents', 'MacOS', name);
       expect(existsSync(exe)).toBe(true);
-      const manifest = JSON.parse(readFileSync(join(dirname(exe), 'package.json'), 'utf8'));
+      const resources = join(appPath, 'Contents', 'Resources');
+      const manifest = JSON.parse(readFileSync(join(resources, 'package.json'), 'utf8'));
       expect(manifest).toEqual({
         productName: name,
         version: '2.3.0',
@@ -88,6 +93,27 @@ if (currentPlatform() === 'macos') {
         encoding: 'utf8',
       });
       expect(run.stdout).toContain('token=unset');
+    }, 30000);
+
+    test('keeps only code in MacOS: files in Resources, dylibs flat in Frameworks', async () => {
+      // Its own folder: an entry ships the folder it sits in.
+      const project = mkdtempSync(join(tmpdir(), 'bunmaska-cli-layout-'));
+      mkdirSync(join(project, 'native'), { recursive: true });
+      writeFileSync(join(project, 'main.ts'), "console.log('hi');\n");
+      writeFileSync(join(project, 'index.html'), '<!doctype html>');
+      copyFileSync('/usr/lib/libffi-trampolines.dylib', join(project, 'native', 'libdemo.dylib'));
+      const appPath = await buildMacApp({
+        entry: join(project, 'main.ts'),
+        name: 'Layout',
+        out: join(project, 'out'),
+      });
+      const contents = join(appPath, 'Contents');
+      expect(readdirSync(join(contents, 'MacOS'))).toEqual(['Layout']);
+      expect(existsSync(join(contents, 'Resources', 'index.html'))).toBe(true);
+      const link = join(contents, 'Resources', 'native', 'libdemo.dylib');
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(realpathSync(link)).toBe(realpathSync(join(contents, 'Frameworks', 'libdemo.dylib')));
+      rmSync(project, { recursive: true, force: true });
     }, 30000);
 
     test('replaces an earlier bundle instead of merging into it', async () => {

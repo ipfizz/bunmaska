@@ -28,9 +28,10 @@ Every build also writes a small `package.json` there with your project's name an
 
 Electron's path idioms work unchanged after `bunmaska build`, however the app is launched:
 
-- [`app.getAppPath()`](/docs/api/app#appgetapppath) is the folder your entry's files ship to (`Contents/MacOS` inside a `.app`), and relative `loadFile` and preload paths resolve against it, so `win.loadFile('index.html')` finds the shipped page. In dev it is your `package.json` folder, so a relative path means the same in both only when the entry sits there too, as in Electron's quick start; otherwise build paths from `__dirname` or `import.meta.dir`.
+- [`app.getAppPath()`](/docs/api/app#appgetapppath) is the folder your entry's files ship to (`Contents/Resources` inside a `.app`, where macOS wants an app's data; elsewhere the executable's folder), and relative `loadFile` and preload paths resolve against it, so `win.loadFile('index.html')` finds the shipped page. In dev it is your `package.json` folder, so a relative path means the same in both only when the entry sits there too, as in Electron's quick start; otherwise build paths from `__dirname` or `import.meta.dir`.
 - A compiled binary sees `__dirname` as your entry's folder on the build machine and `import.meta.dir` as Bun's embedded `/$bunfs/root`. `loadFile` and `webPreferences.preload` map paths built from either, like `path.join(__dirname, 'preload.js')`, onto the shipped copy. Your own `fs` calls get the raw path, so resolve the files you read yourself against `app.getAppPath()`.
 - `process.resourcesPath` is the same folder, so `app.isPackaged ? process.resourcesPath : __dirname` finds a file that sits beside your entry.
+- Inside a `.app`, each `.dylib` moves to `Contents/Frameworks`, the one folder where codesign signs libraries, and a link keeps its old path working: `dlopen(join(app.getAppPath(), 'native', 'libfoo.dylib'))` loads it. Give your libraries distinct file names: `Frameworks` is flat, and a build with two `libfoo.dylib` stops and names both.
 - Only what sits beside or below your entry ships. A path that climbs out of its folder, like `path.join(__dirname, '../renderer/index.html')`, works in dev and is missing once packaged: keep the entry at the top of what you ship, or let the [`renderer` block](#bundling-your-renderer) build and ship the page.
 
 ## macOS
