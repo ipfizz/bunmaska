@@ -7,7 +7,8 @@ import {
   filterCookies,
 } from '../../../common/cookie-util';
 import { cstr } from '../cstr';
-import { runAsyncReady, withDeadline } from './gasync';
+import { withDeadline } from '../deadline';
+import { runAsyncReady } from './gasync';
 import { loadGlibFFI } from './glib-ffi';
 import { loadSoupFFI } from './soup-ffi';
 import { loadWebKitGtkFFI } from './webkitgtk-ffi';

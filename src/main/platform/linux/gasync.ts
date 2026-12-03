@@ -37,21 +37,3 @@ export const runAsyncReady = <T>(
     }
     start(cbPtr);
   });
-
-/** Reject `promise` if it has not settled within `ms` (the async op itself keeps running). */
-export const withDeadline = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${ms}ms`));
-    }, ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });

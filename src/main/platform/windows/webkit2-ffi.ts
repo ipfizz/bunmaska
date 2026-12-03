@@ -10,7 +10,8 @@ import {
   resolveEngine,
   resolveEngineWith,
 } from '../../engine/resolve';
-import { winLibraryAccessor, wstr } from './win32';
+import { libraryAccessor } from '../library-accessor';
+import { wstr } from './win32';
 import { loadKernel32 } from './win32-ffi';
 
 // Opaque `WK*Ref` handles bind as `ptr`; `size_t` is `u64` on x64. Windows ships no system
@@ -148,7 +149,7 @@ export const resolveWindowsEngineDir = (
 };
 
 /** Memoised `WebKit2.dll` symbols; the engine dir goes on the DLL search path for its closure. */
-export const loadWebKit2 = winLibraryAccessor('WebKit2', () => {
+export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
   // Links a store pin (so prune keeps it) and prints resolver warnings, bundled engine or not.
   prepareEngineForLoad(resolveEngine(), (text) => process.stderr.write(text));
   // Never resolveEngineWith alone: it misses the engine bundled next to the executable.

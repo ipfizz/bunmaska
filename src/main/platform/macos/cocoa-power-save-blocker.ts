@@ -1,8 +1,8 @@
 import { FFIType, ptr } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import type { NativeBlocker, PowerSaveBlockerBackend, PowerSaveBlockerType } from '../services';
+import { libraryAccessor } from '../library-accessor';
 import { nsString } from './cocoa-foundation';
-import { macOSLibraryAccessor } from './objc';
 
 // IOPMAssertion calls are synchronous Mach round-trips to powerd; no run loop needed (D038).
 
@@ -33,7 +33,7 @@ const IOKIT_SYMBOLS = {
   },
 } as const;
 
-const loadIOKitFFI = macOSLibraryAccessor('IOKit powerSaveBlocker', () =>
+const loadIOKitFFI = libraryAccessor('macos', 'IOKit powerSaveBlocker', () =>
   dlopen(IOKIT_PATH, IOKIT_SYMBOLS),
 );
 

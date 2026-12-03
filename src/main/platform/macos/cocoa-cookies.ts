@@ -6,6 +6,7 @@ import {
   cookiesToRemove,
   filterCookies,
 } from '../../../common/cookie-util';
+import { bounded } from '../deadline';
 import { makeOneShotBlock } from './cocoa-block';
 import { nsString, nsStringToString } from './cocoa-foundation';
 import {
@@ -36,32 +37,6 @@ const cookieStore = (): Handle => {
 
 const asError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause));
-
-/**
- * Run `run` with settle callbacks under a deadline; a throw from `run` rejects. A timed-out
- * Block is never cancelled: WebKit may still invoke it, and a closed trampoline would SIGSEGV.
- */
-export const bounded = <T>(
-  label: string,
-  run: (resolve: (value: T) => void, reject: (error: Error) => void) => void,
-): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${TIMEOUT_MS}ms`));
-    }, TIMEOUT_MS);
-    const fail = (error: Error): void => {
-      clearTimeout(timer);
-      reject(error);
-    };
-    try {
-      run((value) => {
-        clearTimeout(timer);
-        resolve(value);
-      }, fail);
-    } catch (cause) {
-      fail(asError(cause));
-    }
-  });
 
 /** Read one `NSHTTPCookie` into the shared {@link Cookie} shape. */
 const readCookie = (handle: Handle): Cookie => {
@@ -104,7 +79,7 @@ const getAllCookieHandles = (onCookies: (handles: Handle[]) => void): void => {
 };
 
 export const getCookies = (filter: CookieFilter): Promise<Cookie[]> =>
-  bounded('cookies.get', (resolve, reject) => {
+  bounded('cookies.get', TIMEOUT_MS, (resolve, reject) => {
     getAllCookieHandles((handles) => {
       try {
         resolve(filterCookies(handles.map(readCookie), filter));
@@ -151,7 +126,7 @@ export const nsHTTPCookie = (cookie: Cookie): Handle => {
 };
 
 export const setCookie = (cookie: Cookie): Promise<void> =>
-  bounded('cookies.set', (resolve, reject) => {
+  bounded('cookies.set', TIMEOUT_MS, (resolve, reject) => {
     const rt = cocoa();
     const nsCookie = nsHTTPCookie(cookie);
     if (nsCookie === 0n) {
@@ -165,7 +140,7 @@ export const setCookie = (cookie: Cookie): Promise<void> =>
   });
 
 export const removeCookie = (url: string, name: string): Promise<void> =>
-  bounded('cookies.remove', (resolve, reject) => {
+  bounded('cookies.remove', TIMEOUT_MS, (resolve, reject) => {
     const rt = cocoa();
     getAllCookieHandles((handles) => {
       try {

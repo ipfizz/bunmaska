@@ -1,8 +1,6 @@
 import { type FFIFunction, FFIType } from 'bun:ffi';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
 import {
   type EngineResolution,
   engineLibPath,
@@ -10,6 +8,7 @@ import {
   resolveEngine,
 } from '../../engine/resolve';
 import { dlopen, type NarrowLibrary } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 
 const LIBGLIB_PATH = 'libglib-2.0.so.0';
 
@@ -214,21 +213,6 @@ export const GLIB_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GLIB_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGlibFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGlibFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGLIB_PATH, GLIB_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGlibFFI = libraryAccessor('linux', 'loadGlibFFI()', () =>
+  dlopenLinux(LIBGLIB_PATH, GLIB_FFI_SYMBOLS),
+);

@@ -7,7 +7,8 @@ import { cstr } from '../cstr';
 import { dlopen } from '../dlopen';
 import { cocoa } from '../macos/cocoa-runtime';
 import { defineObjcClass } from '../macos/cocoa-runtime-class';
-import { type Handle, LIBOBJC_PATH, macOSLibraryAccessor } from '../macos/objc';
+import { type Handle, LIBOBJC_PATH } from '../macos/objc';
+import { libraryAccessor } from '../library-accessor';
 import { sharedClient } from './cef-client';
 import {
   APP,
@@ -42,7 +43,7 @@ export const cefLibraryPath = (libDir: string): string =>
 export const cefHelperPath = (libDir: string): string =>
   join(libDir, 'bunmaska Helper.app', 'Contents', 'MacOS', 'bunmaska Helper');
 
-const objcExtras = macOSLibraryAccessor('objc super + protocols', () =>
+const objcExtras = libraryAccessor('macos', 'objc super + protocols', () =>
   dlopen(LIBOBJC_PATH, {
     objc_msgSendSuper: { args: [FFIType.ptr, FFIType.u64, FFIType.u64], returns: FFIType.void },
     objc_getProtocol: { args: [FFIType.cstring], returns: FFIType.u64 },

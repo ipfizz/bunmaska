@@ -2,8 +2,9 @@ import { BunmaskaError } from '../../../common/errors';
 import { FFIType, JSCallback } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
+import { libraryAccessor } from '../library-accessor';
 import { cocoa } from './cocoa-runtime';
-import { callFromNative, type Handle, LIBOBJC_PATH, macOSLibraryAccessor } from './objc';
+import { callFromNative, type Handle, LIBOBJC_PATH } from './objc';
 
 /**
  * A JS-backed method for a runtime class. A throwing impl answers YES for `'bool'`
@@ -19,7 +20,7 @@ export type ObjcMethodSpec = {
   readonly impl: (self: Handle, cmd: Handle, ...args: Handle[]) => void;
 };
 
-const getRuntime = macOSLibraryAccessor('objc runtime class', () =>
+const getRuntime = libraryAccessor('macos', 'objc runtime class', () =>
   dlopen(LIBOBJC_PATH, {
     objc_allocateClassPair: {
       args: [FFIType.u64, FFIType.cstring, FFIType.u64],

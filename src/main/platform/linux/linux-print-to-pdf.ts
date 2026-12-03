@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { JSCallback, type Pointer } from 'bun:ffi';
 import { cstr } from '../cstr';
+import { bounded } from '../deadline';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkFFI } from './gtk-ffi';
 import { connectSignal, deferCallbackClose } from './gtk-signals';
@@ -35,12 +36,8 @@ export const linuxPrintToPDF = (view: Pointer): Promise<Uint8Array> => {
   gtk.gtk_print_settings_set(settings, cstr('output-uri'), cstr(uri));
   wk.webkit_print_operation_set_print_settings(operation, settings);
 
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`printToPDF timed out after ${PRINT_TIMEOUT_MS}ms`));
-    }, PRINT_TIMEOUT_MS);
+  return bounded<Uint8Array>('printToPDF', PRINT_TIMEOUT_MS, (resolve, reject) => {
     const callback = new JSCallback(() => {
-      clearTimeout(timer);
       loadGObjectFFI().symbols.g_signal_handler_disconnect(operation, connection.handlerId);
       deferCallbackClose([
         callback,

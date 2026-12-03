@@ -1,7 +1,6 @@
 import { FFIType, type Pointer } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
 import { cstr } from '../cstr';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /**
@@ -81,33 +80,15 @@ export const LIBSECRET_FFI_SYMBOLS = {
 
 export type SchemaKind = 'app' | 'legacy';
 
-const cache: {
-  ffi: ReturnType<typeof dlopenLinux<typeof LIBSECRET_FFI_SYMBOLS>> | undefined;
-  schemas: Map<SchemaKind, Pointer>;
-} = { ffi: undefined, schemas: new Map() };
+const schemas = new Map<SchemaKind, Pointer>();
 
-const requireLinux = (): void => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `libsecret is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-};
-
-export const loadLibsecretFFI = () => {
-  requireLinux();
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBSECRET_PATH, LIBSECRET_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadLibsecretFFI = libraryAccessor('linux', 'libsecret', () =>
+  dlopenLinux(LIBSECRET_PATH, LIBSECRET_FFI_SYMBOLS),
+);
 
 /** The per-app or the legacy zero-attribute `SecretSchema*`, built once and kept forever. */
 export const secretSchema = (kind: SchemaKind): Pointer => {
-  const cached = cache.schemas.get(kind);
+  const cached = schemas.get(kind);
   if (cached !== undefined) {
     return cached;
   }
@@ -121,6 +102,6 @@ export const secretSchema = (kind: SchemaKind): Pointer => {
   if (schema === null) {
     throw new Error('safeStorage: secret_schema_new() returned null');
   }
-  cache.schemas.set(kind, schema);
+  schemas.set(kind, schema);
   return schema;
 };

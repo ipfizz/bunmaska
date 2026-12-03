@@ -1,7 +1,8 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
-import { type Handle, LIBOBJC_PATH, macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { type Handle, LIBOBJC_PATH } from './objc';
 
 const { u64, u8, i64, f64, cstring } = FFIType;
 
@@ -29,7 +30,7 @@ const variant = <const Args extends readonly FFIType[], const Returns extends FF
   args: Args,
   returns: Returns,
 ) => {
-  const library = macOSLibraryAccessor(name, () =>
+  const library = libraryAccessor('macos', name, () =>
     dlopen(LIBOBJC_PATH, { objc_msgSend: { args, returns } }),
   );
   return () => library().symbols.objc_msgSend;

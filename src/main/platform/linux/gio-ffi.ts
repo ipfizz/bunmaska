@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGIO_PATH = 'libgio-2.0.so.0';
@@ -58,21 +57,6 @@ export const GIO_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GIO_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGioFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGioFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGIO_PATH, GIO_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGioFFI = libraryAccessor('linux', 'loadGioFFI()', () =>
+  dlopenLinux(LIBGIO_PATH, GIO_FFI_SYMBOLS),
+);

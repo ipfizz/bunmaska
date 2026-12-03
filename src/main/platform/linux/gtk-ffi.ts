@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGTK_PATH = 'libgtk-4.so.1';
@@ -117,22 +116,7 @@ export const GTK_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GTK_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
 /** GTK 4 has no `gtk_window_is_minimized`: minimized state is tracked in JS. */
-export const loadGtkFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGtkFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GTK_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGtkFFI = libraryAccessor('linux', 'loadGtkFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GTK_FFI_SYMBOLS),
+);

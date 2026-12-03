@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGDK_PIXBUF_PATH = 'libgdk_pixbuf-2.0.so.0';
@@ -102,21 +101,6 @@ export const GDK_PIXBUF_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GDK_PIXBUF_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGdkPixbufFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGdkPixbufFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGDK_PIXBUF_PATH, GDK_PIXBUF_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGdkPixbufFFI = libraryAccessor('linux', 'loadGdkPixbufFFI()', () =>
+  dlopenLinux(LIBGDK_PIXBUF_PATH, GDK_PIXBUF_FFI_SYMBOLS),
+);

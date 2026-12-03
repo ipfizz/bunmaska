@@ -1,6 +1,6 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor } from './win32';
+import { libraryAccessor } from '../library-accessor';
 
 /**
  * Both calls take and return a `DATA_BLOB { DWORD cbData; BYTE* pbData; }` (x64: 16 bytes,
@@ -41,6 +41,6 @@ const CRYPT32_SYMBOLS = {
 export const CRYPTPROTECT_UI_FORBIDDEN = 0x1;
 
 /** Open crypt32.dll and return its DPAPI symbol table. Memoised; Windows-only. */
-export const loadCrypt32 = winLibraryAccessor('crypt32', () =>
+export const loadCrypt32 = libraryAccessor('windows', 'crypt32', () =>
   dlopen('crypt32.dll', CRYPT32_SYMBOLS),
 );

@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /** GTK 4 ships no libgdk-4: GDK's symbols live inside libgtk-4.so.1. */
@@ -89,21 +88,6 @@ export const GDK_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GDK_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGdkFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGdkFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GDK_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGdkFFI = libraryAccessor('linux', 'loadGdkFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GDK_FFI_SYMBOLS),
+);

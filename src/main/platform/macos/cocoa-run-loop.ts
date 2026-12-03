@@ -1,7 +1,8 @@
 import { FFIType, type Pointer } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
-import { bigIntOut, LIBOBJC_PATH, macOSLibraryAccessor, ptrIn } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { bigIntOut, LIBOBJC_PATH, ptrIn } from './objc';
 
 const CORE_FOUNDATION_PATH = '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation';
 
@@ -13,7 +14,7 @@ const CF_RUN_LOOP_RUN_HANDLED_SOURCE = 4;
 /** Upper bound on inner drains per tick, so a busy loop can't starve Bun. */
 const DRAIN_BUDGET = 256;
 
-const getCoreFoundation = macOSLibraryAccessor('CoreFoundation run loop', () =>
+const getCoreFoundation = libraryAccessor('macos', 'CoreFoundation run loop', () =>
   dlopen(CORE_FOUNDATION_PATH, {
     CFStringCreateWithCString: {
       args: [FFIType.pointer, FFIType.cstring, FFIType.u32],
@@ -26,7 +27,7 @@ const getCoreFoundation = macOSLibraryAccessor('CoreFoundation run loop', () =>
   }),
 );
 
-const getAutoreleasePool = macOSLibraryAccessor('libobjc autorelease pool', () =>
+const getAutoreleasePool = libraryAccessor('macos', 'libobjc autorelease pool', () =>
   dlopen(LIBOBJC_PATH, {
     objc_autoreleasePoolPush: { args: [], returns: FFIType.pointer },
     objc_autoreleasePoolPop: { args: [FFIType.pointer], returns: FFIType.void },

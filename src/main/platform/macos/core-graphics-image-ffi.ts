@@ -1,7 +1,7 @@
 import { FFIType, type Pointer } from 'bun:ffi';
 import { dlopen } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 import { cgRectArgs, RECT_F64 } from './cocoa-msgsend-variants';
-import { macOSLibraryAccessor } from './objc';
 
 /**
  * Offscreen CoreGraphics bitmap symbols behind macOS `nativeImage` resize/crop: no window
@@ -40,7 +40,7 @@ const CORE_GRAPHICS_SYMBOLS = {
   },
 } as const;
 
-export const loadCoreGraphicsImageFFI = macOSLibraryAccessor('CoreGraphics nativeImage', () => {
+export const loadCoreGraphicsImageFFI = libraryAccessor('macos', 'CoreGraphics nativeImage', () => {
   const { symbols } = dlopen(CORE_GRAPHICS_PATH, CORE_GRAPHICS_SYMBOLS);
   const draw = symbols.CGContextDrawImage;
   return {

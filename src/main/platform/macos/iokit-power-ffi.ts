@@ -1,6 +1,6 @@
 import { FFIType, type Pointer, ptr } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
 
 const IOKIT_PATH = '/System/Library/Frameworks/IOKit.framework/IOKit';
 const CORE_FOUNDATION_PATH = '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation';
@@ -20,11 +20,11 @@ const CF_SYMBOLS = {
 
 const kCFStringEncodingUTF8 = 0x08000100;
 
-export const loadIOKitPowerFFI = macOSLibraryAccessor('IOKit power', () =>
+export const loadIOKitPowerFFI = libraryAccessor('macos', 'IOKit power', () =>
   dlopen(IOKIT_PATH, IOKIT_SYMBOLS),
 );
 
-const loadCoreFoundation = macOSLibraryAccessor('CoreFoundation power', () =>
+const loadCoreFoundation = libraryAccessor('macos', 'CoreFoundation power', () =>
   dlopen(CORE_FOUNDATION_PATH, CF_SYMBOLS),
 );
 

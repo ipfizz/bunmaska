@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /** Needs GTK >= 4.10 (GtkAlertDialog/GtkFileDialog): Bun fails the whole table on older GTK. */
@@ -124,25 +123,6 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: {
-  gtk: ReturnType<typeof dlopenLinux<typeof GTK_DIALOG_FFI_SYMBOLS>> | undefined;
-} = { gtk: undefined };
-
-const requireLinux = (fn: string): void => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `${fn}() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-};
-
-export const loadGtkDialogFFI = () => {
-  requireLinux('loadGtkDialogFFI');
-  if (cache.gtk) {
-    return cache.gtk;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GTK_DIALOG_FFI_SYMBOLS);
-  cache.gtk = ffi;
-  return ffi;
-};
+export const loadGtkDialogFFI = libraryAccessor('linux', 'loadGtkDialogFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GTK_DIALOG_FFI_SYMBOLS),
+);

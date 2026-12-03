@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /**
@@ -146,25 +145,6 @@ export const GDBUS_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GDBUS_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-const requireLinux = (): void => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGDBusFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-};
-
-export const loadGDBusFFI = () => {
-  requireLinux();
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGIO_PATH, GDBUS_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGDBusFFI = libraryAccessor('linux', 'loadGDBusFFI()', () =>
+  dlopenLinux(LIBGIO_PATH, GDBUS_FFI_SYMBOLS),
+);

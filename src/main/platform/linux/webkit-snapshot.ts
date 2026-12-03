@@ -3,7 +3,8 @@ import { toArrayBuffer } from 'bun:ffi';
 import { loadGdkFFI } from './gdk-ffi';
 import { loadGlibFFI } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
-import { runAsyncReady, withDeadline } from './gasync';
+import { withDeadline } from '../deadline';
+import { runAsyncReady } from './gasync';
 import {
   WEBKIT_SNAPSHOT_OPTIONS_NONE,
   WEBKIT_SNAPSHOT_REGION_VISIBLE,

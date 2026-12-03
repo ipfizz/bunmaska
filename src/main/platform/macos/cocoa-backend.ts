@@ -4,6 +4,7 @@ import { createLogger } from '../../../common/logger';
 import { isDevRestart } from '../../dev-reload';
 import { buildExecWrapper, EXEC_TIMEOUT_MS } from '../../ipc/exec-wrapper';
 import { AdaptiveBlockingPump } from '../../run-loop';
+import { bounded } from '../deadline';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import type {
   NativeAppKit,
@@ -398,14 +399,10 @@ class MacOSWebContents implements NativeWebContents {
     if (this.#destroyed) {
       return Promise.reject(new Error('printToPDF failed: web contents destroyed'));
     }
-    return new Promise<Uint8Array>((resolve, reject) => {
-      // WebKit still calls the block later (nil on close), so a timeout only rejects.
-      const timer = setTimeout(() => {
-        reject(new Error(`printToPDF timed out after ${RENDER_TIMEOUT_MS}ms`));
-      }, RENDER_TIMEOUT_MS);
+    // WebKit still calls the block later (nil on close), so a timeout only rejects.
+    return bounded<Uint8Array>('printToPDF', RENDER_TIMEOUT_MS, (resolve, reject) => {
       const block = makeOneShotBlock(
         (pdfData, error) => {
-          clearTimeout(timer);
           const data = BigInt(pdfData ?? 0);
           if (data === 0n) {
             reject(new Error(`printToPDF failed (NSError ${error || 'nil'})`));
@@ -429,13 +426,9 @@ class MacOSWebContents implements NativeWebContents {
     if (this.#destroyed) {
       return Promise.reject(new Error('capturePage failed: web contents destroyed'));
     }
-    return new Promise<Uint8Array>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`capturePage timed out after ${RENDER_TIMEOUT_MS}ms`));
-      }, RENDER_TIMEOUT_MS);
+    return bounded<Uint8Array>('capturePage', RENDER_TIMEOUT_MS, (resolve, reject) => {
       const block = makeOneShotBlock(
         (image, error) => {
-          clearTimeout(timer);
           const img = BigInt(image ?? 0);
           if (img === 0n) {
             reject(new Error(`capturePage failed (NSError ${error || 'nil'})`));

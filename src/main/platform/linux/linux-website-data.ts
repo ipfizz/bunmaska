@@ -1,4 +1,5 @@
-import { runAsyncReady, withDeadline } from './gasync';
+import { withDeadline } from '../deadline';
+import { runAsyncReady } from './gasync';
 import { loadWebKitGtkFFI } from './webkitgtk-ffi';
 
 const CLEAR_TIMEOUT_MS = 15_000;

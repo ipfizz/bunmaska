@@ -1,6 +1,7 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor, wstr } from './win32';
+import { libraryAccessor } from '../library-accessor';
+import { wstr } from './win32';
 
 const SHELL32_SYMBOLS = {
   // (HWND, LPCWSTR verb, LPCWSTR file, LPCWSTR params, LPCWSTR dir, INT show)
@@ -83,6 +84,6 @@ export const SW_SHOWNORMAL = 1;
 export const SHELL_EXECUTE_SUCCESS_THRESHOLD = 32n;
 
 /** Open shell32.dll and return its symbol table. Memoised; Windows-only. */
-export const loadShell32 = winLibraryAccessor('shell32', () =>
+export const loadShell32 = libraryAccessor('windows', 'shell32', () =>
   dlopen('shell32.dll', SHELL32_SYMBOLS),
 );

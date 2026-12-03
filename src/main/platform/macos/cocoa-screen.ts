@@ -2,6 +2,7 @@ import { FFIType, ptr } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
+import { libraryAccessor } from '../library-accessor';
 import { nsString } from './cocoa-foundation';
 import {
   msgSendI64,
@@ -13,7 +14,7 @@ import {
 import { observeNotification } from './cocoa-notification-observer';
 import { cocoa } from './cocoa-runtime';
 import { CORE_GRAPHICS_PATH } from './core-graphics-image-ffi';
-import { type Handle, macOSLibraryAccessor } from './objc';
+import type { Handle } from './objc';
 
 // bun:ffi cannot return an NSRect/NSPoint struct, so geometry goes through KVC (valueForKey:
 // boxes it in an NSValue) and is copied out with getValue:size:.
@@ -40,7 +41,7 @@ const CG_SYMBOLS = {
   },
 } as const;
 
-export const loadCoreGraphicsFFI = macOSLibraryAccessor('CoreGraphics screen', () =>
+export const loadCoreGraphicsFFI = libraryAccessor('macos', 'CoreGraphics screen', () =>
   dlopen(CORE_GRAPHICS_PATH, CG_SYMBOLS),
 );
 

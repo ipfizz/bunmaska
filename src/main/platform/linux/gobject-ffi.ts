@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGOBJECT_PATH = 'libgobject-2.0.so.0';
@@ -42,21 +41,6 @@ export const GOBJECT_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GOBJECT_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGObjectFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGObjectFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGOBJECT_PATH, GOBJECT_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGObjectFFI = libraryAccessor('linux', 'loadGObjectFFI()', () =>
+  dlopenLinux(LIBGOBJECT_PATH, GOBJECT_FFI_SYMBOLS),
+);

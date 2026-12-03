@@ -1,6 +1,6 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor } from './win32';
+import { libraryAccessor } from '../library-accessor';
 
 // Handles are u64 bigints, never ptr (the rule lives in win32.ts).
 
@@ -260,12 +260,16 @@ const OLE32_SYMBOLS = {
 } as const;
 
 /** Open user32.dll and return its window + message-pump symbol table. Memoised. */
-export const loadUser32 = winLibraryAccessor('user32', () => dlopen('user32.dll', USER32_SYMBOLS));
+export const loadUser32 = libraryAccessor('windows', 'user32', () =>
+  dlopen('user32.dll', USER32_SYMBOLS),
+);
 
 /** Open kernel32.dll and return its symbol table. Memoised. */
-export const loadKernel32 = winLibraryAccessor('kernel32', () =>
+export const loadKernel32 = libraryAccessor('windows', 'kernel32', () =>
   dlopen('kernel32.dll', KERNEL32_SYMBOLS),
 );
 
 /** Open ole32.dll and return its symbol table. Memoised. */
-export const loadOle32 = winLibraryAccessor('ole32', () => dlopen('ole32.dll', OLE32_SYMBOLS));
+export const loadOle32 = libraryAccessor('windows', 'ole32', () =>
+  dlopen('ole32.dll', OLE32_SYMBOLS),
+);

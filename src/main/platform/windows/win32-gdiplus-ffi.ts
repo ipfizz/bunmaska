@@ -1,6 +1,6 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor } from './win32';
+import { libraryAccessor } from '../library-accessor';
 
 const GDIPLUS_SYMBOLS = {
   // (ULONG_PTR* token, GdiplusStartupInput* input, GdiplusStartupOutput* output) -> Status
@@ -80,7 +80,7 @@ export const JPEG_ENCODER_CLSID = new Uint8Array([
 ]);
 
 /** Open gdiplus.dll and return its symbol table. Memoised; Windows-only. */
-export const loadGdiplus = winLibraryAccessor('gdiplus', () =>
+export const loadGdiplus = libraryAccessor('windows', 'gdiplus', () =>
   dlopen('gdiplus.dll', GDIPLUS_SYMBOLS),
 );
 
@@ -90,6 +90,6 @@ const SHLWAPI_SYMBOLS = {
 } as const;
 
 /** Open shlwapi.dll and return its symbol table. Memoised; Windows-only. */
-export const loadShlwapi = winLibraryAccessor('shlwapi', () =>
+export const loadShlwapi = libraryAccessor('windows', 'shlwapi', () =>
   dlopen('shlwapi.dll', SHLWAPI_SYMBOLS),
 );

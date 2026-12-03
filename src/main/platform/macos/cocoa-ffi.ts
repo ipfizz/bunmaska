@@ -1,6 +1,7 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { LIBOBJC_PATH, macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { LIBOBJC_PATH } from './objc';
 
 const FOUNDATION_PATH = '/System/Library/Frameworks/Foundation.framework/Foundation';
 const APPKIT_PATH = '/System/Library/Frameworks/AppKit.framework/AppKit';
@@ -24,7 +25,7 @@ const APPKIT_SYMBOLS = {
  * symbol per dlopen, so the framework anchors are never called; shared-cache images never
  * unload, so their handles are dropped.
  */
-export const loadCocoaFFI = macOSLibraryAccessor('loadCocoaFFI()', () => {
+export const loadCocoaFFI = libraryAccessor('macos', 'loadCocoaFFI()', () => {
   dlopen(FOUNDATION_PATH, FOUNDATION_SYMBOLS);
   dlopen(APPKIT_PATH, APPKIT_SYMBOLS);
 

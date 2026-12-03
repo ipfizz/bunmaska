@@ -1,11 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { type Pointer, ptr, read } from 'bun:ffi';
-import { FFIError, UnsupportedPlatformError } from '../../../../../src/common/errors';
-import { currentPlatform } from '../../../../../src/common/platform';
+import { FFIError } from '../../../../../src/common/errors';
 import {
   readRect,
   registerWindowClass,
-  winLibraryAccessor,
   wstr,
 } from '../../../../../src/main/platform/windows/win32';
 
@@ -83,26 +81,4 @@ describe('registerWindowClass', () => {
       FFIError,
     );
   });
-});
-
-describe('winLibraryAccessor', () => {
-  test.skipIf(currentPlatform() !== 'windows')('memoises: open runs at most once', () => {
-    let opens = 0;
-    const get = winLibraryAccessor('test', () => {
-      opens += 1;
-      return { value: opens };
-    });
-    const a = get();
-    const b = get();
-    expect(a).toBe(b);
-    expect(opens).toBe(1);
-  });
-
-  test.skipIf(currentPlatform() === 'windows')(
-    'throws UnsupportedPlatformError off Windows',
-    () => {
-      const get = winLibraryAccessor('test', () => ({}));
-      expect(() => get()).toThrow(UnsupportedPlatformError);
-    },
-  );
 });

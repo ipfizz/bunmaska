@@ -3,8 +3,7 @@
 // truncates them (the D029 hazard). Only real buffers (structs, strings) go through ptr().
 
 import { type Pointer, ptr, read } from 'bun:ffi';
-import { FFIError, UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { FFIError } from '../../../common/errors';
 import type { Rect } from '../native';
 
 /** A NUL-terminated UTF-16LE `LPCWSTR`; the caller keeps it alive across the call. */
@@ -43,18 +42,4 @@ export const registerWindowClass = (
   if (user32.RegisterClassExW(ptr(wc)) === 0) {
     throw new FFIError(`RegisterClassExW failed for ${name}`);
   }
-};
-
-/** Memoise `open` on first call; throws {@link UnsupportedPlatformError} off Windows. */
-export const winLibraryAccessor = <T>(name: string, open: () => T): (() => T) => {
-  let cached: T | undefined;
-  return () => {
-    if (currentPlatform() !== 'windows') {
-      throw new UnsupportedPlatformError(`${name} is only supported on Windows`);
-    }
-    if (cached === undefined) {
-      cached = open();
-    }
-    return cached;
-  };
 };

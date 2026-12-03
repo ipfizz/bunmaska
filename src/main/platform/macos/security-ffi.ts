@@ -1,6 +1,7 @@
 import { FFIType, read } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { dataSymbolAddress, macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { dataSymbolAddress } from './objc';
 
 /**
  * Keychain symbols behind macOS `safeStorage`. The query dictionary's KEYS must be the
@@ -12,7 +13,7 @@ import { dataSymbolAddress, macOSLibraryAccessor } from './objc';
 const SECURITY_PATH = '/System/Library/Frameworks/Security.framework/Security';
 const CORE_FOUNDATION_PATH = '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation';
 
-export const loadSecurityFFI = macOSLibraryAccessor('Security.framework safeStorage', () =>
+export const loadSecurityFFI = libraryAccessor('macos', 'Security.framework safeStorage', () =>
   dlopen(SECURITY_PATH, {
     // SecItem args: the bridged NSMutableDictionary (u64 handle) + a CFTypeRef out-ptr.
     SecItemAdd: { args: [FFIType.u64, FFIType.pointer], returns: FFIType.i32 },

@@ -1,12 +1,13 @@
 import { CFunction, FFIType, read } from 'bun:ffi';
 import { dlopen } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 import { makeOneShotBlock } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
 import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
-import { type Handle, macOSLibraryAccessor, ptrIn } from './objc';
+import { type Handle, ptrIn } from './objc';
 
 /**
  * Bridges `WKUIDelegate` to JS (D026): window.open, alert, confirm and `<input type=file>`.
@@ -21,7 +22,7 @@ const registry = new Map<Handle, (url: string) => void>();
 
 let delegateClass: Handle | undefined;
 
-const blockRuntime = macOSLibraryAccessor('libSystem blocks', () =>
+const blockRuntime = libraryAccessor('macos', 'libSystem blocks', () =>
   dlopen('/usr/lib/libSystem.B.dylib', {
     _Block_copy: { args: [FFIType.u64], returns: FFIType.u64 },
     _Block_release: { args: [FFIType.u64], returns: FFIType.void },

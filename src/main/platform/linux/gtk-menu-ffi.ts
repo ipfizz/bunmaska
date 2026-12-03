@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGIO_PATH = 'libgio-2.0.so.0';
@@ -106,36 +105,10 @@ export const GTK_MENU_FFI_SYMBOLS = {
   gtk_widget_unparent: { args: [FFIType.pointer], returns: FFIType.void },
 } as const;
 
-const cache: {
-  gio: ReturnType<typeof dlopenLinux<typeof GMENU_FFI_SYMBOLS>> | undefined;
-  gtk: ReturnType<typeof dlopenLinux<typeof GTK_MENU_FFI_SYMBOLS>> | undefined;
-} = { gio: undefined, gtk: undefined };
+export const loadGMenuFFI = libraryAccessor('linux', 'loadGMenuFFI()', () =>
+  dlopenLinux(LIBGIO_PATH, GMENU_FFI_SYMBOLS),
+);
 
-const requireLinux = (fn: string): void => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `${fn}() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-};
-
-export const loadGMenuFFI = () => {
-  requireLinux('loadGMenuFFI');
-  if (cache.gio) {
-    return cache.gio;
-  }
-  const ffi = dlopenLinux(LIBGIO_PATH, GMENU_FFI_SYMBOLS);
-  cache.gio = ffi;
-  return ffi;
-};
-
-export const loadGtkMenuFFI = () => {
-  requireLinux('loadGtkMenuFFI');
-  if (cache.gtk) {
-    return cache.gtk;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GTK_MENU_FFI_SYMBOLS);
-  cache.gtk = ffi;
-  return ffi;
-};
+export const loadGtkMenuFFI = libraryAccessor('linux', 'loadGtkMenuFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GTK_MENU_FFI_SYMBOLS),
+);

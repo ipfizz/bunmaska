@@ -1,6 +1,5 @@
 import { CString, FFIType, type Pointer } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBWEBKITGTK_PATH = 'libwebkitgtk-6.0.so.4';
@@ -286,24 +285,9 @@ export const WEBKITGTK_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof WEBKITGTK_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadWebKitGtkFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadWebKitGtkFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBWEBKITGTK_PATH, WEBKITGTK_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadWebKitGtkFFI = libraryAccessor('linux', 'loadWebKitGtkFFI()', () =>
+  dlopenLinux(LIBWEBKITGTK_PATH, WEBKITGTK_FFI_SYMBOLS),
+);
 
 /** Decode `webkit_web_view_get_uri`'s borrowed string; NULL before the first load reads as `''`. */
 export const readGetUriResult = (ptr: Pointer | null): string =>
