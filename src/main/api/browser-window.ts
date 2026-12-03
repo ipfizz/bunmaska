@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
 import type { NativeWindow, WindowEventType } from '../platform/native';
 import { ensureNativeStarted } from '../bootstrap';
+import { warnInert } from '../member-shims';
 import { engineUserAgent, nativeApp } from '../native-app';
 import type { Rect } from '../platform/native';
 import { app } from './app';
@@ -22,6 +23,7 @@ import {
   objectDestroyedError,
   WebContents,
 } from './web-contents';
+import type { NativeImage } from './native-image';
 import { WindowMenuBar } from './window-menu-bar';
 import { installChildWindowOpener } from './window-open';
 
@@ -306,6 +308,11 @@ export class BrowserWindow extends EventEmitter {
 
   setAlwaysOnTop(flag: boolean): void {
     this.#native.setAlwaysOnTop(flag);
+  }
+
+  /** Inert, warned once: a window shows the packaged app's icon. */
+  setIcon(_icon: string | NativeImage): void {
+    warnInert('BrowserWindow.setIcon');
   }
 
   /** Linux and Windows: this window's menu bar goes for good; macOS has one app-wide bar. */

@@ -606,7 +606,7 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **`setContentSize` / `getContentSize` / `getMaximumSize` / `setMaximumSize`** - only the minimum-size pair and `setSize` are wired.
 - **`setMovable` / `setMinimizable` / `setMaximizable` / `setClosable` / `setFocusable`** and their getters - the constraint setters beyond `setResizable` are absent.
 - **`setBackgroundColor` / `getBackgroundColor`, `setHasShadow` / `hasShadow`, `setVibrancy`** - no appearance/material APIs.
-- **`setIcon`, `setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`** - taskbar/dock and kiosk controls are not implemented. Per-window menus are not either: `setMenu` with a menu shows the application menu.
+- **`setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`** - taskbar/dock and kiosk controls are not implemented, and neither are per-window menus: `setMenu` with a menu shows the application menu. `setIcon` is accepted and does nothing (a window shows the packaged app's icon); the first call logs a warning.
 - **`capturePage`, `getNativeWindowHandle`, `getMediaSourceId`, `moveTop` / `moveAbove`, `setAspectRatio`** - missing.
 - **Parent/child & modal windows** - no `parent`/`modal` constructor options, and no `setParentWindow` / `getParentWindow` / `getChildWindows`. Child and modal windows don't exist yet.
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.

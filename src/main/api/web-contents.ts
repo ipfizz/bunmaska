@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from '../../common/errors';
 import { createLogger } from '../../common/logger';
+import { warnInert } from '../member-shims';
 import { decodeEnvelope, encodeEnvelope, type ReplyEnvelope } from '../ipc/ipc-protocol';
 import type {
   KeyboardInputEvent,
@@ -255,6 +256,12 @@ export class WebContents extends EventEmitter {
 
   getZoomFactor(): number {
     return this.#zoomFactor;
+  }
+
+  /** Inert, warned once: pinch zoom follows WebKit's own default. */
+  setVisualZoomLevelLimits(_minimumLevel: number, _maximumLevel: number): Promise<void> {
+    warnInert('webContents.setVisualZoomLevelLimits');
+    return Promise.resolve();
   }
 
   /** `0` is 100%; Electron's `zoomFactor = 1.2 ** zoomLevel`. */

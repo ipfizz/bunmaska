@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { BunmaskaError } from '../../../src/common/errors';
 import { type LogRecord, resetLogger, setLogSink } from '../../../src/common/logger';
 import { app } from '../../../src/main/api/app';
+import { BrowserWindow } from '../../../src/main/api/browser-window';
+import { WebContents } from '../../../src/main/api/web-contents';
 import { crashReporter } from '../../../src/main/api/crash-reporter';
 import { session } from '../../../src/main/api/session';
 import { resetInertWarningsForTesting } from '../../../src/main/member-shims';
@@ -40,6 +42,20 @@ describe('Electron startup code', () => {
       'app.enableSandbox',
       'app.setAboutPanelOptions',
       'crashReporter.start',
+    ]);
+  });
+
+  test("a window's startup calls are accepted too, each warning once", () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    const win = { setIcon: BrowserWindow.prototype.setIcon };
+    win.setIcon('/app/icon.png');
+    const contents = { setVisualZoomLevelLimits: WebContents.prototype.setVisualZoomLevelLimits };
+    void contents.setVisualZoomLevelLimits(1, 1);
+    void contents.setVisualZoomLevelLimits(1, 3);
+    expect(records.map((record) => record.message.slice(0, record.message.indexOf('()')))).toEqual([
+      'BrowserWindow.setIcon',
+      'webContents.setVisualZoomLevelLimits',
     ]);
   });
 

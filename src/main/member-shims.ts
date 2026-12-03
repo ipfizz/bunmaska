@@ -17,6 +17,8 @@ const MEMBER_SHIMS = {
   'app.disableHardwareAcceleration': ['inert', 'WebKit decides on GPU use itself'],
   'app.enableSandbox': ['inert', "pages never get Node, as under Electron's sandbox"],
   'app.setAboutPanelOptions': ['inert', 'the about panel cannot be customized'],
+  'BrowserWindow.setIcon': ['inert', "a window shows the packaged app's icon (bunmaska build's)"],
+  'webContents.setVisualZoomLevelLimits': ['inert', "pinch zoom follows WebKit's own default"],
   'BrowserWindow.setMenu': [
     'inert',
     'every window shows the application menu (Menu.setApplicationMenu), never one of its own',

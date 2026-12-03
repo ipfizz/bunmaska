@@ -233,6 +233,10 @@ win.webContents.setZoomLevel(1); // ~120%
 
 Returns `number` - the current zoom level (the inverse of `setZoomLevel`).
 
+### `contents.setVisualZoomLevelLimits(minimumLevel, maximumLevel)`
+
+Accepted so Electron startup code runs, and resolves at once, but does nothing: pinch zoom follows WebKit's own default. The first call logs a warning.
+
 ### `contents.setUserAgent(userAgent)`
 
 * `userAgent` string
@@ -458,4 +462,4 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **`setWindowOpenHandler` on Windows** - the handler is never called; `window.open` stays blocked. On macOS and Linux `{ action: 'allow' }` opens a sibling `BrowserWindow`. There is no `did-create-window` and no native parent/child view.
 - **`capturePage` / `printToPDF` on Windows** - both are **engine-blocked**. `capturePage` and `printToPDF` work on macOS and Linux. The WinCairo WebKit2 C API exposes neither a PDF sink nor a UI-process snapshot.
 - **DevTools on Windows** - `openDevTools` logs a warning and does nothing. WinCairo does not export a verified inspector entry point.
-- **Session / zoom plumbing** - no `session` property, no `setVisualZoomLevelLimits`, no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`).
+- **Zoom plumbing** - `setVisualZoomLevelLimits` does nothing, and there is no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`). `contents.session` is always `session.defaultSession`.

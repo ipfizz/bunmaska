@@ -475,6 +475,7 @@ So that Electron startup code runs, a few calls are accepted and do nothing. Eac
 
 - `app.commandLine.appendSwitch` and `appendArgument`. They are Chromium switches; `hasSwitch` and `getSwitchValue` still read them back.
 - `app.disableHardwareAcceleration()`, `app.enableSandbox()` and `app.setAboutPanelOptions()`.
+- `win.setIcon()` (a window shows the packaged app's icon) and `webContents.setVisualZoomLevelLimits()` (pinch zoom follows WebKit's default).
 - `crashReporter.start()`. The rest of `crashReporter` answers as if no crash ever happened.
 - `protocol.registerSchemesAsPrivileged()`.
 
