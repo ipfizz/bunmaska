@@ -1,6 +1,7 @@
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
+import { runExec } from '../../ipc/exec-wrapper';
 import { ExecResultChannel } from '../exec-result-channel';
 import type {
   NativeInputEvent,
@@ -85,6 +86,9 @@ export class WindowsWebContents implements NativeWebContents {
 
   #dispatchNavigation(event: NativeNavigationEvent): void {
     this.#bridge.observe(event);
+    if (event.type === 'did-navigate') {
+      this.#exec.documentReplaced();
+    }
     this.#navigationListeners.emit(event);
   }
 
@@ -149,8 +153,9 @@ export class WindowsWebContents implements NativeWebContents {
     return this.#webView.canGoForward();
   }
 
+  /** No native program run here: under a CSP without 'unsafe-eval' only one expression runs. */
   executeJavaScript(code: string): Promise<unknown> {
-    return this.#exec.executeJavaScript(code);
+    return runExec(code, (body) => this.#exec.callAsync(body));
   }
 
   // Engine-blocked on WinCairo: the UI-process WK2 C API on this build exports no
@@ -218,7 +223,7 @@ export class WindowsWebContents implements NativeWebContents {
     log.warn('setWindowOpenHandler is not supported on Windows yet: the handler is never called');
   }
 
-  /** @internal Settle pending execs and blank the view. Called on window close. */
+  /** @internal Reject pending execs and blank the view. Called on window close. */
   dispose(): void {
     this.#exec.destroy();
     this.#webView.dispose();

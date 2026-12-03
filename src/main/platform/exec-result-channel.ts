@@ -1,5 +1,5 @@
 import { createLogger } from '../../common/logger';
-import { buildExecWrapper, EXEC_TIMEOUT_MS } from '../ipc/exec-wrapper';
+import { buildExecWrapper } from '../ipc/exec-wrapper';
 import { EXEC_HANDLER_NAME } from './web-scripts';
 
 const log = createLogger('eval-js');
@@ -10,71 +10,68 @@ const randomExecId = (): number => {
   return (high >>> 11) * 2 ** 32 + low;
 };
 
-type PendingExec = {
-  readonly resolve: (value: unknown) => void;
+type PendingCall = {
+  readonly resolve: (outcome: string) => void;
   readonly reject: (reason: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
 };
 
-/** In-flight `executeJavaScript` calls, settled by the execId the page-world wrapper posts back (Linux and Windows). */
+/**
+ * Async-function calls for an engine with no native one (WinCairo): the page-world wrapper posts
+ * each result back under its execId. No timer: a call ends with its result, the next document
+ * or the window.
+ */
 export class ExecResultChannel {
   readonly #evalInPage: (source: string) => void;
-  readonly #pending = new Map<number, PendingExec>();
+  readonly #pending = new Map<number, PendingCall>();
   #destroyed = false;
 
   constructor(evalInPage: (source: string) => void) {
     this.#evalInPage = evalInPage;
   }
 
-  executeJavaScript(code: string): Promise<unknown> {
+  /** Runs `body` as an async function in the page world; resolves to the string it returns. */
+  callAsync(body: string): Promise<string> {
     if (this.#destroyed) {
       return Promise.reject(new Error('executeJavaScript failed: web contents destroyed'));
     }
     const execId = randomExecId();
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(execId);
-        reject(new Error(`executeJavaScript timed out after ${EXEC_TIMEOUT_MS}ms`));
-      }, EXEC_TIMEOUT_MS);
-      this.#pending.set(execId, { resolve, reject, timer });
-      this.#evalInPage(buildExecWrapper(execId, EXEC_HANDLER_NAME, code));
+    return new Promise<string>((resolve, reject) => {
+      this.#pending.set(execId, { resolve, reject });
+      this.#evalInPage(buildExecWrapper(execId, EXEC_HANDLER_NAME, body));
     });
   }
 
-  /** Settle the exec named by a posted `{ execId, ok, result?, error? }`; malformed or unknown ids are dropped. */
+  /** Settles the call a posted `{ execId, outcome }` names; malformed or unknown ones are dropped. */
   deliverExecResult(json: string): void {
-    let outcome: { execId?: number; ok?: boolean; result?: unknown; error?: string } | null;
+    let posted: { execId?: unknown; outcome?: unknown } | null;
     try {
-      outcome = JSON.parse(json);
+      posted = JSON.parse(json);
     } catch (error) {
       log.warn('dropping malformed exec result', error);
       return;
     }
-    if (typeof outcome?.execId !== 'number') {
+    if (typeof posted?.execId !== 'number' || typeof posted.outcome !== 'string') {
       return;
     }
-    const pending = this.#pending.get(outcome.execId);
-    if (pending === undefined) {
-      return;
-    }
-    clearTimeout(pending.timer);
-    this.#pending.delete(outcome.execId);
-    if (outcome.ok) {
-      pending.resolve(outcome.result);
-    } else {
-      pending.reject(new Error(outcome.error ?? 'executeJavaScript failed'));
-    }
+    const pending = this.#pending.get(posted.execId);
+    this.#pending.delete(posted.execId);
+    pending?.resolve(posted.outcome);
   }
 
-  /**
-   * Block new execs and resolve in-flight ones to `undefined`: a rejection here
-   * would reach fire-and-forget callers as an unhandled rejection, which kills Bun.
-   */
+  /** A new document committed: the old one's calls can never answer. */
+  documentReplaced(): void {
+    this.#rejectAll(new Error('executeJavaScript failed: the page navigated away'));
+  }
+
+  /** Rejects the calls in flight and refuses later ones. */
   destroy(): void {
     this.#destroyed = true;
-    for (const [, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.resolve(undefined);
+    this.#rejectAll(new Error('executeJavaScript failed: web contents destroyed'));
+  }
+
+  #rejectAll(error: Error): void {
+    for (const pending of this.#pending.values()) {
+      pending.reject(error);
     }
     this.#pending.clear();
   }

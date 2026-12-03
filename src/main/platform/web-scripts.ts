@@ -10,7 +10,7 @@ import { windowControlsScript } from './window-controls';
 
 export { IPC_HANDLER_NAME } from '../../common/wire-names';
 
-/** The page-world handler the `executeJavaScript` wrapper posts its result to (D022b). */
+/** The page-world handler the Windows `executeJavaScript` wrapper posts its result to. */
 export const EXEC_HANDLER_NAME = 'bunmaskaExec';
 
 /** The isolated world (Electron `contextIsolation`) the bridge and user preload run in. */

@@ -12,6 +12,16 @@ export const JSC_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // (JSCValue*, guint indent) -> char* (transfer-full): g_free it, as above.
+  jsc_value_to_json: {
+    args: [FFIType.pointer, FFIType.u32],
+    returns: FFIType.pointer,
+  },
+  // (JSCValue*) -> gboolean.
+  jsc_value_is_undefined: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
 } as const;
 
 export const loadJscFFI = libraryAccessor('linux', 'loadJscFFI()', () =>

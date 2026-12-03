@@ -60,6 +60,7 @@ const ptrPointPtrReturnsU8 = variant(
   u8,
 );
 const ptr4 = variant('msgSendPtr4', [u64, u64, u64, u64, u64, u64], u64);
+const ptr5 = variant('msgSendPtr5', [u64, u64, u64, u64, u64, u64, u64], u64);
 const ptrI64U8Ptr = variant('msgSendPtrI64U8Ptr', [u64, u64, u64, i64, u8, u64], u64);
 const ptrI64 = variant('msgSendPtrI64', [u64, u64, u64, i64], u64);
 const i64Ptr = variant('msgSendI64Ptr', [u64, u64, i64, u64], u64);
@@ -168,6 +169,16 @@ export const msgSendPtr4 = (
   arg2: Handle,
   arg3: Handle,
 ): Handle => ptr4()(receiver, selector, arg0, arg1, arg2, arg3);
+
+export const msgSendPtr5 = (
+  receiver: Handle,
+  selector: Handle,
+  arg0: Handle,
+  arg1: Handle,
+  arg2: Handle,
+  arg3: Handle,
+  arg4: Handle,
+): Handle => ptr5()(receiver, selector, arg0, arg1, arg2, arg3, arg4);
 
 export const msgSendPtrI64U8Ptr = (
   receiver: Handle,

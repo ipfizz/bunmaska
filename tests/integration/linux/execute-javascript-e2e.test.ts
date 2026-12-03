@@ -4,18 +4,9 @@ import { createLinuxApplication } from '../../../src/main/platform/linux/linux-b
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 
 /**
- * `WebContents.executeJavaScript` round-trip on a real WebKitGTK web view.
- *
- * The completion value returns out-of-band through a PAGE-world `bunmaskaExec`
- * script-message handler (a per-call `GAsyncReadyCallback` closed mid-invocation
- * frees its trampoline → SIGSEGV; mirrors the macOS D022 page-world channel).
- * Proves an expression, a Promise, an object, and a throw all settle the
- * returned Promise correctly. The page is loaded (and the cooperative pump
- * driven) before the assertions so the page-world handler binding exists.
- *
- * Runs only in CI ubuntu under `xvfb-run -a` with
- * `WEBKIT_DISABLE_COMPOSITING_MODE=1`, `LIBGL_ALWAYS_SOFTWARE=1`,
- * `GDK_BACKEND=x11`. Inert on macOS via `describe.skipIf`.
+ * `WebContents.executeJavaScript` on a real WebKitGTK web view, through WebKitGTK's own
+ * async-function call and script evaluation, which a page's Content-Security-Policy never
+ * governs. Runs only in CI ubuntu under `xvfb-run -a`; inert elsewhere via `describe.skipIf`.
  */
 
 const isLinux = process.platform === 'linux';
@@ -54,8 +45,7 @@ describe.skipIf(!isLinux)('executeJavaScript over a real WebKitGTK webview', () 
     });
     contents.loadHTML('<!doctype html><html><body>exec</body></html>', 'about:blank');
 
-    // Pump until the page (and its page-world `bunmaskaExec` handler) is live.
-    // Generous budget: a cold WebKitGTK process under software-GL Xvfb can take
+    // Pump until the page is live. Generous budget: a cold WebKitGTK process under software-GL Xvfb can take
     // several seconds to fire did-finish-load on a loaded CI runner (a 5s budget
     // flaked). pumpUntil early-exits the instant the page is ready.
     await pumpUntil(() => didFinish, 20000);
@@ -83,6 +73,17 @@ describe.skipIf(!isLinux)('executeJavaScript over a real WebKitGTK webview', () 
     });
     await pumpUntil(() => threw, 10000);
     await expect(throwing).rejects.toThrow(/boom/);
+
+    // Electron's quick-start CSP: no 'unsafe-eval', so a statement list runs as a native script.
+    didFinish = false;
+    contents.loadHTML(
+      `<!doctype html><html><head><meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'"><title>Strict</title></head></html>`,
+      'about:blank',
+    );
+    await pumpUntil(() => didFinish, 20000);
+    expect(await evalJs('document.title')).toBe('Strict');
+    expect(await evalJs('const parts = [document.title, 2]; parts.join(":")')).toBe('Strict:2');
 
     window.close();
     await pump(100);

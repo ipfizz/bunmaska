@@ -103,7 +103,7 @@ Native parent, child and modal windows (`parent` / `modal` constructor options) 
 
 ### `webContents` (core)
 
-Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three.
+Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do, with one gap: on Windows a script of several statements still needs `'unsafe-eval'` (one expression never does).
 
 On macOS and Linux, `setWindowOpenHandler` is called for `window.open` and `target="_blank"`. Returning `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view) and loads the URL. You can pass `overrideBrowserWindowOptions`. There is no `did-create-window` event. To send the URL to the browser instead, call `shell.openExternal(url)` and return `{ action: 'deny' }`.
 

@@ -17,7 +17,7 @@ import type {
 } from '../native';
 import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import { injectedScripts } from '../web-scripts';
-import { ExecResultChannel } from '../exec-result-channel';
+import { runExec } from '../../ipc/exec-wrapper';
 import { linuxPrintToPDF } from './linux-print-to-pdf';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkFFI } from './gtk-ffi';
@@ -38,7 +38,12 @@ import {
   makeNotifyCallback,
   SignalRegistry,
 } from './gtk-signals';
-import { createWebViewWithIpc, evalInPageWorld, sendToRenderer } from './webkit-ipc';
+import {
+  callAsyncInPageWorld,
+  createWebViewWithIpc,
+  evaluateInPageWorld,
+  sendToRenderer,
+} from './webkit-ipc';
 import { capturePage as webkitCapturePage } from './webkit-snapshot';
 import { registerAllSchemes } from './webkit-uri-scheme';
 import { loadWebKitGtkFFI, readGetUriResult } from './webkitgtk-ffi';
@@ -56,7 +61,6 @@ class LinuxWebContents implements NativeWebContents {
   readonly #view: Pointer;
   readonly #ucm: Pointer;
   readonly #registry: SignalRegistry;
-  readonly #exec = new ExecResultChannel((source) => evalInPageWorld(this.#view, source));
   #destroyed = false;
   readonly #bridge = new RendererBridge((json) => sendToRenderer(this.#view, json));
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
@@ -73,9 +77,6 @@ class LinuxWebContents implements NativeWebContents {
       onMessage: (json: string) => {
         this.#bridge.markReady();
         this.#envelopeListeners.emit(json);
-      },
-      onExecMessage: (json: string) => {
-        this.#exec.deliverExecResult(json);
       },
       onDomReady: () => this.#dispatchNavigation({ type: 'dom-ready' }),
     });
@@ -116,7 +117,6 @@ class LinuxWebContents implements NativeWebContents {
   /** @internal Tear down on window close; every later call is a no-op on the freed view. */
   teardown(): void {
     this.#destroyed = true;
-    this.#exec.destroy();
     this.#registry.disconnectAll();
     // Unref on a later tick: close() may run inside this manager's own script-message emission.
     const ucm = this.#ucm;
@@ -186,8 +186,16 @@ class LinuxWebContents implements NativeWebContents {
     );
   }
 
+  /** In the page world through WebKit's own async calls, which a page's CSP never governs. */
   executeJavaScript(code: string): Promise<unknown> {
-    return this.#exec.executeJavaScript(code);
+    if (this.#destroyed) {
+      return Promise.reject(new Error('executeJavaScript failed: web contents destroyed'));
+    }
+    return runExec(
+      code,
+      (body) => callAsyncInPageWorld(this.#view, body),
+      (program) => evaluateInPageWorld(this.#view, program),
+    );
   }
 
   printToPDF(): Promise<Uint8Array> {

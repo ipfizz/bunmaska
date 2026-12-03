@@ -101,6 +101,32 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     ],
     returns: FFIType.void,
   },
+  // (view, GAsyncResult*, GError**) -> JSCValue* (transfer-full; NULL on error).
+  webkit_web_view_evaluate_javascript_finish: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // WK6.0 9-arg form: (view, body, length:i64 /*-1 = NUL-terminated*/, GVariant* arguments,
+  //  world_name, source_uri, cancellable, callback, user_data); the 4.x name took other args.
+  webkit_web_view_call_async_javascript_function: {
+    args: [
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.i64,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+    ],
+    returns: FFIType.void,
+  },
+  // (view, GAsyncResult*, GError**) -> JSCValue* (transfer-full; NULL on error).
+  webkit_web_view_call_async_javascript_function_finish: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   webkit_web_view_get_settings: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,

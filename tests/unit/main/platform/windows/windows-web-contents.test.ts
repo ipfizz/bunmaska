@@ -65,11 +65,12 @@ describe('WindowsWebContents', () => {
     const { contents, options, evaluated } = createContents();
     const exec = options.messageHandlers.find((handler) => handler.name === 'bunmaskaExec');
     const pending = contents.executeJavaScript('1 + 1');
+    await Bun.sleep(0);
     const execId = Number(/execId: (\d+)/.exec(evaluated.at(-1) ?? '')?.[1]);
-    for (const body of ['null', '1', JSON.stringify({ execId: 1, ok: true, result: 'forged' })]) {
+    for (const body of ['null', '1', JSON.stringify({ execId: 1, outcome: '{"v":"forged"}' })]) {
       expect(() => exec?.onMessage(body)).not.toThrow();
     }
-    exec?.onMessage(JSON.stringify({ execId, ok: true, result: 2 }));
+    exec?.onMessage(JSON.stringify({ execId, outcome: '{"v":2}' }));
     expect(await pending).toBe(2);
   });
 

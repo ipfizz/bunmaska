@@ -159,7 +159,9 @@ Returns `boolean` - whether there is a next history entry to go forward to.
 
 * `code` string
 
-Returns `Promise<unknown>` - evaluates `code` in the page and resolves to the script's completion value, matching Electron's semantics: a bare expression resolves to its value, a returned `Promise` resolves to its fulfilled value, and a thrown error rejects. Only JSON-serializable results survive the trip (think `JSON.stringify`); a result JSON cannot encode rejects right away instead of hanging. The code runs through the page's own `eval`, so a page whose Content-Security-Policy lacks `'unsafe-eval'` rejects it. There is no `userGesture` argument.
+Returns `Promise<unknown>` - evaluates `code` in the page and resolves to the script's completion value, matching Electron's semantics: a bare expression resolves to its value, a returned `Promise` resolves to its fulfilled value, and a thrown error rejects. Only JSON-serializable results survive the trip (think `JSON.stringify`); a result JSON cannot encode rejects right away instead of hanging. There is no `userGesture` argument.
+
+As in Electron, the page's Content-Security-Policy does not apply: the engine runs the code itself, so a page without `'unsafe-eval'` (Electron's quick-start CSP) still runs it. One expression (`document.title`, a function call, `(async () => { ... })()`) works everywhere. A script of several statements runs through the page's `eval` where the CSP allows it; under a CSP that refuses eval, macOS and Linux run it as a script of its own instead, where its completion value cannot be a `Promise` or a DOM object, and Windows rejects it, so wrap it in one expression there.
 
 As in Electron, the code waits until the page stops loading: called right after `loadURL` or `loadFile` (or before a window's first page), it runs in the new page once it has loaded, not in the old one or in `about:blank`. There is no time limit: the promise rejects only if the page navigates away or the window closes before the result arrives. Ignoring the promise is safe, so a fire-and-forget call never becomes an unhandled rejection.
 
@@ -174,7 +176,7 @@ console.log(title, ua);
 
 * `css` string
 
-Returns `Promise<string>` - injects a `<style>` block into the page and resolves to a key you can later pass to [`removeInsertedCSS`](#contentsremoveinsertedcsskey). Implemented purely through the page-world exec channel (no native CSS call), so it behaves the same on all three platforms - and, like `executeJavaScript`, a CSP without `'unsafe-eval'` rejects it. Note: there is no `options` argument.
+Returns `Promise<string>` - injects the stylesheet into the current page and resolves to a key you can later pass to [`removeInsertedCSS`](#contentsremoveinsertedcsskey). It is an author stylesheet adopted by the document (`document.adoptedStyleSheets`), so a page whose Content-Security-Policy refuses inline styles still gets it, as in Electron; an engine without adopted stylesheets gets a `<style>` element instead. Like Electron's, it applies to the current page only: insert it again after a navigation (in `did-finish-load`, say). Note: there is no `options` argument.
 
 ```ts
 const key = await win.webContents.insertCSS('body { background: #111; color: #eee; }');

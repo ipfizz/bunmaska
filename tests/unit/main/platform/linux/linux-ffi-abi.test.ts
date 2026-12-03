@@ -74,6 +74,7 @@ const GBOOLEAN_RETURNS: ReadonlyArray<readonly [string, Sym]> = [
     'webkit_cookie_manager_delete_cookie_finish',
     WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_delete_cookie_finish,
   ],
+  ['jsc_value_is_undefined', JSC_FFI_SYMBOLS.jsc_value_is_undefined],
 ];
 
 describe('gboolean is i32, never bool', () => {
@@ -92,6 +93,7 @@ describe('gboolean is i32, never bool', () => {
 const POINTER_GETTERS: ReadonlyArray<readonly [string, Sym]> = [
   ['webkit_web_view_get_uri', WEBKITGTK_FFI_SYMBOLS.webkit_web_view_get_uri],
   ['jsc_value_to_string', JSC_FFI_SYMBOLS.jsc_value_to_string],
+  ['jsc_value_to_json', JSC_FFI_SYMBOLS.jsc_value_to_json],
   ['g_file_get_path', GIO_FFI_SYMBOLS.g_file_get_path],
   ['soup_cookie_get_name', SOUP_FFI_SYMBOLS.soup_cookie_get_name],
   ['soup_cookie_get_domain', SOUP_FFI_SYMBOLS.soup_cookie_get_domain],
@@ -115,6 +117,11 @@ const PINNED_ARITY: ReadonlyArray<readonly [string, Sym, number]> = [
     'webkit_web_view_evaluate_javascript (WK6.0)',
     WEBKITGTK_FFI_SYMBOLS.webkit_web_view_evaluate_javascript,
     8,
+  ],
+  [
+    'webkit_web_view_call_async_javascript_function (WK6.0)',
+    WEBKITGTK_FFI_SYMBOLS.webkit_web_view_call_async_javascript_function,
+    9,
   ],
   [
     'webkit_user_content_manager_register_script_message_handler (WK6.0)',

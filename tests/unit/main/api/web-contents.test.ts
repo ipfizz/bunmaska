@@ -196,31 +196,38 @@ describe('WebContents.sendInputEvent (validation before FFI)', () => {
 });
 
 describe('WebContents.insertCSS / removeInsertedCSS', () => {
-  test('insertCSS injects the css and resolves to a key', async () => {
-    const { native, execs } = makeFakeNative();
-    const key = await new WebContents(native).insertCSS('body { color: red; }');
-    expect(typeof key).toBe('string');
-    expect(execs).toHaveLength(1);
-    expect(execs[0]).toContain('body { color: red; }');
-    expect(execs[0]).toContain(key);
-  });
-
-  test('insertCSS returns a distinct key per call', async () => {
+  /** A page that adopts stylesheets and runs every script the native view is handed. */
+  const page = () => {
+    class Sheet {
+      css = '';
+      replaceSync(text: string): void {
+        this.css = text;
+      }
+    }
+    const document = { adoptedStyleSheets: [] as Sheet[], querySelectorAll: () => [] };
     const { native } = makeFakeNative();
-    const wc = new WebContents(native);
-    const a = await wc.insertCSS('a {}');
-    const b = await wc.insertCSS('b {}');
-    expect(a).not.toBe(b);
+    const wc = new WebContents({
+      ...native,
+      executeJavaScript: async (code) =>
+        new Function('document', 'CSSStyleSheet', `return ${code}`)(document, Sheet),
+    });
+    return { wc, css: () => document.adoptedStyleSheets.map((sheet) => sheet.css) };
+  };
+
+  test('insertCSS adopts a stylesheet with the css and resolves to a distinct key', async () => {
+    const { wc, css } = page();
+    const first = await wc.insertCSS('body { color: red; }');
+    const second = await wc.insertCSS('p { margin: 0; }');
+    expect(first).not.toBe(second);
+    expect(css()).toEqual(['body { color: red; }', 'p { margin: 0; }']);
   });
 
-  test('removeInsertedCSS runs a script referencing the key', async () => {
-    const { native, execs } = makeFakeNative();
-    const wc = new WebContents(native);
-    const key = await wc.insertCSS('a {}');
-    await wc.removeInsertedCSS(key);
-    expect(execs).toHaveLength(2);
-    expect(execs[1]).toContain(key);
-    expect(execs[1]).toContain('remove');
+  test('removeInsertedCSS drops only the stylesheet with that key', async () => {
+    const { wc, css } = page();
+    const first = await wc.insertCSS('a {}');
+    await wc.insertCSS('b {}');
+    await wc.removeInsertedCSS(first);
+    expect(css()).toEqual(['b {}']);
   });
 });
 

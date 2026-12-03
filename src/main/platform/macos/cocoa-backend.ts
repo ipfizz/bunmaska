@@ -2,7 +2,7 @@ import { FFIType, ptr } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { isDevRestart } from '../../dev-reload';
-import { buildExecWrapper, EXEC_TIMEOUT_MS } from '../../ipc/exec-wrapper';
+import { runExec } from '../../ipc/exec-wrapper';
 import { AdaptiveBlockingPump } from '../../run-loop';
 import { bounded } from '../deadline';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
@@ -21,7 +21,6 @@ import type {
 import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
-  EXEC_HANDLER_NAME,
   IPC_HANDLER_NAME,
   injectedScripts,
   PRELOAD_WORLD_NAME,
@@ -30,6 +29,7 @@ import * as cocoaApp from './cocoa-app';
 import { createAppDelegate } from './cocoa-app-delegate';
 import { makeOneShotBlock } from './cocoa-block';
 import { getContentWorld, pageWorld } from './cocoa-content-world';
+import { callAsyncJavaScript, evaluateProgram } from './cocoa-evaluate';
 import { nsString, nsStringToString } from './cocoa-foundation';
 import { cancelMenuTracking, popUpMenu } from './cocoa-menu';
 import {
@@ -117,13 +117,6 @@ const WK_INJECTION_TIME_AT_DOCUMENT_START = 0n;
 const FOR_MAIN_FRAME_ONLY = 1;
 /** Milliseconds before a pending printToPDF/capturePage rejects. */
 const RENDER_TIMEOUT_MS = 30_000;
-
-/** A pending `executeJavaScript` awaiting its page-world result message. */
-type PendingExec = {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (reason: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
-};
 
 /** Enable the inspector through the undocumented `developerExtrasEnabled` KVC key; best-effort. */
 const enableDeveloperExtras = (preferences: Handle): void => {
@@ -239,8 +232,6 @@ class MacOSWebContents implements NativeWebContents {
   #permissionCallback:
     | ((request: NativePermissionRequest, decide: (granted: boolean | undefined) => void) => void)
     | undefined;
-  readonly #pendingExecs = new Map<number, PendingExec>();
-  #nextExecId = 1;
   #destroyed = false;
 
   constructor(webview: Handle, isolatedWorld: Handle) {
@@ -254,48 +245,11 @@ class MacOSWebContents implements NativeWebContents {
     this.#envelopeListeners.emit(envelopeJson);
   }
 
-  /**
-   * @internal Called by the page-world `bunmaskaExec` handler with the JSON
-   * `{ execId, ok, result?, error? }` outcome of an `executeJavaScript` call.
-   */
-  deliverExecResult(json: string): void {
-    let outcome: { execId?: number; ok?: boolean; result?: unknown; error?: string } | null;
-    try {
-      outcome = JSON.parse(json);
-    } catch (error) {
-      log.warn('dropping malformed exec result', error);
-      return;
-    }
-    if (typeof outcome?.execId !== 'number') {
-      return;
-    }
-    const pending = this.#pendingExecs.get(outcome.execId);
-    if (pending === undefined) {
-      return;
-    }
-    clearTimeout(pending.timer);
-    this.#pendingExecs.delete(outcome.execId);
-    if (outcome.ok) {
-      pending.resolve(outcome.result);
-    } else {
-      pending.reject(new Error(outcome.error ?? 'executeJavaScript failed'));
-    }
-  }
-
-  /**
-   * @internal Close-path teardown. In-flight execs resolve to `undefined`: a
-   * closed window is not an error, and a fire-and-forget caller must not get an
-   * unhandled rejection.
-   */
-  rejectPendingExecs(): void {
+  /** @internal Close-path teardown; WebKit fails every evaluation still in flight. */
+  markClosed(): void {
     this.#destroyed = true;
     // Messaging nil is a no-op, so every later call is safe once the view is released.
     this.#webview = 0n;
-    for (const [, pending] of this.#pendingExecs) {
-      clearTimeout(pending.timer);
-      pending.resolve(undefined);
-    }
-    this.#pendingExecs.clear();
   }
 
   /** @internal Called by the navigation delegate for each navigation event. */
@@ -390,24 +344,17 @@ class MacOSWebContents implements NativeWebContents {
     return msgSendReturnsU8(this.#webview, cocoa().selectors.get('canGoForward')) === 1;
   }
 
-  /**
-   * Evaluate `code` in the page world (Electron's main world). The result comes
-   * back through the page-world `bunmaskaExec` handler, not a completion block (D022b).
-   */
+  /** In the page world (Electron's main world), through D022b completion blocks. */
   executeJavaScript(code: string): Promise<unknown> {
     if (this.#destroyed) {
       return Promise.reject(new Error('executeJavaScript failed: web contents destroyed'));
     }
-    const execId = this.#nextExecId;
-    this.#nextExecId += 1;
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pendingExecs.delete(execId);
-        reject(new Error(`executeJavaScript timed out after ${EXEC_TIMEOUT_MS}ms`));
-      }, EXEC_TIMEOUT_MS);
-      this.#pendingExecs.set(execId, { resolve, reject, timer });
-      this.#evaluateInWorld(buildExecWrapper(execId, EXEC_HANDLER_NAME, code), pageWorld());
-    });
+    const webview = this.#webview;
+    return runExec(
+      code,
+      (body) => callAsyncJavaScript(webview, body),
+      (program) => evaluateProgram(webview, program),
+    );
   }
 
   /** PDF bytes from `createPDFWithConfiguration:completionHandler:` (a D022b block). */
@@ -885,17 +832,6 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
     nsString(IPC_HANDLER_NAME),
   );
 
-  // executeJavaScript's return channel (D022b). pageWorld() is interned by WebKit,
-  // so teardown gets the same handle without a retain here.
-  const execHandler = createScriptMessageHandler((json) => contents?.deliverExecResult(json));
-  msgSendPtr3(
-    userContentController,
-    rt.selectors.get('addScriptMessageHandler:contentWorld:name:'),
-    execHandler.handle,
-    pageWorld(),
-    nsString(EXEC_HANDLER_NAME),
-  );
-
   // The page world's DOMContentLoaded surfaces Electron's dom-ready.
   const domReadyHandler = createScriptMessageHandler(() =>
     contents?.deliverNavigation({ type: 'dom-ready' }),
@@ -971,18 +907,11 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
     msgSendPtrPtr(
       userContentController,
       rt.selectors.get('removeScriptMessageHandlerForName:contentWorld:'),
-      nsString(EXEC_HANDLER_NAME),
-      pageWorld(),
-    );
-    execHandler.dispose();
-    msgSendPtrPtr(
-      userContentController,
-      rt.selectors.get('removeScriptMessageHandlerForName:contentWorld:'),
       nsString(DOM_READY_HANDLER_NAME),
       pageWorld(),
     );
     domReadyHandler.dispose();
-    contents?.rejectPendingExecs();
+    contents?.markClosed();
   };
 
   return {

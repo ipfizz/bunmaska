@@ -17,6 +17,7 @@ import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
 import { protocol } from './protocol';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
+import { buildInsertCssScript, buildRemoveCssScript } from './web-contents-css';
 import { LoadTracker } from './web-contents-load';
 import {
   type HandlerDetails,
@@ -64,23 +65,6 @@ let markDestroyed: (contents: WebContents) => void;
 
 /** Called when the owning window closes. @internal */
 export const markWebContentsDestroyed = (contents: WebContents): void => markDestroyed(contents);
-
-const buildInsertCssScript = (key: string, css: string): string =>
-  `(() => {
-    const style = document.createElement('style');
-    style.setAttribute('data-bunmaska-css-key', ${JSON.stringify(key)});
-    style.textContent = ${JSON.stringify(css)};
-    (document.head || document.documentElement).appendChild(style);
-  })()`;
-
-const buildRemoveCssScript = (key: string): string =>
-  `(() => {
-    for (const el of document.querySelectorAll('style[data-bunmaska-css-key]')) {
-      if (el.getAttribute('data-bunmaska-css-key') === ${JSON.stringify(key)}) {
-        el.remove();
-      }
-    }
-  })()`;
 
 /** Electron's `webContents`; construction wires its view to {@link ipcMain} (D025). */
 export class WebContents extends EventEmitter {
@@ -238,7 +222,6 @@ export class WebContents extends EventEmitter {
    * Resolves to the script's COMPLETION value, a returned Promise awaited, copied as JSON copies
    * it (a Map arrives as `{}`). Waits for the current load to stop first, as Electron; rejects if
    * the page navigates away or the window closes before the result arrives. Ignoring it is safe.
-   * Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects.
    */
   executeJavaScript(code: string): Promise<unknown> {
     return markHandled(this.#execute(code));
