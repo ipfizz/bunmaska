@@ -1,7 +1,7 @@
 import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
-import type { ClipboardBackend } from '../services';
+import type { ClipboardBackend, ClipboardData } from '../services';
 import { wstr } from './win32';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import {
@@ -283,6 +283,24 @@ const bitmapToPackedDib = (handle: bigint, width: number, height: number): Uint8
  */
 const pinnedDibs = new Set<Uint8Array>();
 
+/** The packed DIB for `png`, or `undefined` (warned) when it cannot be decoded. */
+const dibFromPng = (png: Uint8Array): Uint8Array | undefined => {
+  const decoded = windowsNativeImageBackend.decode(png);
+  if (decoded.empty) {
+    log.warn('clipboard: an image could not be decoded; it was not written');
+    return undefined;
+  }
+  try {
+    return bitmapToPackedDib(decoded.handle, decoded.width, decoded.height);
+  } finally {
+    loadGdiplus().symbols.GdipDisposeImage(decoded.handle);
+  }
+};
+
+/** NUL-terminated for readers that treat the block as a C string; EndHTML precedes it. */
+const cfHtmlBytes = (markup: string): Uint8Array =>
+  new TextEncoder().encode(`${buildCfHtml(markup)}\0`);
+
 export const windowsClipboardBackend: ClipboardBackend = {
   readText(): string {
     return withClipboard('', () => {
@@ -308,8 +326,7 @@ export const windowsClipboardBackend: ClipboardBackend = {
   writeHTML(markup: string): void {
     withClipboard(undefined, () => {
       loadUser32().symbols.EmptyClipboard();
-      // NUL-terminated for readers that treat the block as a C string; EndHTML precedes it.
-      setClipboardBytes(cfHtmlFormat(), new TextEncoder().encode(`${buildCfHtml(markup)}\0`));
+      setClipboardBytes(cfHtmlFormat(), cfHtmlBytes(markup));
     });
   },
 
@@ -340,20 +357,29 @@ export const windowsClipboardBackend: ClipboardBackend = {
   },
 
   writeImage(bytes: Uint8Array): void {
-    const decoded = windowsNativeImageBackend.decode(bytes);
-    if (decoded.empty) {
-      log.warn('clipboard: writeImage got undecodable bytes; nothing written');
-      return;
-    }
-    try {
-      const dib = bitmapToPackedDib(decoded.handle, decoded.width, decoded.height);
+    const dib = dibFromPng(bytes);
+    if (dib !== undefined) {
       withClipboard(undefined, () => {
         loadUser32().symbols.EmptyClipboard();
         setClipboardBytes(CF_DIB, dib);
       });
-    } finally {
-      loadGdiplus().symbols.GdipDisposeImage(decoded.handle);
     }
+  },
+
+  write({ text, html, image }: ClipboardData): void {
+    const dib = image === undefined ? undefined : dibFromPng(image);
+    withClipboard(undefined, () => {
+      loadUser32().symbols.EmptyClipboard();
+      if (text !== undefined) {
+        setClipboardBytes(CF_UNICODETEXT, wstr(text));
+      }
+      if (html !== undefined) {
+        setClipboardBytes(cfHtmlFormat(), cfHtmlBytes(html));
+      }
+      if (dib !== undefined) {
+        setClipboardBytes(CF_DIB, dib);
+      }
+    });
   },
 
   availableFormats(): string[] {

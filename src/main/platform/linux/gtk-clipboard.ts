@@ -1,6 +1,6 @@
 import { CString, JSCallback, type Pointer, ptr, toArrayBuffer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
-import type { ClipboardBackend } from '../services';
+import type { ClipboardBackend, ClipboardData } from '../services';
 import { cstr } from '../cstr';
 import { GASYNC_READY_CB_DEF } from './gasync';
 import { loadGdkFFI } from './gdk-ffi';
@@ -207,36 +207,65 @@ const readText = (): Promise<string> =>
     gdk.symbols.gdk_clipboard_read_text_async(clipboard, null, cbPtr, null);
   });
 
-/** Install raw `bytes` on the clipboard under `mime` via a `GdkContentProvider`. */
-const writeBytes = (mime: string, bytes: Uint8Array): void => {
-  const gdk = loadGdkFFI();
+/** A `GdkContentProvider` (+1) serving raw `bytes` under `mime`. */
+const providerFor = (mime: string, bytes: Uint8Array): Pointer => {
   const glib = loadGlibFFI();
-  const clipboard = getClipboard();
   // `g_bytes_new` copies, so `bytes` need only outlive that call.
   const gbytes = glib.symbols.g_bytes_new(bytes.length === 0 ? null : ptr(bytes), bytes.length);
   if (gbytes === null) {
     throw new FFIError('g_bytes_new() returned null');
   }
-  const provider = gdk.symbols.gdk_content_provider_new_for_bytes(cstr(mime), gbytes);
+  const provider = loadGdkFFI().symbols.gdk_content_provider_new_for_bytes(cstr(mime), gbytes);
   // The provider took its own ref on the GBytes.
   glib.symbols.g_bytes_unref(gbytes);
   if (provider === null) {
     throw new FFIError('gdk_content_provider_new_for_bytes() returned null');
   }
+  return provider;
+};
+
+/** Install `provider` (+1, consumed) as the clipboard's whole content. */
+const install = (provider: Pointer): void => {
   // set_content takes its own ref; drop ours or every write leaks the provider and its payload.
-  gdk.symbols.gdk_clipboard_set_content(clipboard, provider);
+  loadGdkFFI().symbols.gdk_clipboard_set_content(getClipboard(), provider);
   loadGObjectFFI().symbols.g_object_unref(provider);
 };
 
-/** Install `text` on the clipboard under `mime` (exact UTF-8 bytes, no trailing NUL). */
-const writeBytesAs = (mime: string, text: string): void =>
-  writeBytes(mime, new TextEncoder().encode(text));
+/** Exact UTF-8 bytes, no trailing NUL. */
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-const writeText = (text: string): void => writeBytesAs(TEXT_MIME, text);
+/** One provider per format, offered as a union so a paste target picks what it reads. */
+const write = ({ text, html, image }: ClipboardData): void => {
+  const providers: Pointer[] = [];
+  if (text !== undefined) {
+    providers.push(providerFor(TEXT_MIME, utf8(text)));
+  }
+  if (html !== undefined) {
+    providers.push(providerFor(HTML_MIME, utf8(html)));
+  }
+  if (image !== undefined) {
+    providers.push(providerFor(IMAGE_PNG_MIME, image));
+  }
+  const [only] = providers;
+  if (only === undefined) {
+    clear();
+  } else if (providers.length === 1) {
+    install(only);
+  } else {
+    const array = BigUint64Array.from(providers, (provider) => BigInt(provider));
+    const union = loadGdkFFI().symbols.gdk_content_provider_new_union(array, providers.length);
+    if (union === null) {
+      throw new FFIError('gdk_content_provider_new_union() returned null');
+    }
+    install(union);
+  }
+};
 
-const writeHTML = (markup: string): void => writeBytesAs(HTML_MIME, markup);
+const writeText = (text: string): void => install(providerFor(TEXT_MIME, utf8(text)));
 
-const writeImage = (png: Uint8Array): void => writeBytes(IMAGE_PNG_MIME, png);
+const writeHTML = (markup: string): void => install(providerFor(HTML_MIME, utf8(markup)));
+
+const writeImage = (png: Uint8Array): void => install(providerFor(IMAGE_PNG_MIME, png));
 
 const readHTML = (): Promise<string> =>
   new Promise<string>((resolve, reject) => {
@@ -343,6 +372,7 @@ export const linuxClipboardBackend: ClipboardBackend = {
   writeHTML,
   readImage,
   writeImage,
+  write,
   availableFormats,
   clear,
 };

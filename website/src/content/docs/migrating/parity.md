@@ -213,7 +213,7 @@ Text, HTML and images work on all three.
 
 Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, where Electron's are synchronous. GTK 4 on Linux can only read the clipboard asynchronously, and Bunmaska keeps one API everywhere, so `await` your reads. Writes stay synchronous.
 
-The Linux selection clipboard, RTF, bookmarks and the combined `write()` are not implemented.
+`write({ text, html, image })` puts several formats on the clipboard at once, and `has(format)` checks for one. The Linux selection clipboard, RTF and bookmarks are not implemented.
 
 ### `Tray`
 

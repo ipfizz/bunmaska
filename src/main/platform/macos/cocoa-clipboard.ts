@@ -1,3 +1,4 @@
+import type { ClipboardData } from '../services';
 import { nsString, nsStringToString } from './cocoa-foundation';
 import { msgSendI64, msgSendPtr, msgSendPtrPtr, msgSendReturnsI64 } from './cocoa-msgsend-variants';
 import { cocoaNativeImageBackend, nsDataFromBytes, nsDataToBytes } from './cocoa-native-image';
@@ -35,18 +36,39 @@ export const readText = (): string => {
   return nsStringToString(value);
 };
 
-/** Replace the clipboard's contents with `text` as plain text. */
-export const writeText = (text: string): void => {
+/** Replace the clipboard's contents with every given format, in one change. */
+export const write = ({ text, html, image }: ClipboardData): void => {
   const rt = cocoa();
   const pasteboard = generalPasteboard();
   rt.msgSend(pasteboard, rt.selectors.get('clearContents'));
-  msgSendPtrPtr(
-    pasteboard,
-    rt.selectors.get('setString:forType:'),
-    nsString(text),
-    nsString(NS_PASTEBOARD_TYPE_STRING),
-  );
+  const setString = (value: string, uti: string): void => {
+    msgSendPtrPtr(
+      pasteboard,
+      rt.selectors.get('setString:forType:'),
+      nsString(value),
+      nsString(uti),
+    );
+  };
+  if (text !== undefined) {
+    setString(text, NS_PASTEBOARD_TYPE_STRING);
+  }
+  if (html !== undefined) {
+    setString(html, NS_PASTEBOARD_TYPE_HTML);
+  }
+  if (image !== undefined) {
+    const data = nsDataFromBytes(image);
+    msgSendPtrPtr(
+      pasteboard,
+      rt.selectors.get('setData:forType:'),
+      data,
+      nsString(NS_PASTEBOARD_TYPE_PNG),
+    );
+    rt.msgSend(data, rt.selectors.get('release')); // the pasteboard keeps its own reference
+  }
 };
+
+/** Replace the clipboard's contents with `text` as plain text. */
+export const writeText = (text: string): void => write({ text });
 
 /** Read the clipboard's HTML markup, or `''` if it holds no HTML. */
 export const readHTML = (): string => {
@@ -60,17 +82,7 @@ export const readHTML = (): string => {
 };
 
 /** Replace the clipboard's contents with `markup` as HTML. */
-export const writeHTML = (markup: string): void => {
-  const rt = cocoa();
-  const pasteboard = generalPasteboard();
-  rt.msgSend(pasteboard, rt.selectors.get('clearContents'));
-  msgSendPtrPtr(
-    pasteboard,
-    rt.selectors.get('setString:forType:'),
-    nsString(markup),
-    nsString(NS_PASTEBOARD_TYPE_HTML),
-  );
-};
+export const writeHTML = (markup: string): void => write({ html: markup });
 
 const readData = (uti: string): Uint8Array =>
   nsDataToBytes(
@@ -94,19 +106,7 @@ export const readImage = (): Uint8Array => {
 };
 
 /** Replace the clipboard's contents with `png` (PNG-encoded image bytes). */
-export const writeImage = (png: Uint8Array): void => {
-  const rt = cocoa();
-  const pasteboard = generalPasteboard();
-  rt.msgSend(pasteboard, rt.selectors.get('clearContents'));
-  const data = nsDataFromBytes(png);
-  msgSendPtrPtr(
-    pasteboard,
-    rt.selectors.get('setData:forType:'),
-    data,
-    nsString(NS_PASTEBOARD_TYPE_PNG),
-  );
-  rt.msgSend(data, rt.selectors.get('release')); // the pasteboard keeps its own reference
-};
+export const writeImage = (png: Uint8Array): void => write({ image: png });
 
 /** The format names currently on the clipboard (Electron's `availableFormats`). */
 export const availableFormats = (): string[] => {

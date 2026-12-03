@@ -56,6 +56,12 @@ export const GDK_FFI_SYMBOLS = {
     args: [FFIType.cstring, FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // (GdkContentProvider** providers, gsize n) -> GdkContentProvider*; it takes over each
+  // provider's ref (transfer full), the array itself stays the caller's
+  gdk_content_provider_new_union: {
+    args: [FFIType.pointer, FFIType.u64],
+    returns: FFIType.pointer,
+  },
   // (self) -> GdkContentFormats* (owned by the clipboard; do NOT free)
   gdk_clipboard_get_formats: {
     args: [FFIType.pointer],

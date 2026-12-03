@@ -96,6 +96,22 @@ const image = nativeImage.createFromPath('/path/to/icon.png');
 clipboard.writeImage(image);
 ```
 
+### `clipboard.write(data)`
+
+* `data` Object - `text`, `html` and `image` (a `NativeImage`), any of them. Electron's `rtf` and `bookmark` are accepted and dropped.
+
+Replaces the clipboard's contents with every format you pass, in one change, so each paste target picks the one it understands: a plain-text editor gets `text`, a rich editor `html`. (Each `write*` method replaces everything, so calling `writeText` then `writeHTML` would leave only the HTML.)
+
+```ts
+import { clipboard } from 'bunmaska';
+
+clipboard.write({ text: '**done**', html: '<b>done</b>' });
+```
+
+### `clipboard.has(format)`
+
+Returns `boolean` - whether `availableFormats()` lists `format`, for example `'text/html'`.
+
 ### `clipboard.availableFormats()`
 
 `availableFormats(): string[]`
@@ -132,7 +148,5 @@ Comparing against Electron's `clipboard`, the following members are **not** impl
 - **`readRTF` / `writeRTF`** - no rich-text format support.
 - **`readBookmark` / `writeBookmark`** - no bookmark (title + URL) pasteboard support (macOS/Windows in Electron).
 - **`readFindText` / `writeFindText`** - no macOS find-pasteboard support.
-- **`has(format)`** - no per-format availability check; use `availableFormats()` and test membership yourself.
 - **`read(format)` / `readBuffer(format)` / `writeBuffer(format, buffer)`** - no arbitrary-format raw read/write. Bunmaska handles only text, HTML, and PNG images through the typed methods above.
-- **`write(data)`** - no single combined write of `{ text, html, image, rtf, bookmark }` in one call; write each format with its dedicated method.
 - **Synchronous reads** - intentionally not offered. `readText`, `readHTML`, and `readImage` are `Promise`-returning on every platform (the Linux backend is fundamentally async); there is no sync variant. Plan to `await`.

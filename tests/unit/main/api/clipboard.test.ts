@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { clipboard, setClipboardBackendForTesting } from '../../../../src/main/api/clipboard';
 import type { NativeImage } from '../../../../src/main/api/native-image';
-import type { ClipboardBackend } from '../../../../src/main/platform/services';
+import type { ClipboardBackend, ClipboardData } from '../../../../src/main/platform/services';
 
 /** A backend fake with every method as a benign default; override per test. */
 const makeFakeBackend = (overrides: Partial<ClipboardBackend> = {}): ClipboardBackend => ({
@@ -11,6 +11,7 @@ const makeFakeBackend = (overrides: Partial<ClipboardBackend> = {}): ClipboardBa
   writeHTML: () => undefined,
   readImage: () => new Uint8Array(0),
   writeImage: () => undefined,
+  write: () => undefined,
   availableFormats: () => [],
   clear: () => undefined,
   ...overrides,
@@ -121,6 +122,26 @@ describe('clipboard API with an injected backend (async readText contract)', () 
     const ret = clipboard.writeHTML('<p>x</p>');
     expect(ret).toBeUndefined();
     expect(writes).toEqual(['<p>x</p>']);
+  });
+
+  test('write hands every format to the backend in one change, the image as PNG', () => {
+    const writes: ClipboardData[] = [];
+    setClipboardBackendForTesting(
+      makeFakeBackend({
+        write: (data) => {
+          writes.push(data);
+        },
+      }),
+    );
+    const image = { toPNG: () => Buffer.from([1, 2, 3]) } as unknown as NativeImage;
+    clipboard.write({ text: '*md*', html: '<em>md</em>', image });
+    expect(writes).toEqual([{ text: '*md*', html: '<em>md</em>', image: Buffer.from([1, 2, 3]) }]);
+  });
+
+  test('has is whether availableFormats lists the format', () => {
+    setClipboardBackendForTesting(makeFakeBackend({ availableFormats: () => ['text/plain'] }));
+    expect(clipboard.has('text/plain')).toBe(true);
+    expect(clipboard.has('text/html')).toBe(false);
   });
 
   test('clear delegates synchronously to the backend', () => {

@@ -80,6 +80,13 @@ if (currentPlatform() === 'macos') {
       expect(result).toBeInstanceOf(Promise);
     });
 
+    test('write keeps every format, so a plain-text paste still gets the text', async () => {
+      clipboard.write({ text: '*bold*', html: '<b>bold</b>' });
+      expect(await clipboard.readText()).toBe('*bold*');
+      expect(await clipboard.readHTML()).toBe('<b>bold</b>');
+      expect(clipboard.has('text/plain') && clipboard.has('text/html')).toBe(true);
+    });
+
     test('writeHTML then readHTML round-trips markup', async () => {
       clipboard.writeHTML('<b>bold</b> &amp; <i>italic</i>');
       expect(await clipboard.readHTML()).toBe('<b>bold</b> &amp; <i>italic</i>');

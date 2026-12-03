@@ -3,6 +3,13 @@
 import type { Cookie, CookieFilter } from '../../common/cookie-util';
 import type { Rect } from './native';
 
+/** Formats for one clipboard change; `image` is PNG bytes. */
+export type ClipboardData = {
+  readonly text?: string;
+  readonly html?: string;
+  readonly image?: Uint8Array;
+};
+
 export type ClipboardBackend = {
   readText(): string | Promise<string>;
   writeText(text: string): void;
@@ -11,6 +18,8 @@ export type ClipboardBackend = {
   /** PNG bytes, or an empty array if the clipboard holds no image. */
   readImage(): Uint8Array | Promise<Uint8Array>;
   writeImage(bytes: Uint8Array): void;
+  /** Replaces the contents with every given format at once; none given clears it. */
+  write(data: ClipboardData): void;
   availableFormats(): string[];
   clear(): void;
 };
