@@ -7,24 +7,22 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { UpdateManifest } from '../../../../src/common/manifest';
 import type { StagedUpdate } from '../../../../src/main/api/update-feed';
 import {
   assertSwappable,
-  buildCmdInstallScript,
-  buildShInstallScript,
   deriveInstallRoot,
   installOnce,
   installStagedUpdate,
   type InstallerDeps,
-  shQuote,
+  type SpawnOptions,
   spawnDetachedScript,
   stagedBundleDirName,
 } from '../../../../src/main/api/update-installer';
+import { shQuote, WINDOWS_INSTALL_SCRIPT } from '../../../../src/main/api/update-helper-scripts';
 
 const manifest = (name: string): UpdateManifest => ({
   name,
@@ -98,14 +96,6 @@ describe('stagedBundleDirName', () => {
   });
 });
 
-describe('shQuote', () => {
-  test('quotes spaces and embedded single quotes safely', () => {
-    expect(shQuote('plain')).toBe("'plain'");
-    expect(shQuote('with space')).toBe("'with space'");
-    expect(shQuote("it's a trap")).toBe("'it'\\''s a trap'");
-  });
-});
-
 /** Polls for a file a backgrounded helper writes; throws after 3s. */
 const waitForFile = async (path: string): Promise<void> => {
   const deadline = Date.now() + 3000;
@@ -117,164 +107,40 @@ const waitForFile = async (path: string): Promise<void> => {
   }
 };
 
-/** Runs the real sh helper against a temp install root holding `v` = "old". */
-const runShHelper = async (
-  tarContents: 'new-bundle' | 'missing-tar' | 'corrupt-tar',
-): Promise<{ root: string; tarPath: string; relaunched: string; cleanup: () => void }> => {
-  const dir = mkdtempSync(join(tmpdir(), 'bunmaska-helper-'));
-  const root = join(dir, 'Demo');
-  mkdirSync(root);
-  writeFileSync(join(root, 'v'), 'old');
-  const tarPath = join(dir, 'up.tar');
-  if (tarContents === 'new-bundle') {
-    mkdirSync(join(dir, 'src', 'Demo'), { recursive: true });
-    writeFileSync(join(dir, 'src', 'Demo', 'v'), 'new');
-    Bun.spawnSync(['tar', '-cf', tarPath, '-C', join(dir, 'src'), 'Demo']);
-  } else if (tarContents === 'corrupt-tar') {
-    writeFileSync(tarPath, 'not a tar');
-  }
-  const exited = Bun.spawn(['true']);
-  await exited.exited;
-  const relaunched = join(dir, 'relaunched');
-  const scriptPath = join(dir, 'install.sh');
-  writeFileSync(
-    scriptPath,
-    buildShInstallScript({
-      pid: exited.pid,
-      tarPath,
-      installRoot: root,
-      bundleDirName: 'Demo',
-      relaunchArgv: ['touch', relaunched],
-    }),
-  );
-  Bun.spawnSync(['/bin/sh', scriptPath]);
-  return {
-    root,
-    tarPath,
-    relaunched,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
-  };
-};
-
-describe('buildShInstallScript', () => {
-  test.skipIf(process.platform === 'win32')(
-    'swaps the extracted bundle into place and relaunches it',
-    async () => {
-      const run = await runShHelper('new-bundle');
-      try {
-        await waitForFile(run.relaunched);
-        expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('new');
-        expect(readdirSync(dirname(run.root)).filter((n) => n.includes('.update-'))).toEqual([]);
-      } finally {
-        run.cleanup();
-      }
-    },
-  );
-
-  test.skipIf(process.platform === 'win32')(
-    'a failed extract leaves the installed app untouched and still relaunches it',
-    async () => {
-      const run = await runShHelper('missing-tar');
-      try {
-        await waitForFile(run.relaunched);
-        expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('old');
-        expect(readdirSync(dirname(run.root)).filter((n) => n.includes('.update-'))).toEqual([]);
-      } finally {
-        run.cleanup();
-      }
-    },
-  );
-
-  test.skipIf(process.platform === 'win32')(
-    'a failed extract relaunches the old app and drops the staged tar',
-    async () => {
-      const run = await runShHelper('corrupt-tar');
-      try {
-        await waitForFile(run.relaunched);
-        expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('old');
-        expect(existsSync(run.tarPath)).toBe(false);
-      } finally {
-        run.cleanup();
-      }
-    },
-  );
-
-  test('Linux relaunch execs the AppDir binary instead of open', () => {
-    const script = buildShInstallScript({
-      pid: 7,
-      tarPath: '/tmp/up.tar',
-      installRoot: '/opt/demo',
-      bundleDirName: 'demo',
-      relaunchArgv: ['/opt/demo/usr/bin/demo'],
-    });
-    expect(script).toContain("'/opt/demo/usr/bin/demo' &");
-    expect(script).not.toContain("'open'");
-  });
-});
-
-describe('buildCmdInstallScript', () => {
-  test('generates the wait-swap-start cmd script whose every failure relaunches the app', () => {
-    const script = buildCmdInstallScript({
-      pid: 7,
-      tarPath: 'C:\\tmp\\up.tar',
-      installRoot: 'C:\\Apps\\Demo',
-      bundleDirName: 'Demo',
-      exeName: 'Demo.exe',
-    });
-    expect(script).toBe(
-      [
-        '@echo off',
-        'rem bunmaska auto-update helper: waits for the app to exit, swaps, relaunches.',
-        ':wait',
-        'tasklist /FI "PID eq 7" | find "7" >nul',
-        'if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)',
-        'if exist "C:\\Apps\\Demo.update-old" rmdir /s /q "C:\\Apps\\Demo.update-old"',
-        'if exist "C:\\Apps\\Demo.update-staging" rmdir /s /q "C:\\Apps\\Demo.update-staging"',
-        'mkdir "C:\\Apps\\Demo.update-staging" || goto fail',
-        'rem extract from cwd, not tar -C: Windows bsdtar mangles backslash -C paths',
-        'cd /d "C:\\Apps\\Demo.update-staging" || goto fail',
-        '"%SystemRoot%\\System32\\tar.exe" -xf "C:\\tmp\\up.tar" || goto fail',
-        'cd /d "%TEMP%"',
-        'if not exist "C:\\Apps\\Demo.update-staging\\Demo" goto fail',
-        'move "C:\\Apps\\Demo" "C:\\Apps\\Demo.update-old" || goto fail',
-        'move "C:\\Apps\\Demo.update-staging\\Demo" "C:\\Apps\\Demo" || (move "C:\\Apps\\Demo.update-old" "C:\\Apps\\Demo" & goto fail)',
-        'rmdir /s /q "C:\\Apps\\Demo.update-old"',
-        'rmdir /s /q "C:\\Apps\\Demo.update-staging"',
-        'del /q "C:\\tmp\\up.tar"',
-        'start "" "C:\\Apps\\Demo\\Demo.exe"',
-        '(goto) 2>nul & del "%~f0"',
-        ':fail',
-        'cd /d "%TEMP%"',
-        'if exist "C:\\Apps\\Demo.update-staging" rmdir /s /q "C:\\Apps\\Demo.update-staging"',
-        'start "" "C:\\Apps\\Demo\\Demo.exe"',
-        'exit /b 1',
-        '',
-      ].join('\r\n'),
-    );
-  });
-});
+type Spawn = { argv: string[]; options: SpawnOptions | undefined };
 
 type Harness = {
   deps: InstallerDeps;
   scripts: Array<{ path: string; text: string }>;
   spawns: string[][];
+  spawnOptions: Array<SpawnOptions | undefined>;
   quits: number[];
 };
 
 const makeDeps = (execPath: string, os: 'macos' | 'linux' | 'windows'): Harness => {
   const scripts: Array<{ path: string; text: string }> = [];
-  const spawns: string[][] = [];
+  const calls: Spawn[] = [];
   const quits: number[] = [];
   const deps: InstallerDeps = {
     execPath: () => execPath,
     os: () => os,
     pid: () => 4242,
     writeScript: (path, text) => scripts.push({ path, text }),
-    spawnDetached: (argv) => spawns.push([...argv]),
+    spawnDetached: (argv, options) => calls.push({ argv: [...argv], options }),
     quit: () => quits.push(1),
     assertSwappable: () => undefined,
   };
-  return { deps, scripts, spawns, quits };
+  return {
+    deps,
+    scripts,
+    get spawns() {
+      return calls.map((call) => call.argv);
+    },
+    get spawnOptions() {
+      return calls.map((call) => call.options);
+    },
+    quits,
+  };
 };
 
 describe('installStagedUpdate', () => {
@@ -317,12 +183,30 @@ describe('installStagedUpdate', () => {
     expect(h.spawns[0]?.[0]).toBe('/bin/sh');
   });
 
-  test('Windows: spawns the cmd helper through cmd.exe /c', () => {
-    const h = makeDeps('/apps/My App/My App.exe', 'windows');
-    installStagedUpdate(staged(), h.deps);
-    const script = h.scripts[0];
-    expect(script?.path).toBe(join('/tmp/bunmaska-update-Xy12', 'install.cmd'));
-    expect(h.spawns).toEqual([['cmd.exe', '/c', script?.path ?? '']]);
+  test('Windows: every path reaches the ASCII helper as an environment value, never script text', () => {
+    const root = '/Users/José/Apps/Café 100% & (Co)';
+    const h = makeDeps(`${root}/Café 100% & (Co).exe`, 'windows');
+    const stage = '/Users/José/AppData/Local/Temp/bunmaska-update-ab';
+    installStagedUpdate(
+      { manifest: manifest('Café & Co'), tarPath: `${stage}/update.tar` },
+      h.deps,
+    );
+    expect(h.scripts).toEqual([{ path: join(stage, 'install.cmd'), text: WINDOWS_INSTALL_SCRIPT }]);
+    expect(WINDOWS_INSTALL_SCRIPT).toMatch(/^[\t\r\n -~]*$/);
+    expect(h.spawns[0]?.slice(1)).toEqual(['/d', '/v:off', '/c', 'install.cmd']);
+    expect(h.spawns[0]?.[0]).toMatch(/System32[\\/]cmd\.exe$/);
+    expect(h.spawnOptions[0]).toEqual({
+      cwd: stage,
+      env: {
+        BUNMASKA_UPDATE_PID: '4242',
+        BUNMASKA_UPDATE_TAR: `${stage}/update.tar`,
+        BUNMASKA_UPDATE_ROOT: root,
+        BUNMASKA_UPDATE_STAGING: `${root}.update-staging-4242`,
+        BUNMASKA_UPDATE_OLD: `${root}.update-old-4242`,
+        BUNMASKA_UPDATE_BUNDLE: 'Café & Co',
+        BUNMASKA_UPDATE_EXE: 'Café 100% & (Co).exe',
+      },
+    });
     expect(h.quits).toHaveLength(1);
   });
 });

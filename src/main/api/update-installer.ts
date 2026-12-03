@@ -9,6 +9,12 @@ import type { ArtifactOs } from '../../common/manifest';
 import { currentPlatform } from '../../common/platform';
 import { app } from './app';
 import type { StagedUpdate } from './update-feed';
+import {
+  buildShInstallScript,
+  WINDOWS_INSTALL_SCRIPT,
+  windowsHelperArgv,
+  windowsHelperEnv,
+} from './update-helper-scripts';
 
 /** The bundle root around `execPath`, or `undefined` (e.g. `bun main.ts`): never swap a guessed dir. */
 export const deriveInstallRoot = (execPath: string, os: ArtifactOs): string | undefined => {
@@ -61,101 +67,6 @@ export const deriveInstallRoot = (execPath: string, os: ArtifactOs): string | un
 export const stagedBundleDirName = (name: string, os: ArtifactOs): string =>
   os === 'macos' ? `${name}.app` : name;
 
-/** Single-quote a string for /bin/sh; embedded quotes become `'\''`. */
-export const shQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
-
-export type ShInstallSpec = {
-  readonly pid: number;
-  readonly tarPath: string;
-  readonly installRoot: string;
-  /** Top-level directory name the tar extracts to (see {@link stagedBundleDirName}). */
-  readonly bundleDirName: string;
-  /** `open <root>` on macOS; the AppDir binary path on Linux. */
-  readonly relaunchArgv: readonly string[];
-};
-
-/** The helper's sibling dirs, named for the quitting app's pid so two helpers never share one. */
-export const swapDirs = (installRoot: string, pid: number) => ({
-  staging: `${installRoot}.update-staging-${pid}`,
-  old: `${installRoot}.update-old-${pid}`,
-});
-
-/** Generate the POSIX helper: wait for the pid, extract, rename-swap, relaunch. */
-export const buildShInstallScript = (spec: ShInstallSpec): string => {
-  const dirs = swapDirs(spec.installRoot, spec.pid);
-  const root = shQuote(spec.installRoot);
-  const staging = shQuote(dirs.staging);
-  const old = shQuote(dirs.old);
-  const fresh = shQuote(`${dirs.staging}/${spec.bundleDirName}`);
-  const tar = shQuote(spec.tarPath);
-  const relaunch = spec.relaunchArgv.map(shQuote).join(' ');
-  return [
-    '#!/bin/sh',
-    '# bunmaska auto-update helper: waits for the app to exit, swaps, relaunches.',
-    // Every failure relaunches the old app and drops the staged tar: the next launch fetches anew.
-    `fail() { rm -rf ${staging}; rm -f ${tar}; ${relaunch} & rm -f -- "$0"; exit 1; }`,
-    `while kill -0 ${spec.pid} 2>/dev/null; do sleep 0.5; done`,
-    `rm -rf ${staging} ${old}`,
-    `mkdir -p ${staging} || fail`,
-    // A failed extract only dirties the staging dir; the installed app is untouched.
-    `tar -xf ${tar} -C ${staging} || fail`,
-    `[ -d ${fresh} ] || fail`,
-    // The swap is two renames; a failed second rename rolls the first back.
-    `mv ${root} ${old} || fail`,
-    `mv ${fresh} ${root} || { mv ${old} ${root}; fail; }`,
-    `rm -rf ${old} ${staging}`,
-    `rm -f ${tar}`,
-    `${relaunch} &`,
-    'rm -f -- "$0"',
-    '',
-  ].join('\n');
-};
-
-export type CmdInstallSpec = {
-  readonly pid: number;
-  readonly tarPath: string;
-  readonly installRoot: string;
-  readonly bundleDirName: string;
-  readonly exeName: string;
-};
-
-/** Generate the Windows cmd helper with the same wait-swap-start shape. */
-export const buildCmdInstallScript = (spec: CmdInstallSpec): string => {
-  const staging = `${spec.installRoot}.update-staging`;
-  const old = `${spec.installRoot}.update-old`;
-  const start = `start "" "${spec.installRoot}\\${spec.exeName}"`;
-  return [
-    '@echo off',
-    'rem bunmaska auto-update helper: waits for the app to exit, swaps, relaunches.',
-    ':wait',
-    `tasklist /FI "PID eq ${spec.pid}" | find "${spec.pid}" >nul`,
-    // timeout.exe exits at once when stdin is redirected (the helper's is), spinning this loop.
-    'if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)',
-    `if exist "${old}" rmdir /s /q "${old}"`,
-    `if exist "${staging}" rmdir /s /q "${staging}"`,
-    `mkdir "${staging}" || goto fail`,
-    'rem extract from cwd, not tar -C: Windows bsdtar mangles backslash -C paths',
-    `cd /d "${staging}" || goto fail`,
-    // System bsdtar by full path: a Git-for-Windows GNU tar on PATH reads C:\ as a remote host.
-    `"%SystemRoot%\\System32\\tar.exe" -xf "${spec.tarPath}" || goto fail`,
-    'cd /d "%TEMP%"',
-    `if not exist "${staging}\\${spec.bundleDirName}" goto fail`,
-    `move "${spec.installRoot}" "${old}" || goto fail`,
-    `move "${staging}\\${spec.bundleDirName}" "${spec.installRoot}" || (move "${old}" "${spec.installRoot}" & goto fail)`,
-    `rmdir /s /q "${old}"`,
-    `rmdir /s /q "${staging}"`,
-    `del /q "${spec.tarPath}"`,
-    start,
-    '(goto) 2>nul & del "%~f0"',
-    ':fail',
-    'cd /d "%TEMP%"',
-    `if exist "${staging}" rmdir /s /q "${staging}"`,
-    start,
-    'exit /b 1',
-    '',
-  ].join('\r\n');
-};
-
 /**
  * Throws unless the helper's renames can work at `installRoot`: a read-only volume (a mounted DMG,
  * App Translocation) or a folder this user may not write (Program Files, a root-owned /opt) fails
@@ -186,12 +97,18 @@ export const assertInstallable = (): void => {
   }
 };
 
+export type SpawnOptions = {
+  readonly cwd?: string;
+  /** Added to the app's own environment. */
+  readonly env?: Readonly<Record<string, string>>;
+};
+
 export type InstallerDeps = {
   readonly execPath: () => string;
   readonly os: () => ArtifactOs;
   readonly pid: () => number;
   readonly writeScript: (path: string, text: string) => void;
-  readonly spawnDetached: (argv: readonly string[]) => void;
+  readonly spawnDetached: (argv: readonly string[], options?: SpawnOptions) => void;
   readonly quit: () => void;
   readonly assertSwappable: (installRoot: string, probeDir: string) => void;
 };
@@ -211,18 +128,19 @@ export const installStagedUpdate = (staged: StagedUpdate, deps: InstallerDeps): 
   deps.assertSwappable(installRoot, probeDirFor(installRoot, pid));
   const bundleDirName = stagedBundleDirName(staged.manifest.name, os);
   if (os === 'windows') {
-    const scriptPath = join(dirname(staged.tarPath), 'install.cmd');
-    deps.writeScript(
-      scriptPath,
-      buildCmdInstallScript({
+    const stageDir = dirname(staged.tarPath);
+    deps.writeScript(join(stageDir, 'install.cmd'), WINDOWS_INSTALL_SCRIPT);
+    // Its cwd is the stage dir: started inside the install root, it could never rename it.
+    deps.spawnDetached(windowsHelperArgv(), {
+      cwd: stageDir,
+      env: windowsHelperEnv({
         pid,
         tarPath: staged.tarPath,
         installRoot,
         bundleDirName,
         exeName: basename(execPath),
       }),
-    );
-    deps.spawnDetached(['cmd.exe', '/c', scriptPath]);
+    });
   } else {
     const scriptPath = join(dirname(staged.tarPath), 'install.sh');
     const relaunchArgv = os === 'macos' ? ['open', installRoot] : [execPath];
@@ -246,8 +164,13 @@ export const installStagedUpdate = (staged: StagedUpdate, deps: InstallerDeps): 
  * kill-on-close job and dies with it (D043's TerminateProcess exit), so the swap
  * never runs; on POSIX it gets its own session. `unref` keeps quit from waiting.
  */
-export const spawnDetachedScript = (argv: readonly string[]): void => {
-  Bun.spawn([...argv], { stdio: ['ignore', 'ignore', 'ignore'], detached: true }).unref();
+export const spawnDetachedScript = (argv: readonly string[], options: SpawnOptions = {}): void => {
+  Bun.spawn([...argv], {
+    stdio: ['ignore', 'ignore', 'ignore'],
+    detached: true,
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    ...(options.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
+  }).unref();
 };
 
 /**
