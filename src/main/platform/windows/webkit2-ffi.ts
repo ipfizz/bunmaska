@@ -161,7 +161,7 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
     const detail = resolution.warnings.join('; ');
     throw new FFIError(
       `no WinCairo WebKit engine configured${detail.length > 0 ? ` (${detail})` : ''}; bundle one ` +
-        'with `bunmaska build --embed-engine`, set BUNMASKA_WEBKIT_PATH, or pin an installed engine',
+        'with `bunmaska build --embed-engine`, pin an installed engine, or (dev runs only) set BUNMASKA_WEBKIT_PATH',
     );
   }
   loadKernel32().symbols.SetDllDirectoryW(wstr(dir));

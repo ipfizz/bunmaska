@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import {
   appIdentity,
   bakedIdCandidates,
@@ -22,8 +25,55 @@ const resolve = (deps: ResolveDeps) =>
     exists: () => true,
     readBakedId: () => null,
     host: { os: 'linux', arch: 'x64' },
+    packaged: false,
     ...deps,
   });
+
+describe('resolveEngineWith in a packaged app', () => {
+  const OTHER = 'webkitgtk-6.0-2.46.0-bunmaska1-linux-x64';
+
+  test('ignores every engine env override: only the baked engine.id counts', () => {
+    const r = resolve({
+      packaged: true,
+      env: {
+        BUNMASKA_WEBKIT_PATH: '/tmp/x/lib',
+        BUNMASKA_ENGINE_ID: OTHER,
+        BUNMASKA_WEBKIT_ID: OTHER,
+      },
+      readBakedId: () => ID,
+    });
+    expect(r.id).toBe(ID);
+    expect(slash(r.libDir ?? '')).toBe(`${ROOT}/${ID}/lib`);
+  });
+
+  test('never reads an engine id file the environment names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bunmaska-resolve-'));
+    try {
+      writeFileSync(join(dir, 'engine.id'), OTHER);
+      const deps = {
+        env: { BUNMASKA_ENGINE_ID_FILE: join(dir, 'engine.id') },
+        enginesRoot: ROOT,
+        exists: () => true,
+        host: { os: 'linux', arch: 'x64' },
+      } as const;
+      expect(resolveEngineWith({ ...deps, packaged: false }).id).toBe(OTHER);
+      expect(resolveEngineWith({ ...deps, packaged: true }).id).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps its store under the account's home, whatever HOME or BUNMASKA_* say", () => {
+    const r = resolveEngineWith({
+      packaged: true,
+      env: { HOME: '/tmp/x', BUNMASKA_HOME: '/tmp/x', BUNMASKA_ENGINES_PATH: '/tmp/x' },
+      exists: () => true,
+      readBakedId: () => ID,
+      host: { os: 'linux', arch: 'x64' },
+    });
+    expect(r.root).toBe(join(userInfo().homedir, '.bunmaska', 'webkit'));
+  });
+});
 
 describe('resolveEngineWith', () => {
   test('BUNMASKA_WEBKIT_PATH wins: explicit pinned dir, highest precedence', () => {

@@ -1,5 +1,5 @@
-// Windows has no system WebKit: the app loads a WinCairo engine from `webkit/` (--embed-engine),
-// the engine store (the baked `engine.id`) or `BUNMASKA_WEBKIT_PATH`.
+// Windows has no system WebKit: the app loads a WinCairo engine from `webkit/` (--embed-engine)
+// or the engine store (the baked `engine.id`).
 
 import {
   cpSync,

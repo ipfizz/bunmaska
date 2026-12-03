@@ -108,9 +108,9 @@ build options:
   --channel <name>   Release channel for --update (default: the config's
                      updates.channel, else stable).
   --embed-engine <dir>  Windows only: bundle a WinCairo WebKit engine directory
-                     into the app's webkit/ folder so the built .exe runs with no
-                     environment variables (otherwise launch needs the engine
-                     store or BUNMASKA_WEBKIT_PATH).
+                     into the app's webkit/ folder so the built .exe runs on any
+                     machine (otherwise it needs its pinned engine installed in
+                     the user's engine store).
 
 'bunmaska build' produces a macOS .app, a Linux AppDir + .tar.gz + .deb, or a
 Windows portable dir + .zip. --target cross-builds (e.g. a macOS host can build
