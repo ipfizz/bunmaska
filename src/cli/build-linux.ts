@@ -8,11 +8,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { slugifyName } from '../common/manifest';
 import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  appSlug,
   assertIcon,
   compileApp,
   replaceBuildDir,
@@ -34,9 +34,9 @@ export type LinuxLayout = {
 };
 
 /** Paths of the `<out>/<Name>` AppDir tree; POSIX joins so any build host lays it out alike. */
-export const linuxLayout = (out: string, name: string): LinuxLayout => {
+export const linuxLayout = (out: string, name: string, id?: string): LinuxLayout => {
   const { join } = posix;
-  const slug = slugifyName(name);
+  const slug = appSlug(name, id);
   const appDir = join(out, name);
   return {
     appDir,
@@ -113,7 +113,7 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   const arch = opts.arch ?? currentArch();
   const outRoot = opts.out ?? process.cwd();
   const out = targetOutDir(outRoot, 'linux', arch);
-  const layout = linuxLayout(out, opts.name);
+  const layout = linuxLayout(out, opts.name, opts.id);
   if (layout.slug.length < 2) {
     throw new Error(
       `bunmaska build: a .deb package name needs at least 2 characters (got "${layout.slug}"); use a longer app name.`,
@@ -156,7 +156,6 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
     out,
     version,
     arch,
-    name: opts.name,
     maintainer,
     description,
   });

@@ -20,6 +20,10 @@ describe('linuxLayout', () => {
     expect(layout.slug).toBe('my-app');
   });
 
+  test('takes the package name from the id when the name has no Latin letters', () => {
+    expect(linuxLayout('/tmp/out', 'Заметки', 'com.example.notes').slug).toBe('notes');
+  });
+
   test('places the binary in its own usr/lib/<slug> directory', () => {
     expect(layout.binPath).toBe('/tmp/out/My App/usr/lib/my-app/my-app');
   });

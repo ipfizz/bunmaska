@@ -114,11 +114,10 @@ export const packageDeb = async (args: {
   readonly out: string;
   readonly version: string;
   readonly arch: Arch;
-  readonly name: string;
   readonly maintainer: string;
   readonly description: string;
 }): Promise<string> => {
-  const { layout, out, version, arch, name, maintainer, description } = args;
+  const { layout, out, version, arch, maintainer, description } = args;
   const staging = mkdtempSync(join(tmpdir(), 'bunmaska-deb-'));
   try {
     const controlDir = join(staging, 'control-root');
@@ -140,7 +139,7 @@ export const packageDeb = async (args: {
     const dataTar = join(staging, 'data.tar.gz');
     await tarGz(dataTar, layout.appDir, 'usr');
 
-    const debPath = join(out, debFileName(name, version, arch));
+    const debPath = join(out, debFileName(layout.slug, version, arch));
     const archive = buildArArchive([
       { name: 'debian-binary', content: new TextEncoder().encode('2.0\n') },
       { name: 'control.tar.gz', content: new Uint8Array(await Bun.file(controlTar).arrayBuffer()) },

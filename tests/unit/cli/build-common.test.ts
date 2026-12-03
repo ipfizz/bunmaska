@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  appSlug,
   assertIcon,
   compileArgs,
   numericVersion,
@@ -114,5 +115,20 @@ describe('assertIcon', () => {
     expect(() => assertIcon(join(dir, 'gone.png'), 'linux')).toThrow(/not found/);
     expect(() => assertIcon(icon('logo.icns', 'icns....'), 'linux')).toThrow(/\.png/);
     expect(() => assertIcon(icon('fake.png', 'not an image'), 'macos')).toThrow(/not a PNG/);
+  });
+});
+
+describe('appSlug', () => {
+  test('slugs a Latin name', () => {
+    expect(appSlug('My App', undefined)).toBe('my-app');
+  });
+
+  test("names an app with no Latin letters after its id, so two such apps never share 'app'", () => {
+    expect(appSlug('Заметки', 'com.example.notes')).toBe('notes');
+    expect(appSlug('笔记', 'org.example.Jot')).toBe('jot');
+  });
+
+  test('refuses such a name without an id, naming the fix', () => {
+    expect(() => appSlug('Заметки', undefined)).toThrow(/--id/);
   });
 });

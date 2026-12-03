@@ -13,11 +13,11 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative } from 'node:path';
 import type { BunmaskaMacConfig } from '../common/config-mac';
-import { slugifyName } from '../common/manifest';
 import { currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  appSlug,
   assertIcon,
   compileApp,
   replaceBuildDir,
@@ -29,7 +29,7 @@ import { codesignApp, type SignApp } from './mac-codesign';
 import { type ConvertIcon, convertPngToIcns } from './mac-icon';
 import { buildInfoPlist } from './mac-plist';
 
-export const defaultBundleId = (name: string): string => `com.bunmaska.${slugifyName(name)}`;
+export const defaultBundleId = (name: string): string => `com.bunmaska.${appSlug(name, undefined)}`;
 
 export type AppBundleLayout = {
   readonly appDir: string;

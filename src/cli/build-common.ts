@@ -12,6 +12,7 @@ import {
 import { extname, join, relative } from 'node:path';
 import type { BunmaskaConfig } from '../common/config-schema';
 import { classifyPin } from '../common/engine-id';
+import { slugifyName } from '../common/manifest';
 import type { Arch, Platform } from '../common/platform';
 import {
   type AssetReport,
@@ -50,6 +51,21 @@ export const resolveBuildEngineId = (
   webkitPin !== undefined && classifyPin(webkitPin, target).kind === 'usable'
     ? webkitPin
     : 'system';
+
+/**
+ * The package and bundle-id name of an app. A name with no Latin letter or digit would slug to
+ * `app` for every such app (one .deb replacing another), so it takes the id's last part.
+ */
+export const appSlug = (name: string, id: string | undefined): string => {
+  const fromId = id?.split('.').pop() ?? '';
+  if (/[a-z0-9]/i.test(name) || /[a-z0-9]/i.test(fromId)) {
+    return slugifyName(/[a-z0-9]/i.test(name) ? name : fromId);
+  }
+  throw new Error(
+    `bunmaska build: "${name}" has no Latin letter or digit to name the package after; ` +
+      'set an id (com.example.notes) in bunmaska.config.ts or pass --id.',
+  );
+};
 
 /** The first line of package.json's `description`: a .deb synopsis and a tooltip are one line. */
 export const appDescription = (description: unknown, name: string): string => {
