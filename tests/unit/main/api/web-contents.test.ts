@@ -898,18 +898,11 @@ describe('WebContents.executeJavaScript timing', () => {
     expect(execs).toEqual(['document.title']);
   });
 
-  test('in a window that never loaded, waits for its first load', async () => {
-    const { native, execs, setURL, fireNavigation } = makeFakeNative();
+  test('in a window that never loaded, runs at once in its blank page, as Electron does', async () => {
+    const { native, execs, setURL } = makeFakeNative();
     setURL('');
     const wc = new WebContents(native);
-    const result = wc.executeJavaScript('1');
-    await flush();
-    expect(execs).toEqual([]);
-    setURL('https://app.test/');
-    for (const event of LOADED) {
-      fireNavigation(event);
-    }
-    await result;
+    await wc.executeJavaScript('1');
     expect(execs).toEqual(['1']);
   });
 

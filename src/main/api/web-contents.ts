@@ -172,7 +172,9 @@ export class WebContents extends EventEmitter {
 
   async #execute(code: string): Promise<unknown> {
     const native = this.#native;
-    if (native.getURL() === '' || this.#loads.loading) {
+    // Only a load in flight is waited for: a page that never loaded (a refused popup) runs in its
+    // blank document at once, as Electron's main frame does, instead of waiting forever.
+    if (this.#loads.loading) {
       await this.#loads.idle();
     }
     return this.#loads.track(native.executeJavaScript(code));
