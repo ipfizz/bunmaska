@@ -32,6 +32,7 @@ import {
   loadLibnotifyFFI,
 } from '../../../../../src/main/platform/linux/libnotify-ffi';
 import { loadLibsecretFFI } from '../../../../../src/main/platform/linux/libsecret-ffi';
+import { CLEAR_ALL_WEBSITE_DATA } from '../../../../../src/main/platform/linux/linux-website-data';
 import { loadSoupFFI, SOUP_FFI_SYMBOLS } from '../../../../../src/main/platform/linux/soup-ffi';
 import {
   loadWebKitSessionFFI,
@@ -191,6 +192,11 @@ describe('constants that change runtime behaviour', () => {
   test('the GBusType enum matches the C header', () => {
     expect(G_BUS_TYPE_SYSTEM).toBe(1);
     expect(G_BUS_TYPE_SESSION).toBe(2);
+  });
+
+  test('clearStorageData asks for website-data types newer than 6.0 (FILE_SYSTEM is 2.56)', () => {
+    const throughFileSystem = (1 << 13) - 1;
+    expect(CLEAR_ALL_WEBSITE_DATA & throughFileSystem).toBe(throughFileSystem);
   });
 
   test('WEBKIT_LOAD_FINISHED is 3, not the last index of a 3-member enum', () => {

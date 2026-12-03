@@ -171,7 +171,7 @@ Platform notes on exactly _what_ gets cleared:
 
 - **macOS** - clears **all** website data: cache, cookies, local and session storage, IndexedDB, and the rest. Open pages keep their in-memory resource cache until they reload.
 - **Windows** - clears cookies and the fetch/HTTP caches. Clearing local storage and IndexedDB is a follow-up, so it is **not** the full wipe macOS performs yet.
-- **Linux** - clears every website-data type the default `WebKitWebsiteDataManager` holds (`WEBKIT_WEBSITE_DATA_ALL`).
+- **Linux** - clears every website-data type the default `WebKitWebsiteDataManager` holds, including types a newer WebKitGTK adds, such as the origin-private file system (2.56).
 
 ```ts
 import { session } from 'bunmaska';

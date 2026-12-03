@@ -4,8 +4,11 @@ import { runAsyncReady } from './gasync';
 import { loadWebKitSessionFFI } from './webkit-session-ffi';
 
 const CLEAR_TIMEOUT_MS = 15_000;
-/** `WEBKIT_WEBSITE_DATA_ALL` in WebKitGTK 6 (`(1 << 12) - 1`). */
-export const WEBKIT_WEBSITE_DATA_ALL = (1 << 12) - 1;
+/**
+ * Every `WebKitWebsiteDataTypes` bit, never a header's `ALL`: the system WebKitGTK outgrows it
+ * (FILE_SYSTEM is 1 << 12 since 2.56), and WebKit ignores the bits it does not define.
+ */
+export const CLEAR_ALL_WEBSITE_DATA = 0xffff_ffff;
 
 /** Clears every website-data type the default network session holds. */
 export const linuxClearStorageData = (): Promise<void> => {
@@ -23,7 +26,7 @@ export const linuxClearStorageData = (): Promise<void> => {
   return withDeadline(
     runAsyncReady(
       (cb) =>
-        wk.webkit_website_data_manager_clear(manager, WEBKIT_WEBSITE_DATA_ALL, 0n, null, cb, null),
+        wk.webkit_website_data_manager_clear(manager, CLEAR_ALL_WEBSITE_DATA, 0n, null, cb, null),
       (result) => {
         if (wk.webkit_website_data_manager_clear_finish(manager, result, null) === 0) {
           throw new Error('webkit_website_data_manager_clear failed');
