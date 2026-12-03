@@ -122,14 +122,22 @@ jobs:
       # resolves relative to the clang-cl compiler). Version is an input so an
       # older WebKit train can pin the clang it was contemporary with.
       - name: Install LLVM (clang-cl)
+        # Two earlier runs hung here for 5h40m with no log; fail in minutes instead.
+        timeout-minutes: 30
         run: |
           # -f fails on HTTP errors; the timeout caps a stalled connection, which
           # once hung this step for 5h50m until the job limit killed the run.
           curl.exe -fL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 900 `
             -o "$env:TEMP\llvm.tar.xz" `
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VER/clang%2Bllvm-$env:LLVM_VER-x86_64-pc-windows-msvc.tar.xz"
+          Write-Host ("downloaded {0:N0} bytes" -f (Get-Item "$env:TEMP\llvm.tar.xz").Length)
           New-Item -ItemType Directory -Force -Path C:\llvm | Out-Null
-          tar.exe -xf "$env:TEMP\llvm.tar.xz" -C C:\llvm
+          # System32's bsdtar by absolute path: the first tar.exe on PATH may be another one.
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          & "$env:SystemRoot\System32\tar.exe" -xf "$env:TEMP\llvm.tar.xz" -C C:\llvm
+          if ($LASTEXITCODE -ne 0) { Write-Error "tar exited $LASTEXITCODE"; exit 1 }
+          Write-Host "extracted in $([int]$sw.Elapsed.TotalSeconds) s"
+          if (-not (Test-Path "$env:LLVM_DIR\bin\clang-cl.exe")) { Write-Error "clang-cl.exe missing after extract"; exit 1 }
         shell: pwsh
 
       - name: Restore the compile cache
