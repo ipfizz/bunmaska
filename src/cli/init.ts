@@ -96,9 +96,11 @@ app.on('activate', (_event, hasVisibleWindows) => {
 `;
 
 const preloadJs = (): string =>
-  `// Isolated preload world, browser code only: bunmaska.org/docs/concepts/ipc
+  `// An Electron preload, run before the page in a world of its own: bunmaska.org/docs/concepts/ipc
+const { contextBridge, ipcRenderer } = require('electron');
+
 contextBridge.exposeInMainWorld('api', {
-  ping: () => __bunmaska.invoke('ping'),
+  ping: () => ipcRenderer.invoke('ping'),
 });
 `;
 

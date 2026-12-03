@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DEV_STATE_FILE } from '../../../src/cli/dev-watch';
+import { createPreloadBundler } from '../../../src/common/preload-bundle';
 import {
   deriveProjectName,
   initTemplateFiles,
@@ -211,6 +212,19 @@ describe('scaffolded main.ts', () => {
     expect(calls.windows).toHaveLength(1);
     app.emit('activate', {}, false);
     expect(calls.windows).toHaveLength(2);
+  });
+});
+
+describe('scaffolded preload', () => {
+  test('is an Electron preload that bundles against bunmaska, never the internal bridge', () => {
+    const dir = join(makeTmpDir(), 'demo-app');
+    runInit(dir);
+    const preload = join(dir, 'src', 'preload.js');
+    expect(readFileSync(preload, 'utf8')).not.toContain('__bunmaska');
+    const renderer = resolve(import.meta.dir, '../../../src/renderer/index.ts');
+    const bundle = createPreloadBundler(renderer).bundle(preload);
+    expect(bundle).toContain('exposeInMainWorld');
+    expect(bundle).toContain('"ping"');
   });
 });
 

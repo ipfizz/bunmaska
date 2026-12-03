@@ -48,10 +48,12 @@ import { ipcMain } from "bunmaska";
 ipcMain.handle("add", (_event, a, b) => a + b);
 ```
 
-```ts
+```js
 // preload.js (isolated world, bundled before injection - imports work)
+const { contextBridge, ipcRenderer } = require("electron");
+
 contextBridge.exposeInMainWorld("api", {
-  add: (a, b) => __bunmaska.invoke("add", a, b),
+  add: (a, b) => ipcRenderer.invoke("add", a, b),
 });
 ```
 
