@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { numericVersion, resolveBuildEngineId } from '../../../src/cli/build-common';
+import { compileArgs, numericVersion, resolveBuildEngineId } from '../../../src/cli/build-common';
 
 const ENGINE_ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
@@ -46,5 +46,13 @@ describe('resolveBuildEngineId', () => {
   test('downgrades an engine built for another OS or architecture to system', () => {
     expect(resolveBuildEngineId(ENGINE_ID, { os: 'windows', arch: 'x64' })).toBe('system');
     expect(resolveBuildEngineId(ENGINE_ID, { os: 'linux', arch: 'arm64' })).toBe('system');
+  });
+});
+
+describe('compileArgs', () => {
+  test('never lets a built app load .env or bunfig.toml from the folder it starts in', () => {
+    const args = compileArgs('entry.ts', 'App');
+    expect(args).toContain('--no-compile-autoload-dotenv');
+    expect(args).toContain('--no-compile-autoload-bunfig');
   });
 });

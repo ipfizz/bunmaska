@@ -41,7 +41,11 @@ export const resolveBuildEngineId = (
     ? webkitPin
     : 'system';
 
-/** The `bun build --compile` argv after the Bun binary; `extra` (target, minify) follows `--compile`. */
+/**
+ * The `bun build --compile` argv after the Bun binary; `extra` (target, minify) follows `--compile`.
+ * Bun's own default lets a built app load `.env` and `bunfig.toml` from whatever folder it starts
+ * in (a Linux desktop launch starts in `$HOME`); Electron apps read neither.
+ */
 export const compileArgs = (
   entry: string,
   outfile: string,
@@ -51,6 +55,8 @@ export const compileArgs = (
   entry,
   '--compile',
   ...extra,
+  '--no-compile-autoload-dotenv',
+  '--no-compile-autoload-bunfig',
   ...sourceDirDefine(entry),
   '--outfile',
   outfile,

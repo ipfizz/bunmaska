@@ -76,6 +76,20 @@ if (currentPlatform() === 'macos') {
       expect(result.stdout).toContain('hi');
     }, 30000);
 
+    test('ignores a .env in the folder it is launched from', async () => {
+      const probe = join(workDir, 'probe.ts');
+      writeFileSync(probe, "console.log(`token=${process.env['PROBE_TOKEN'] ?? 'unset'}`);\n");
+      const appPath = await buildMacApp({ entry: probe, name: 'Probe', out: join(workDir, 'p') });
+      const launchDir = join(workDir, 'launch');
+      mkdirSync(launchDir);
+      writeFileSync(join(launchDir, '.env'), 'PROBE_TOKEN=leaked\n');
+      const run = spawnSync(join(appPath, 'Contents', 'MacOS', 'Probe'), [], {
+        cwd: launchDir,
+        encoding: 'utf8',
+      });
+      expect(run.stdout).toContain('token=unset');
+    }, 30000);
+
     test('replaces an earlier bundle instead of merging into it', async () => {
       const out = join(workDir, 'rebuild');
       const stale = join(out, 'Re App.app', 'Contents', 'MacOS', 'stale.html');
