@@ -1,10 +1,6 @@
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import {
-  defaultPreloadBundler,
-  type PreloadBundler,
-  usesModuleSyntax,
-} from '../common/preload-bundle';
+import { defaultPreloadBundler, type PreloadBundler } from '../common/preload-bundle';
 import { findManifest } from '../main/api/app-metadata';
 
 // An allowlist, not a denylist: the entry's directory can hold the update-signing key.
@@ -76,10 +72,7 @@ export const writeAppManifest = (
 
 const PRELOAD_ASSET = /^preload\.(?:js|mjs|cjs)$/i;
 
-/**
- * Bundle each shipped module-syntax `preload.*` into a classic IIFE in place
- * (D046: a compiled app cannot bundle at runtime). Returns the names rewritten.
- */
+/** Bundle each shipped `preload.*` into a classic IIFE in place (D046). Returns the names rewritten. */
 export const bundlePreloadAssets = (
   entry: string,
   destination: string,
@@ -91,12 +84,8 @@ export const bundlePreloadAssets = (
     if (!PRELOAD_ASSET.test(name)) {
       continue;
     }
-    const path = join(destination, name);
-    if (!usesModuleSyntax(readFileSync(path, 'utf8'))) {
-      continue;
-    }
     // Bundle the source, not the copy: its imports (e.g. `.ts` helpers) resolve only there.
-    writeFileSync(path, bundler.bundle(resolve(dirname(entry), name)));
+    writeFileSync(join(destination, name), bundler.bundle(resolve(dirname(entry), name)));
     rewritten.push(name);
   }
   return rewritten;

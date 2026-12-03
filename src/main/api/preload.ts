@@ -1,12 +1,32 @@
-// Classic-script injection: ESM preloads are bundled to an IIFE (D046).
 import { resolve } from 'node:path';
-import { InvalidArgumentError } from '../../common/errors';
 import {
   defaultPreloadBundler,
+  isBundledPreload,
   type PreloadBundler,
   readPreloadSource,
-  usesModuleSyntax,
 } from '../../common/preload-bundle';
+import { BUNMASKA_VERSION, ELECTRON_COMPAT_VERSION } from '../../common/version';
+
+/** The `process` a sandboxed Electron preload sees; only Windows shares the page's world. */
+const sandboxedProcess = (): Record<string, unknown> => ({
+  platform: process.platform,
+  arch: process.arch,
+  type: 'renderer',
+  versions: {
+    node: process.versions.node,
+    bun: process.versions.bun,
+    electron: ELECTRON_COMPAT_VERSION,
+    bunmaska: BUNMASKA_VERSION,
+  },
+  env: {},
+  argv: [],
+  contextIsolated: process.platform !== 'win32',
+  sandboxed: true,
+});
+
+// Parameters, as Electron's sandbox wrapper passes them, so the page world never gains a `process`.
+const wrapPreload = (bundle: string): string =>
+  `(function (process, global) {\n${bundle}\n})(${JSON.stringify(sandboxedProcess())}, globalThis);`;
 
 /** The classic-script source for `webPreferences.preload`, or `undefined` when unset. */
 export const loadPreloadScript = (
@@ -18,15 +38,5 @@ export const loadPreloadScript = (
   }
   const absolutePath = resolve(preload);
   const source = readPreloadSource(absolutePath);
-  if (!usesModuleSyntax(source) && !/\.[cm]?tsx?$/i.test(absolutePath)) {
-    return source;
-  }
-  if (!bundler.available) {
-    throw new InvalidArgumentError(
-      `webPreferences.preload at ${absolutePath} uses TypeScript or 'import'/'export', which a preload ` +
-        `cannot run un-bundled (it is injected as a classic script). Run it via 'bunmaska dev' ` +
-        `or ship it with 'bunmaska build' (both bundle the preload), or keep the preload plain JavaScript.`,
-    );
-  }
-  return bundler.bundle(absolutePath);
+  return wrapPreload(isBundledPreload(source) ? source : bundler.bundle(absolutePath));
 };

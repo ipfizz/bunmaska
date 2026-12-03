@@ -133,7 +133,7 @@ describe('copyAppAssets', () => {
 });
 
 describe('bundlePreloadAssets', () => {
-  const fakeBundler = (out: string): PreloadBundler => ({ available: true, bundle: () => out });
+  const fakeBundler = (out: string): PreloadBundler => ({ bundle: () => out });
 
   test('bundles a module-using preload.js in place and returns it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
@@ -173,22 +173,20 @@ describe('bundlePreloadAssets', () => {
     expect(readFileSync(join(destination, 'preload.js'), 'utf8')).toContain('hi-from-helper');
   });
 
-  test('leaves a plain preload and any non-preload asset untouched', () => {
+  test('bundles a plain preload too, and leaves a page script that uses import alone', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
-    const plain = "contextBridge.exposeInMainWorld('api', {});\n";
-    writeFileSync(join(dir, 'preload.js'), plain);
-    // A page script that uses import is not a preload, so it is left alone.
+    writeFileSync(join(dir, 'preload.js'), "const { ipcRenderer } = require('electron');\n");
     writeFileSync(join(dir, 'app.js'), "import './x.js';\n");
 
     const rewritten = bundlePreloadAssets(
       join(dir, 'main.ts'),
       dir,
       ['preload.js', 'app.js'],
-      fakeBundler('SHOULD-NOT-APPEAR'),
+      fakeBundler('BUNDLED'),
     );
 
-    expect(rewritten).toEqual([]);
-    expect(readFileSync(join(dir, 'preload.js'), 'utf8')).toBe(plain);
+    expect(rewritten).toEqual(['preload.js']);
+    expect(readFileSync(join(dir, 'preload.js'), 'utf8')).toBe('BUNDLED');
     expect(readFileSync(join(dir, 'app.js'), 'utf8')).toBe("import './x.js';\n");
   });
 });

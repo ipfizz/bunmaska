@@ -419,20 +419,24 @@ describe('BrowserWindow webPreferences.preload', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('reads the preload file and passes its contents as preloadScript', () => {
-    const source = 'window.__bunmaskaPreloadRan = true;\n';
+  /** What the injected preload leaves on its world's global when it runs. */
+  const runInjected = (script: string | undefined): Record<string, unknown> => {
+    const scope: Record<string, unknown> = {};
+    new Function('globalThis', script ?? '')(scope);
+    return scope;
+  };
+
+  test('bundles the preload file and passes it as preloadScript', () => {
     const preloadPath = join(dir, 'preload.js');
-    writeFileSync(preloadPath, source);
+    writeFileSync(preloadPath, 'globalThis.ran = process.type;\n');
 
     new BrowserWindow({ webPreferences: { preload: preloadPath } });
 
-    expect(created[0]?.preloadScript).toBe(source);
+    expect(runInjected(created[0]?.preloadScript)['ran']).toBe('renderer');
   });
 
   test('resolves a relative preload path against the current working directory', () => {
-    const source = 'void 0;\n';
-    const preloadPath = join(dir, 'relative-preload.js');
-    writeFileSync(preloadPath, source);
+    writeFileSync(join(dir, 'relative-preload.js'), 'globalThis.ran = true;\n');
     const cwd = process.cwd();
     process.chdir(dir);
     try {
@@ -441,7 +445,7 @@ describe('BrowserWindow webPreferences.preload', () => {
       process.chdir(cwd);
     }
 
-    expect(created[0]?.preloadScript).toBe(source);
+    expect(runInjected(created[0]?.preloadScript)['ran']).toBe(true);
   });
 
   test('throws InvalidArgumentError naming the path when the preload is missing', () => {

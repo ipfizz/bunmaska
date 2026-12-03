@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PreloadBundler } from '../../../../src/common/preload-bundle';
+import { PRELOAD_BUNDLE_MARKER, type PreloadBundler } from '../../../../src/common/preload-bundle';
+import { ELECTRON_COMPAT_VERSION } from '../../../../src/common/version';
 import { loadPreloadScript } from '../../../../src/main/api/preload';
 
 const tmpPreload = (contents: string, name = 'preload.js'): string => {
@@ -12,47 +13,61 @@ const tmpPreload = (contents: string, name = 'preload.js'): string => {
   return path;
 };
 
-const fakeBundler = (available: boolean, out: string, onBundle?: () => void): PreloadBundler => ({
-  available,
-  bundle: () => {
-    onBundle?.();
-    return out;
-  },
-});
+const recordingBundler = (out: string): PreloadBundler & { readonly bundled: string[] } => {
+  const bundled: string[] = [];
+  return {
+    bundled,
+    bundle: (absolutePath) => {
+      bundled.push(absolutePath);
+      return out;
+    },
+  };
+};
+
+/** Run an injected preload the way a document-start script runs, returning its globalThis. */
+const runInjected = (script: string): Record<string, unknown> => {
+  const scope: Record<string, unknown> = {};
+  new Function('globalThis', script)(scope);
+  return scope;
+};
 
 describe('loadPreloadScript', () => {
   test('returns undefined when no preload is configured', () => {
     expect(loadPreloadScript(undefined)).toBeUndefined();
   });
 
-  test('returns a plain-JS preload verbatim, without invoking the bundler', () => {
-    let bundled = false;
-    const path = tmpPreload("contextBridge.exposeInMainWorld('api', {});\n");
-    const result = loadPreloadScript(
-      path,
-      fakeBundler(true, 'BUNDLED', () => {
-        bundled = true;
-      }),
-    );
-    expect(result).toBe("contextBridge.exposeInMainWorld('api', {});\n");
-    expect(bundled).toBe(false);
+  test('bundles every preload, a plain CommonJS one included', () => {
+    const path = tmpPreload("const { ipcRenderer } = require('electron');\n");
+    const bundler = recordingBundler('globalThis.ran = true;');
+    expect(runInjected(loadPreloadScript(path, bundler) ?? '')['ran']).toBe(true);
+    expect(bundler.bundled).toEqual([path]);
   });
 
-  test('bundles a preload that uses import when a bundler is available', () => {
-    const path = tmpPreload(
-      "import { greet } from './h.js';\ncontextBridge.exposeInMainWorld('api', { hi: greet });\n",
-    );
-    expect(loadPreloadScript(path, fakeBundler(true, '(() => {})();'))).toBe('(() => {})();');
+  test('injects a preload that bunmaska build already bundled without bundling it again', () => {
+    const path = tmpPreload(`${PRELOAD_BUNDLE_MARKER}globalThis.ran = 'prebuilt';\n`, 'preload.ts');
+    const bundler = recordingBundler('globalThis.ran = "again";');
+    expect(runInjected(loadPreloadScript(path, bundler) ?? '')['ran']).toBe('prebuilt');
+    expect(bundler.bundled).toEqual([]);
   });
 
-  test('bundles a TypeScript preload even without module syntax', () => {
-    const path = tmpPreload("const name: string = 'api';\nconsole.info(name);\n", 'preload.ts');
-    expect(loadPreloadScript(path, fakeBundler(true, 'BUNDLED'))).toBe('BUNDLED');
-  });
-
-  test('throws a clear, non-silent error for an import-using preload with no bundler', () => {
-    const path = tmpPreload("import './x.js';\n");
-    expect(() => loadPreloadScript(path, fakeBundler(false, ''))).toThrow(/import/i);
+  test("gives the preload Electron's sandboxed process and global, never the page", () => {
+    const path = tmpPreload('');
+    const bundler = recordingBundler('globalThis.seen = { process, same: global === globalThis };');
+    const scope = runInjected(loadPreloadScript(path, bundler) ?? '');
+    expect(scope['seen']).toEqual({
+      process: {
+        platform: process.platform,
+        arch: process.arch,
+        type: 'renderer',
+        versions: expect.objectContaining({ electron: ELECTRON_COMPAT_VERSION }),
+        env: {},
+        argv: [],
+        contextIsolated: process.platform !== 'win32',
+        sandboxed: true,
+      },
+      same: true,
+    });
+    expect(scope['process']).toBeUndefined();
   });
 
   test('throws naming the path when the preload cannot be read', () => {
