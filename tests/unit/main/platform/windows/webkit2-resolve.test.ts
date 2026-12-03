@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import type { ResolveDeps } from '../../../../../src/main/engine/resolve';
+import { type ResolveDeps, resolveEngineWith } from '../../../../../src/main/engine/resolve';
 import {
   bundledEngineDir,
   resolveWindowsEngineDir,
@@ -12,15 +12,20 @@ const ROOT = 'C:\\store\\webkit';
 const APP_DIR = 'C:\\Program Files\\My App';
 
 /** Inject deterministic seams (no ambient env / fs); only a bundled WebKit2.dll is absent. */
-const dir = (deps: ResolveDeps & { readonly execPath?: string }): string | undefined =>
-  resolveWindowsEngineDir({
+const dir = (deps: ResolveDeps): string | undefined => {
+  const seams = {
     enginesRoot: ROOT,
-    execPath: join(APP_DIR, 'My App.exe'),
-    exists: (path) => !path.endsWith('WebKit2.dll'),
+    exists: (path: string) => !path.endsWith('WebKit2.dll'),
     readBakedId: () => null,
-    host: { os: 'windows', arch: 'x64' },
+    host: { os: 'windows', arch: 'x64' } as const,
     ...deps,
-  });
+  };
+  return resolveWindowsEngineDir(
+    resolveEngineWith(seams),
+    join(APP_DIR, 'My App.exe'),
+    seams.exists,
+  );
+};
 
 describe('resolveWindowsEngineDir', () => {
   test('BUNMASKA_WEBKIT_PATH is used verbatim (the explicit-dir pin)', () => {

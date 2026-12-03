@@ -2,12 +2,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {
-  type EngineFamily,
-  type EngineRef,
-  isSystemEngine,
-  parseEngineId,
-} from '../../common/engine-id';
+import { classifyPin, type EngineFamily } from '../../common/engine-id';
 import { isBunCli } from '../../common/preload-bundle';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../../common/platform';
 import {
@@ -87,14 +82,12 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
     readBakedId()?.trim() ||
     'system';
 
-  if (isSystemEngine(id)) {
+  const host = deps.host ?? { os: currentPlatform(), arch: currentArch() };
+  const pin = classifyPin(id, host);
+  if (pin.kind === 'system') {
     return { mode: 'system', warnings: [] };
   }
-
-  let ref: EngineRef;
-  try {
-    ref = parseEngineId(id);
-  } catch {
+  if (pin.kind === 'malformed') {
     return {
       mode: 'system',
       warnings: [
@@ -102,13 +95,11 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
-
-  const host = deps.host ?? { os: currentPlatform(), arch: currentArch() };
-  if (ref.os !== host.os || ref.arch !== host.arch) {
+  if (pin.kind === 'foreign') {
     return {
       mode: 'system',
       warnings: [
-        `bunmaska: pinned engine ${id} is built for ${ref.os}-${ref.arch}, not this ` +
+        `bunmaska: pinned engine ${id} is built for ${pin.ref.os}-${pin.ref.arch}, not this ` +
           `${host.os}-${host.arch} machine, so it is not used.`,
       ],
     };
@@ -125,7 +116,14 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
-  return { mode: 'pinned', family: ref.engine, libDir: join(dir, 'lib'), id, root, warnings: [] };
+  return {
+    mode: 'pinned',
+    family: pin.ref.engine,
+    libDir: join(dir, 'lib'),
+    id,
+    root,
+    warnings: [],
+  };
 };
 
 const cache: { value: EngineResolution | undefined } = { value: undefined };

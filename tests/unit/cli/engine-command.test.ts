@@ -355,6 +355,13 @@ describe('doctor', () => {
     expect(c.text()).toMatch(/not used on this machine/);
   });
 
+  test("names a pinned engine's family, so a Blink pin is not reported as WebKit", async () => {
+    const blink = `cef-154.0.28-154.0.8037.58-bunmaska1-${HOST}`;
+    const c = capture(makeTmpDir(), { engine: { webkit: blink } });
+    await runDoctor('.', c.deps);
+    expect(`${c.text()}\n${c.err.join('\n')}`).toContain(`pins ${blink} (Blink)`);
+  });
+
   test('a bare version pin says builds bake system (exit 0)', async () => {
     const c = capture(makeTmpDir(), { engine: { webkit: '2.52.4' } });
     expect(await runDoctor('.', c.deps)).toBe(0);

@@ -84,6 +84,32 @@ export const parseEngineId = (id: string): EngineRef => {
   };
 };
 
+/** How a pin applies to a machine; `malformed` includes a bare version (`2.52.4`). */
+export type PinClass =
+  | { readonly kind: 'system' }
+  | { readonly kind: 'malformed' }
+  | { readonly kind: 'foreign'; readonly ref: EngineRef }
+  | { readonly kind: 'usable'; readonly ref: EngineRef };
+
+/** The one reading of a pin that the runtime, the build and doctor share. */
+export const classifyPin = (
+  pin: string,
+  host: { readonly os: EngineOs; readonly arch: Arch },
+): PinClass => {
+  if (isSystemEngine(pin)) {
+    return { kind: 'system' };
+  }
+  let ref: EngineRef;
+  try {
+    ref = parseEngineId(pin);
+  } catch {
+    return { kind: 'malformed' };
+  }
+  return ref.os === host.os && ref.arch === host.arch
+    ? { kind: 'usable', ref }
+    : { kind: 'foreign', ref };
+};
+
 /** Numeric order of a build revision's trailing counter (`bunmaska10` -> 10), or NaN. */
 const revOrder = (rev: string): number => {
   const match = rev.match(/(\d+)$/);

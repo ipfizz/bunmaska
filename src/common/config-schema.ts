@@ -22,12 +22,12 @@ export type BunmaskaEngineFeedConfig = {
   readonly publicKey?: string;
 };
 
-/** The pinned-WebKit engine: the ONLY engine knob a user configures (D041). */
+/** The pinned engine: the ONLY engine knob a user configures (D041). */
 export type BunmaskaEngineConfig = {
   /**
-   * A full engine-id (`webkitgtk-6.0-2.52.4-bunmaska1-linux-x64`), `system` (the
-   * default: the OS WebView), or a bare upstream version (`2.52.4`), which builds
-   * do not resolve yet and bake as `system` with a warning.
+   * A full engine-id (`webkitgtk-6.0-2.52.4-bunmaska1-linux-x64`, or a `cef-` Blink id on
+   * macOS, D048), `system` (the default: the OS WebView), or a bare upstream version
+   * (`2.52.4`), which builds do not resolve yet and bake as `system` with a warning.
    */
   readonly webkit?: string;
   /** Copy the pinned engine into the bundle for offline/airgapped installs. */
@@ -60,7 +60,7 @@ export type BunmaskaConfig = {
   /** `.icns`/`.png` (macOS), `.png` (Linux), `.ico` (Windows); a build skips a type it cannot use. */
   readonly icon?: string;
   readonly updates?: BunmaskaUpdatesConfig;
-  /** Pinned-WebKit engine configuration (defaults to the system WebView). */
+  /** Pinned engine configuration (defaults to the system WebView). */
   readonly engine?: BunmaskaEngineConfig;
   /** The renderer build Bunmaska owns (optional; apps with their own bundler skip it). */
   readonly renderer?: BunmaskaRendererConfig;
@@ -183,7 +183,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
     const webkit = assertOptionalString(engineRecord['webkit'], 'engine.webkit', source);
     if (webkit !== undefined && !isEnginePin(webkit)) {
       throw new InvalidArgumentError(
-        `${source}: "engine.webkit" must be "system", an upstream version (2.52.4) or a full engine id (webkitgtk-6.0-2.52.4-bunmaska1-linux-x64), got ${JSON.stringify(webkit)}`,
+        `${source}: "engine.webkit" must be "system", an upstream version (2.52.4) or a full engine id (webkitgtk-6.0-2.52.4-bunmaska1-linux-x64, cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64), got ${JSON.stringify(webkit)}`,
       );
     }
     const embed = assertOptionalBoolean(engineRecord['embed'], 'engine.embed', source);

@@ -58,7 +58,7 @@ Usage:
   bunmaska run <entry.ts> [args...]      Launch a Bunmaska app (bun run <entry>)
   bunmaska build [entry.ts] [options]    Bundle a distributable app (entry defaults
                                          to the config's "entry")
-  bunmaska engine <subcommand>           Manage the pinned-WebKit engine store
+  bunmaska engine <subcommand>           Manage the store of pinned web engines
   bunmaska keygen [--out <dir>]          Generate the Ed25519 update-signing key
                                          pair (private + public .pem)
   bunmaska doctor [dir]                  Report runtime, store, and the engine pin

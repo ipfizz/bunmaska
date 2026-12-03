@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BunmaskaError } from '../../../src/common/errors';
 import {
+  classifyPin,
   compareEngineIds,
   isSystemEngine,
   parseEngineId,
@@ -59,6 +60,18 @@ describe('parseEngineId', () => {
     ['whitespace in rev', 'webkitgtk-6.0-2.52.4-bun aska1-linux-x64'],
   ])('rejects %s', (_label, id) => {
     expect(() => parseEngineId(id)).toThrow(BunmaskaError);
+  });
+});
+
+describe('classifyPin', () => {
+  test('sorts a pin into system, malformed, foreign or usable for the host', () => {
+    const host = { os: 'macos', arch: 'arm64' } as const;
+    const kind = (pin: string): string => classifyPin(pin, host).kind;
+    expect(kind('System')).toBe('system');
+    expect(kind('2.52.4')).toBe('malformed');
+    expect(kind('cef-154.0.28-154.0.8037.58-bunmaska1-macos-x64')).toBe('foreign');
+    expect(kind('webkitgtk-6.0-2.52.4-bunmaska1-linux-arm64')).toBe('foreign');
+    expect(kind('cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64')).toBe('usable');
   });
 });
 

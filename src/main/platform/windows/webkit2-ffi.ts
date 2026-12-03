@@ -4,12 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BUNDLED_ENGINE_DIRNAME } from '../../../common/engine-store';
 import { FFIError } from '../../../common/errors';
-import {
-  prepareEngineForLoad,
-  type ResolveDeps,
-  resolveEngine,
-  resolveEngineWith,
-} from '../../engine/resolve';
+import { type EngineResolution, prepareEngineForLoad, resolveEngine } from '../../engine/resolve';
 import { libraryAccessor } from '../library-accessor';
 import { wstr } from './win32';
 import { loadKernel32 } from './win32-ffi';
@@ -139,23 +134,20 @@ export const bundledEngineDir = (
 
 /** The engine dir to load: a pin beats a {@link bundledEngineDir}; `undefined` if neither. */
 export const resolveWindowsEngineDir = (
-  deps: ResolveDeps & { readonly execPath?: string } = {},
-): string | undefined => {
-  const resolution = resolveEngineWith(deps);
-  if (resolution.mode === 'pinned') {
-    return resolution.libDir;
-  }
-  return bundledEngineDir(deps.execPath ?? process.execPath, deps.exists ?? existsSync);
-};
+  resolution: EngineResolution = resolveEngine(),
+  execPath: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined =>
+  resolution.mode === 'pinned' ? resolution.libDir : bundledEngineDir(execPath, exists);
 
 /** Memoised `WebKit2.dll` symbols; the engine dir goes on the DLL search path for its closure. */
 export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
+  const resolution = resolveEngine();
   // Links a store pin (so prune keeps it) and prints resolver warnings, bundled engine or not.
-  prepareEngineForLoad(resolveEngine(), (text) => process.stderr.write(text));
-  // Never resolveEngineWith alone: it misses the engine bundled next to the executable.
-  const dir = resolveWindowsEngineDir();
+  prepareEngineForLoad(resolution, (text) => process.stderr.write(text));
+  const dir = resolveWindowsEngineDir(resolution);
   if (dir === undefined) {
-    const detail = resolveEngineWith().warnings.join('; ');
+    const detail = resolution.warnings.join('; ');
     throw new FFIError(
       `no WinCairo WebKit engine configured${detail.length > 0 ? ` (${detail})` : ''}; bundle one ` +
         'with `bunmaska build --embed-engine`, set BUNMASKA_WEBKIT_PATH, or pin an installed engine',
