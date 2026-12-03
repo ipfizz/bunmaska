@@ -7,6 +7,7 @@ import {
   makeCreateCallback,
   makeLoadCallbacks,
   makeNoContextMenuCallback,
+  makeNoPrintDialogCallback,
   makeNotifyCallback,
   makeWebViewCloseCallback,
 } from './gtk-signals';
@@ -61,6 +62,7 @@ export const createLinuxWebView = (
   // Electron's default file:// privileges; universal access (CORS for http too) stays off.
   webkit.symbols.webkit_settings_set_allow_file_access_from_file_urls(settings, GTK_TRUE);
   registry.connect(view, 'context-menu', makeNoContextMenuCallback());
+  registry.connect(view, 'print', makeNoPrintDialogCallback());
   const load = makeLoadCallbacks(events.onNavigation);
   registry.connect(view, 'load-changed', load.changed);
   registry.connect(view, 'load-failed', load.failed);

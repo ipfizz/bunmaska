@@ -21,25 +21,28 @@ export const gtkProbe = (): ReturnType<typeof loadProbe>['symbols'] => {
   return probe.symbols;
 };
 
-/** The live GtkWindow titled `title`, or `null` once GTK has destroyed it. */
-export const gtkWindowTitled = (title: string): Pointer | null => {
+/** Every live GtkWindow, dialogs included. */
+export const gtkToplevels = (): Pointer[] => {
   const gio = loadGioFFI().symbols;
   const toplevels = gtkProbe().gtk_window_get_toplevels();
   const count = toplevels === null ? 0 : gio.g_list_model_get_n_items(toplevels);
+  const windows: Pointer[] = [];
   for (let i = 0; i < count; i += 1) {
     const window = toplevels === null ? null : gio.g_list_model_get_item(toplevels, i);
-    if (window === null) {
-      continue;
-    }
-    const matches = readBorrowedString(gtkProbe().gtk_window_get_title(window)) === title;
-    // get_item is transfer-full; GTK's own reference keeps the window alive until destroyed.
-    loadGObjectFFI().symbols.g_object_unref(window);
-    if (matches) {
-      return window;
+    if (window !== null) {
+      // get_item is transfer-full; GTK's own reference keeps the window alive until destroyed.
+      loadGObjectFFI().symbols.g_object_unref(window);
+      windows.push(window);
     }
   }
-  return null;
+  return windows;
 };
+
+/** The live GtkWindow titled `title`, or `null` once GTK has destroyed it. */
+export const gtkWindowTitled = (title: string): Pointer | null =>
+  gtkToplevels().find(
+    (window) => readBorrowedString(gtkProbe().gtk_window_get_title(window)) === title,
+  ) ?? null;
 
 export const requireGtkWindow = (title: string): Pointer => {
   const window = gtkWindowTitled(title);

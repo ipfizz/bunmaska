@@ -50,6 +50,8 @@ export const NOTIFY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as
 export const WEB_VIEW_CLOSE_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
 /** `WebKitWebView::context-menu` (6.0): `(self, WebKitContextMenu*, WebKitHitTestResult*, user_data) -> gboolean`. */
 export const CONTEXT_MENU_CB_DEF = { args: ['ptr', 'ptr', 'ptr', 'ptr'], returns: 'i32' } as const;
+/** `WebKitWebView::print`: `(self, WebKitPrintOperation*, user_data) -> gboolean`. */
+export const PRINT_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'i32' } as const;
 
 /**
  * `close-request` returns an INVERTED gboolean: 1 (TRUE) vetoes (GTK's default
@@ -86,6 +88,24 @@ export const makeNoContextMenuCallback = (): JSCallback =>
   new JSCallback(
     guarded((): number => 1, 1),
     CONTEXT_MENU_CB_DEF,
+  );
+
+let printWarned = false;
+
+/**
+ * `print` handler answering TRUE: WebKit's own print dialog for `window.print()` runs a nested
+ * main loop that holds Bun's only thread until the dialog closes (D020), so the request is dropped.
+ */
+export const makeNoPrintDialogCallback = (): JSCallback =>
+  new JSCallback(
+    guarded((): number => {
+      if (!printWarned) {
+        printWarned = true;
+        log.warn('window.print() is not supported on Linux yet; use webContents.printToPDF()');
+      }
+      return 1;
+    }, 1),
+    PRINT_CB_DEF,
   );
 
 /** `notify::<prop>` handler; `onNotify` reads the new value through the widget's getter. */

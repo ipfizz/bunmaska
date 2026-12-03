@@ -113,7 +113,7 @@ Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `se
 
 - **macOS and Linux:** as in Electron, a right-click shows no built-in menu (WebKit's Reload and Inspect Element are gone) and the inspector stays off until `openDevTools()`; `webPreferences.devTools: false` keeps it off.
 - **macOS:** `openDevTools()` opens the Web Inspector through a private WebKit API. If that API is missing, it logs a warning instead of throwing. `alert()`, `confirm()` and file inputs open native sheets, or an app-modal dialog while the window is hidden or minimized, and closing the window answers an open one with cancel. `prompt()` returns `null`, as in Electron.
-- **Linux:** `openDevTools()` opens the WebKitGTK inspector.
+- **Linux:** `openDevTools()` opens the WebKitGTK inspector. A page's `window.print()` opens no print dialog and logs a warning once, because GTK's dialog would hold the app's main process until it closes; print with `webContents.printToPDF()` instead.
 - **Windows:** `openDevTools()` does nothing but log a warning. The WinCairo inspector is not wired up yet.
 - **Linux and Windows:** Bunmaska adds no handling of its own for `alert()`, `confirm()`, `prompt()` and file inputs. What happens is whatever that WebKit build does by default, and we haven't documented it per OS yet. Test them there, or have main show a [`dialog`](#dialog) over IPC when you need a predictable result.
 
