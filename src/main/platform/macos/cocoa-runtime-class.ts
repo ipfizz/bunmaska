@@ -6,19 +6,25 @@ import { libraryAccessor } from '../library-accessor';
 import { cocoa } from './cocoa-runtime';
 import { callFromNative, type Handle, LIBOBJC_PATH } from './objc';
 
-/**
- * A JS-backed method for a runtime class. A throwing impl answers YES for `'bool'`
- * (as in Electron, a throwing listener cannot veto) and nil for `'object'`.
- */
-export type ObjcMethodSpec = {
+type MethodShape = {
   readonly selector: string;
   readonly typeEncoding: string;
   /** Kinds after `self`/`_cmd`; a BOOL is defined only in its low byte, so never read it as an object. */
   readonly args: ReadonlyArray<'object' | 'bool'>;
-  readonly returns?: 'void' | 'bool' | 'object';
-  /** Gets `(self, _cmd, ...args)`; returns 0/1 for `'bool'`, a Handle (0n = nil) for `'object'`. */
-  readonly impl: (self: Handle, cmd: Handle, ...args: Handle[]) => void;
 };
+
+/** Gets `(self, _cmd, ...args)`. */
+type Impl<Result> = (self: Handle, cmd: Handle, ...args: Handle[]) => Result;
+
+/**
+ * A JS-backed method for a runtime class. A throwing impl answers YES for `'bool'`
+ * (as in Electron, a throwing listener cannot veto) and nil for `'object'`.
+ */
+export type ObjcMethodSpec =
+  | (MethodShape & { readonly returns?: 'void'; readonly impl: Impl<void> })
+  | (MethodShape & { readonly returns: 'bool'; readonly impl: Impl<0 | 1> })
+  /** A Handle (0n = nil); also any other 64-bit scalar the selector returns. */
+  | (MethodShape & { readonly returns: 'object'; readonly impl: Impl<Handle> });
 
 const getRuntime = libraryAccessor('macos', 'objc runtime class', () =>
   dlopen(LIBOBJC_PATH, {

@@ -74,7 +74,8 @@ const ensureTarget = (): Handle => {
       typeEncoding: 'c@:@',
       args: ['object'],
       returns: 'bool',
-      impl: (_self, _cmd, item) => msgSendReturnsU8(item, rt.selectors.get('isEnabled')),
+      impl: (_self, _cmd, item) =>
+        msgSendReturnsU8(item, rt.selectors.get('isEnabled')) === 1 ? 1 : 0,
     },
   ]);
   sharedTarget = rt.msgSend(
