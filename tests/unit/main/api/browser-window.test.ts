@@ -934,6 +934,19 @@ describe('App-level window events', () => {
     expect(appExitCodes()).toEqual([0]);
   });
 
+  test('app.exit destroys every window without asking: closed fires, close does not', () => {
+    const win = new BrowserWindow();
+    const events: string[] = [];
+    win.on('close', (event: { preventDefault(): void }) => {
+      events.push('close');
+      event.preventDefault();
+    });
+    win.on('closed', () => events.push('closed'));
+    app.exit(4);
+    expect(events).toEqual(['closed']);
+    expect(appExitCodes()).toEqual([4]);
+  });
+
   test('a close veto during app.quit keeps the window and cancels the quit', () => {
     const dirty = new BrowserWindow();
     dirty.on('close', (event: { preventDefault(): void }) => event.preventDefault());

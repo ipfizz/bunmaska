@@ -373,14 +373,18 @@ export class BrowserWindow extends EventEmitter {
   }
 }
 
-setAppWindowCloser(app, (report) => {
+setAppWindowCloser(app, (mode, report) => {
   for (const window of BrowserWindow.getAllWindows()) {
     // A close or closed listener may already have closed a later window of the snapshot.
     if (window.isDestroyed()) {
       continue;
     }
     try {
-      window.close();
+      if (mode === 'destroy') {
+        window.destroy();
+      } else {
+        window.close();
+      }
     } catch (error) {
       report(error);
     }

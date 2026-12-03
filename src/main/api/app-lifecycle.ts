@@ -2,13 +2,14 @@ import { makeCancelableEvent } from '../../common/cancelable-event';
 import { reportCallbackError } from '../../common/report-error';
 import type { App } from './app';
 
-/** Closes every window (a `close` veto keeps one); a throwing listener goes to `report`. */
-export type WindowCloser = (report: (error: unknown) => void) => boolean;
+/** Closes (`quit`: a `close` veto keeps the window) or destroys (`exit`) every window. */
+export type WindowCloser = (mode: 'close' | 'destroy', report: (error: unknown) => void) => boolean;
 
 /** Ready and quit state per `App`, kept off the class so its wiring hooks never become members. */
 type Lifecycle = {
   ready: boolean;
   quitting: boolean;
+  exiting: boolean;
   startHook: (() => void) | undefined;
   shutdownHook: (() => void | Promise<void>) | undefined;
   windowCloser: WindowCloser | undefined;
@@ -23,6 +24,7 @@ const lifecycleOf = (app: App): Lifecycle => {
     state = {
       ready: false,
       quitting: false,
+      exiting: false,
       startHook: undefined,
       shutdownHook: undefined,
       windowCloser: undefined,
@@ -69,7 +71,7 @@ export const whenAppReady = (app: App): Promise<void> => {
   });
 };
 
-/** What `quit` runs to close the windows; it returns whether all of them closed. */
+/** What `quit` and `exit` run on the windows; it returns whether all of them closed. */
 export const setAppWindowCloser = (app: App, closer: WindowCloser): void => {
   lifecycleOf(app).windowCloser = closer;
 };
@@ -87,9 +89,11 @@ export const setAppShutdownHook = (app: App, hook: () => void | Promise<void>): 
 /** Whether a quit is running; `window-all-closed` stays quiet meanwhile. */
 export const isAppQuitting = (app: App): boolean => lifecycleOf(app).quitting;
 
-/** Lets a test start over after leaving a quit running. */
+/** Lets a test start over after leaving a quit or exit running. */
 export const resetAppQuitting = (app: App): void => {
-  lifecycleOf(app).quitting = false;
+  const state = lifecycleOf(app);
+  state.quitting = false;
+  state.exiting = false;
 };
 
 /** Electron emits these from native code: a throwing listener is reported and the rest still run. */
@@ -106,7 +110,7 @@ const emitReporting = (app: App, state: Lifecycle, name: string, ...args: unknow
 const runQuitEvents = (app: App, state: Lifecycle, exitCode: number): boolean => {
   const beforeQuit = makeCancelableEvent();
   emitReporting(app, state, 'before-quit', beforeQuit);
-  if (beforeQuit.defaultPrevented || !(state.windowCloser?.(state.report) ?? true)) {
+  if (beforeQuit.defaultPrevented || !(state.windowCloser?.('close', state.report) ?? true)) {
     return false;
   }
   const willQuit = makeCancelableEvent();
@@ -154,7 +158,22 @@ export const quitApp = (app: App, exitCode: number, exit: (code: number) => void
   } finally {
     state.quitting = proceed;
   }
-  if (proceed) {
+  // A listener's `app.exit()` already ran the shutdown and the exit.
+  if (proceed && !state.exiting) {
     shutdownThenExit(state, exitCode, exit);
   }
+};
+
+/** Electron's exit: every window is destroyed (`closed`, never `close`), then `quit` and the exit. */
+export const exitApp = (app: App, exitCode: number, exit: (code: number) => void): void => {
+  const state = lifecycleOf(app);
+  if (state.exiting) {
+    return;
+  }
+  state.exiting = true;
+  // Keeps `window-all-closed` quiet while the windows go.
+  state.quitting = true;
+  state.windowCloser?.('destroy', state.report);
+  emitReporting(app, state, 'quit', makeCancelableEvent(), exitCode);
+  shutdownThenExit(state, exitCode, exit);
 };

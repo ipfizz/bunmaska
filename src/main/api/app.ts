@@ -4,7 +4,7 @@ import { InvalidArgumentError } from '../../common/errors';
 import { warnInert } from '../member-shims';
 import { CommandLine } from './app-command-line';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
-import { isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
+import { exitApp, isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
 import { localeCountryCode } from './app-locale';
 import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
@@ -277,9 +277,9 @@ export class App extends EventEmitter {
     this.setBadgeCount(count);
   }
 
-  /** Exits immediately, skipping the quit events. */
+  /** Destroys every window without asking, emits `quit` (not `before-quit` or `will-quit`), exits. */
   exit(exitCode = 0): void {
-    this.#environment().exit(exitCode);
+    exitApp(this, exitCode, (code) => this.#environment().exit(code));
   }
 
   /** Takes effect when the current instance exits. */

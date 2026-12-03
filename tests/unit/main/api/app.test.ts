@@ -672,6 +672,35 @@ describe('App.applicationMenu', () => {
 });
 
 describe('App.exit', () => {
+  test('destroys every window and emits quit, but neither before-quit nor will-quit', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    const order: string[] = [];
+    setAppWindowCloser(a, (mode) => {
+      order.push(`windows ${mode}`);
+      return true;
+    });
+    setAppShutdownHook(a, async () => {
+      order.push('shutdown');
+    });
+    for (const name of ['before-quit', 'will-quit', 'quit']) {
+      a.on(name, (_event: unknown, code?: number) => order.push(`${name} ${code}`));
+    }
+    a.exit(3);
+    await Bun.sleep(0);
+    expect(order).toEqual(['windows destroy', 'quit 3', 'shutdown']);
+    expect(exits).toEqual([3]);
+  });
+
+  test('an exit from a quit listener ends the quit once', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    a.on('will-quit', () => a.exit(9));
+    a.quit();
+    await Bun.sleep(0);
+    expect(exits).toEqual([9]);
+  });
+
   test('calls the environment exit with the given code', () => {
     let code = -1;
     const a = new App();

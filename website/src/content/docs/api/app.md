@@ -54,7 +54,7 @@ Tries to close every window, then quits - Electron's sequence:
 3. `will-quit` is emitted. `preventDefault()` cancels the quit and the app keeps running, run loop included.
 4. `quit` is emitted with the exit code, the native run loop stops, and the process exits.
 
-A cancelled quit leaves the app free to quit again later, and a second call while a quit is already running is ignored. The same sequence runs for the `quit` menu role on every platform, and on macOS for Cmd+Q, the Dock's Quit and logout.
+A cancelled quit leaves the app free to quit again later, and a second call while a quit is already running is ignored. A listener that throws (a quit event's, or a window's `close` / `closed`) does not stop the quit: as in Electron its error is reported as an uncaught exception and the sequence goes on. The same sequence runs for the `quit` menu role on every platform, and on macOS for Cmd+Q, the Dock's Quit and logout.
 
 Note: unlike Electron, Bunmaska's `quit()` does not run web-page `beforeunload`/`unload` handlers as a veto path; the veto comes from your main-process `before-quit` / `will-quit` listeners and the windows' `close` listeners.
 
@@ -74,7 +74,7 @@ app.quit()
 
 * `exitCode` Integer (optional) - defaults to `0`.
 
-Exits immediately with `exitCode`, skipping the `before-quit` / `will-quit` / `quit` events and every window's `close` / `closed` events entirely.
+Exits with `exitCode` without asking: every window is destroyed at once (its `closed` event fires, its `close` listeners never run, so nothing can veto), `quit` is emitted with the exit code, the native run loop stops and the process exits. `before-quit` and `will-quit` are not emitted, as in Electron. Calling it from a quit listener ends that quit with this exit code.
 
 ```ts
 import { app } from 'bunmaska'
@@ -432,7 +432,7 @@ Returns:
 * `event` Event
 * `exitCode` Integer
 
-Emitted when the application is quitting, just before the native run loop stops and the process exits. A vetoed quit never reaches it.
+Emitted when the application is quitting, just before the native run loop stops and the process exits, after `app.quit()` and after `app.exit()`. A vetoed quit never reaches it.
 
 ```ts
 import { app } from 'bunmaska'
