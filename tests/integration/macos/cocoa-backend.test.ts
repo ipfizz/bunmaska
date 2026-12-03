@@ -3,10 +3,7 @@ import { dlopen, FFIType, ptr } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
 import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import {
-  createMacOSApplication,
-  createMacOSWindow,
-} from '../../../src/main/platform/macos/cocoa-backend';
+import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { retainedBlockCount } from '../../../src/main/platform/macos/cocoa-block';
 import { nsString, nsStringToString } from '../../../src/main/platform/macos/cocoa-foundation';
 import {
@@ -19,6 +16,7 @@ import {
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { loadWebKit } from '../../../src/main/platform/macos/cocoa-webkit';
+import { createMacOSWindow } from '../../../src/main/platform/macos/cocoa-window-host';
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
 import type { NativeWebContents, NativeWindow } from '../../../src/main/platform/native';
 
