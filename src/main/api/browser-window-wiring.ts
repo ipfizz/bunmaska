@@ -1,5 +1,5 @@
 import { makeCancelableEvent } from '../../common/cancelable-event';
-import type { NativeWindow, WindowEventType } from '../platform/native';
+import type { NativeNavigationEvent, NativeWindow, WindowEventType } from '../platform/native';
 import { app } from './app';
 import { setAppWindowCloser } from './app-lifecycle';
 import type { BrowserWindow } from './browser-window';
@@ -35,6 +35,28 @@ export const forwardWindowEvents = (native: NativeWindow, window: BrowserWindow)
       }
     });
   }
+};
+
+const ERR_ABORTED = -3;
+
+/**
+ * Electron's first paint, as near as WebKit tells: a `show: false` page is never painted, so its
+ * parsed document (dom-ready) stands in; a load that fails still shows the window, an abort does not.
+ */
+const isFirstRender = (event: NativeNavigationEvent): boolean =>
+  event.type === 'dom-ready' ||
+  event.type === 'did-finish-load' ||
+  (event.type === 'did-fail-load' && event.errorCode !== ERR_ABORTED);
+
+/** Emits the window's events that follow its page: `ready-to-show`, once. */
+export const forwardPageEvents = (native: NativeWindow, window: BrowserWindow): void => {
+  let readyToShow = false;
+  native.webContents.onNavigation((event) => {
+    if (!readyToShow && !window.isDestroyed() && isFirstRender(event)) {
+      readyToShow = true;
+      window.emit('ready-to-show');
+    }
+  });
 };
 
 /**

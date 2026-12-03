@@ -15,7 +15,11 @@ import {
   refuseUnsupportedOptions,
   warnReplacedPreferences,
 } from './browser-window-options';
-import { forwardWindowEvents, installWindowWiring } from './browser-window-wiring';
+import {
+  forwardPageEvents,
+  forwardWindowEvents,
+  installWindowWiring,
+} from './browser-window-wiring';
 import type { Menu, PopupTarget } from './menu';
 import { session } from './session';
 import {
@@ -66,14 +70,8 @@ export class BrowserWindow extends EventEmitter {
     }
     this.#window = nativeApp().createWindow(nativeWindowOptions(options));
     this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
-    // Before WebContents subscribes: Electron's ready-to-show (first layout) leads did-finish-load.
-    let readyToShow = false;
-    this.#window.webContents.onNavigation((event) => {
-      if (event.type === 'did-finish-load' && !readyToShow && !this.#destroyed) {
-        readyToShow = true;
-        this.emit('ready-to-show');
-      }
-    });
+    // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
+    forwardPageEvents(this.#window, this);
     this.webContents = new WebContents(this.#native.webContents);
     popupTargets.set(this, {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),

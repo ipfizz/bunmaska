@@ -707,15 +707,46 @@ describe('BrowserWindow lifecycle events', () => {
     });
   }
 
-  test('ready-to-show fires once, at the first did-finish-load and ahead of it', () => {
+  test('ready-to-show fires once, as the first document is ready, not at its full load', () => {
     const win = new BrowserWindow();
     const order: string[] = [];
     win.on('ready-to-show', () => order.push('ready-to-show'));
+    win.webContents.on('dom-ready', () => order.push('dom-ready'));
     win.webContents.on('did-finish-load', () => order.push('did-finish-load'));
+    windows[0]?.fireNavigation({ type: 'did-start-loading' });
     windows[0]?.fireNavigation({ type: 'dom-ready' });
     windows[0]?.fireNavigation({ type: 'did-finish-load' });
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    expect(order).toEqual(['ready-to-show', 'dom-ready', 'did-finish-load', 'dom-ready']);
+  });
+
+  test('a page that reports no dom-ready is ready to show at its load', () => {
+    const win = new BrowserWindow();
+    let shown = 0;
+    win.on('ready-to-show', () => {
+      shown += 1;
+    });
     windows[0]?.fireNavigation({ type: 'did-finish-load' });
-    expect(order).toEqual(['ready-to-show', 'did-finish-load', 'did-finish-load']);
+    expect(shown).toBe(1);
+  });
+
+  test('a failed first load still shows the window; an aborted one waits for the next', () => {
+    const win = new BrowserWindow();
+    let shown = 0;
+    win.on('ready-to-show', () => {
+      shown += 1;
+    });
+    const fail = (errorCode: number) =>
+      windows[0]?.fireNavigation({
+        type: 'did-fail-load',
+        errorCode,
+        errorDescription: '',
+        url: '',
+      });
+    fail(-3);
+    expect(shown).toBe(0);
+    fail(-102);
+    expect(shown).toBe(1);
   });
 
   test('a native close request with no listeners proceeds to closed', () => {
