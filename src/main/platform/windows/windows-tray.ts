@@ -3,18 +3,11 @@ import type { TrayBackend, TrayInstance } from '../services';
 import { wstr } from './win32';
 import { loadUser32 } from './win32-ffi';
 import { GDIP_OK, loadGdiplus } from './win32-gdiplus-ffi';
-import {
-  loadShell32,
-  NIM_ADD,
-  NIM_DELETE,
-  NIM_MODIFY,
-  notifyIconData,
-  notifyIconIdentifier,
-} from './win32-shell-ffi';
-import { createMessageWindow } from './windows-message-window';
+import { loadShell32, notifyIconIdentifier } from './win32-shell-ffi';
 import { dipRectOf } from './windows-screen';
 import { windowsMenuRealizer } from './windows-menu';
 import { windowsNativeImageBackend } from './windows-native-image';
+import { createNotifyIcon, stockAppIcon } from './windows-notify-icon';
 
 /** The tray icon's callback message to its hidden message window (WM_APP range). */
 export const WM_TRAYICON = 0x8000 + 1;
@@ -22,7 +15,6 @@ export const WM_TRAYICON = 0x8000 + 1;
 const IMAGE_ICON = 1;
 const LR_LOADFROMFILE = 0x0010;
 const LR_DEFAULTSIZE = 0x0040;
-const IDI_APPLICATION = 32512n;
 
 /** A left mouse button release over the tray icon (the activation gesture). */
 const WM_LBUTTONUP = 0x0202;
@@ -30,7 +22,6 @@ const WM_RBUTTONUP = 0x0205;
 const TPM_RIGHTBUTTON = 0x0002;
 const TPM_RETURNCMD = 0x0100;
 
-let nextUid = 1;
 let taskbarCreated: number | undefined;
 
 /** Broadcast when explorer.exe (re)starts; every tray icon must then be added again. */
@@ -84,7 +75,7 @@ export const loadTrayIcon = (path: string): TrayIcon => {
       return { handle: hIcon, owned: true };
     }
   }
-  return { handle: user32.LoadIconW(0n, IDI_APPLICATION), owned: false };
+  return { handle: stockAppIcon(), owned: false };
 };
 
 const releaseIcon = (icon: TrayIcon): void => {
@@ -95,11 +86,9 @@ const releaseIcon = (icon: TrayIcon): void => {
 
 export const windowsTrayBackend: TrayBackend = {
   create(image: string): TrayInstance {
-    const uid = nextUid++;
-    const shell32 = loadShell32().symbols;
     let clickCallback: (() => void) | undefined;
     let contextMenu: { realize(): bigint } | null = null;
-    let icon = loadTrayIcon(image);
+    let trayIcon = loadTrayIcon(image);
     let toolTip = '';
     let destroyed = false;
 
@@ -117,7 +106,7 @@ export const windowsTrayBackend: TrayBackend = {
         read.i32(pointPtr, 0),
         read.i32(pointPtr, 4),
         0,
-        window.hwnd,
+        icon.hwnd,
         null,
       );
       if (command !== 0) {
@@ -130,40 +119,30 @@ export const windowsTrayBackend: TrayBackend = {
     };
 
     const readdMessage = taskbarCreatedMessage();
-    const window = createMessageWindow((message, wParam, lParam) => {
-      if (isTrayActivation(message, Number(wParam), Number(lParam), uid)) {
+    const content = () => ({ hIcon: trayIcon.handle, tip: toolTip });
+    const icon = createNotifyIcon(WM_TRAYICON, (message, wParam, lParam) => {
+      if (isTrayActivation(message, Number(wParam), Number(lParam), icon.uid)) {
         clickCallback?.();
-      } else if (isTrayContextMenu(message, Number(wParam), Number(lParam), uid)) {
+      } else if (isTrayContextMenu(message, Number(wParam), Number(lParam), icon.uid)) {
         popupContextMenu();
       } else if (message === readdMessage && readdMessage !== 0 && !destroyed) {
-        sync(NIM_ADD);
+        icon.add(content());
       }
     });
-
-    const sync = (operation: number): void => {
-      const nid = notifyIconData({
-        hwnd: window.hwnd,
-        uid,
-        callbackMessage: WM_TRAYICON,
-        hIcon: icon.handle,
-        tip: toolTip,
-      });
-      shell32.Shell_NotifyIconW(operation, ptr(nid));
-    };
-    sync(NIM_ADD);
+    icon.add(content());
 
     return {
       setToolTip(value: string): void {
         toolTip = value;
-        sync(NIM_MODIFY);
+        icon.modify(content());
       },
       setTitle(): void {
         // The Windows tray has no inline title text (a macOS NSStatusItem feature).
       },
       setImage(path: string): void {
-        const previous = icon;
-        icon = loadTrayIcon(path);
-        sync(NIM_MODIFY);
+        const previous = trayIcon;
+        trayIcon = loadTrayIcon(path);
+        icon.modify(content());
         releaseIcon(previous);
       },
       setContextMenu(menu): void {
@@ -174,7 +153,8 @@ export const windowsTrayBackend: TrayBackend = {
       },
       getBounds() {
         const rect = new Int32Array(4); // RECT: left, top, right, bottom
-        if (shell32.Shell_NotifyIconGetRect(notifyIconIdentifier(window.hwnd, uid), rect) !== 0) {
+        const id = notifyIconIdentifier(icon.hwnd, icon.uid);
+        if (loadShell32().symbols.Shell_NotifyIconGetRect(id, rect) !== 0) {
           return { x: 0, y: 0, width: 0, height: 0 };
         }
         const [left = 0, top = 0, right = 0, bottom = 0] = rect;
@@ -185,9 +165,8 @@ export const windowsTrayBackend: TrayBackend = {
           return;
         }
         destroyed = true;
-        sync(NIM_DELETE);
-        window.destroy();
-        releaseIcon(icon);
+        icon.remove();
+        releaseIcon(trayIcon);
       },
       isDestroyed(): boolean {
         return destroyed;
