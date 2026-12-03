@@ -1,4 +1,3 @@
-import { ptr } from 'bun:ffi';
 import { win32 } from 'node:path';
 import { createLogger } from '../../../common/logger';
 import type { ShellBackend } from '../services';
@@ -8,19 +7,29 @@ import { loadShell32, SHELL_EXECUTE_SUCCESS_THRESHOLD, SW_SHOWNORMAL } from './w
 
 /** `ShellExecuteW(NULL, "open", target, params)`; true on success. */
 const shellOpen = (target: string, params?: string): boolean => {
-  const verbBuf = wstr('open');
-  const targetBuf = wstr(target);
-  const paramsBuf = params === undefined ? undefined : wstr(params);
   const result = loadShell32().symbols.ShellExecuteW(
     0n,
-    ptr(verbBuf),
-    ptr(targetBuf),
-    paramsBuf === undefined ? null : ptr(paramsBuf),
+    wstr('open'),
+    wstr(target),
+    params === undefined ? null : wstr(params),
     null,
     SW_SHOWNORMAL,
   );
   return result > SHELL_EXECUTE_SUCCESS_THRESHOLD;
 };
+
+const percentEncode = (char: string): string =>
+  Array.from(new TextEncoder().encode(char), (byte) => `%${byte.toString(16).padStart(2, '0')}`)
+    .join('')
+    .toUpperCase();
+
+/**
+ * The URL as Electron hands it to ShellExecuteW: Chromium's EscapeExternalHandlerValue, quoted. A
+ * handler's command line takes it in place of "%1" verbatim, so a raw quote or space would end
+ * the argument and add flags of the page's choosing (the CVE-2018-1000006 class).
+ */
+export const externalHandlerArgument = (url: string): string =>
+  `"${url.replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9;/?:@&=+$,!'()*\-._~#[\]%]/gu, percentEncode)}"`;
 
 /**
  * Explorer's `/select,"<path>"` argument, or `undefined` for a path a caller must not
@@ -42,7 +51,7 @@ export const setAppUserModelId = (id: string): void => {
 
 export const windowsShellBackend: ShellBackend = {
   openExternal(url: string): boolean {
-    return shellOpen(url);
+    return shellOpen(externalHandlerArgument(url));
   },
 
   openPath(path: string): boolean {
