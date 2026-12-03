@@ -2,7 +2,7 @@ import { CString, JSCallback, type Pointer, read } from 'bun:ffi';
 import { createLogger } from '../../../common/logger';
 import type { NativeNavigationEvent } from '../native';
 import { cstr } from '../cstr';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readBorrowedString, readGErrorMessage } from './glib-ffi';
 import { G_CONNECT_DEFAULT, loadGObjectFFI } from './gobject-ffi';
 import { loadJscFFI } from './jsc-ffi';
 import {
@@ -98,10 +98,8 @@ export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
   );
 
 /** A GError domain's name (`WebKitNetworkError`, `g-io-error-quark`, ...). */
-const quarkName = (quark: number): string => {
-  const name = loadGlibFFI().symbols.g_quark_to_string(quark);
-  return name === null ? '' : new CString(name).toString();
-};
+const quarkName = (quark: number): string =>
+  readBorrowedString(loadGlibFFI().symbols.g_quark_to_string(quark));
 
 /**
  * `load-changed` + `load-failed` handlers sharing one failed flag: WebKitGTK always
@@ -138,13 +136,12 @@ export const makeLoadCallbacks = (
       ): number => {
         failed = true;
         // GError { GQuark domain @0; gint code @4; gchar *message @8 }.
-        const message = error === null ? 0 : read.ptr(error, 8);
         onNavigation({
           type: 'did-fail-load',
           errorCode:
             error === null ? -1 : netErrorOf(domainOf(read.u32(error, 0)), read.i32(error, 4)),
-          errorDescription: message === 0 ? '' : new CString(message as Pointer).toString(),
-          url: uri === null ? '' : new CString(uri).toString(),
+          errorDescription: error === null ? '' : readGErrorMessage(error),
+          url: readBorrowedString(uri),
         });
         onNavigation({ type: 'did-stop-loading' });
         return 0;

@@ -1,4 +1,4 @@
-import { CString, JSCallback, type Pointer } from 'bun:ffi';
+import { JSCallback, type Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { cstr } from '../cstr';
@@ -11,7 +11,7 @@ import {
   G_DBUS_SIGNAL_FLAGS_NONE,
   loadGDBusFFI,
 } from './gdbus-ffi';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readBorrowedString } from './glib-ffi';
 
 /**
  * GDBus primitives (D037, D038). Never block the pumped thread on a reply only our GMainContext
@@ -88,7 +88,7 @@ export const subscribeSignal = (
     ): void => {
       try {
         cb({
-          signalName: signalName === null ? '' : new CString(signalName).toString(),
+          signalName: readBorrowedString(signalName),
           parameters,
         });
       } catch (error) {

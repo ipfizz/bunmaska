@@ -3,7 +3,8 @@ import { currentPlatform } from '../../../src/common/platform';
 import { cstr } from '../../../src/main/platform/cstr';
 import { loadGObjectFFI } from '../../../src/main/platform/linux/gobject-ffi';
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
-import { loadWebKitGtkFFI, readGetUriResult } from '../../../src/main/platform/linux/webkitgtk-ffi';
+import { readBorrowedString } from '../../../src/main/platform/linux/glib-ffi';
+import { loadWebKitGtkFFI } from '../../../src/main/platform/linux/webkitgtk-ffi';
 
 /** A WebKitWebView with no construct properties: g_object_new(type, NULL). */
 const newWebView = () =>
@@ -27,10 +28,10 @@ if (currentPlatform() === 'linux') {
     test('drives navigation + user-content symbols on a real web view', () => {
       const webkit = loadWebKitGtkFFI();
 
-      // get_uri is NULL before any load -> readGetUriResult guards it to ''.
+      // get_uri is NULL before any load -> readBorrowedString guards it to ''.
       const view = newWebView();
       expect(view).not.toBeNull();
-      expect(readGetUriResult(webkit.symbols.webkit_web_view_get_uri(view))).toBe('');
+      expect(readBorrowedString(webkit.symbols.webkit_web_view_get_uri(view))).toBe('');
 
       // load_html with a NULL base_uri must not crash.
       webkit.symbols.webkit_web_view_load_html(view, cstr('<!doctype html><title>t</title>'), null);

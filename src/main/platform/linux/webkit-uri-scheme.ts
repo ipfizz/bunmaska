@@ -4,7 +4,7 @@ import { createLogger } from '../../../common/logger';
 import { cstr } from '../cstr';
 import type { BuiltProtocolResponse, NativeProtocol, NativeProtocolRequest } from '../native';
 import { loadGioFFI } from './gio-ffi';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readBorrowedString } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { drainStreamBytesAsync, realAsyncStreamReader } from './gtk-clipboard';
 import {
@@ -28,8 +28,7 @@ const registeredSchemes = new Set<string>();
 /** The request URI is transfer-none: read it, never free it. */
 const requestUri = (request: Pointer): string => {
   const webkit = loadWebKitGtkFFI();
-  const uriPtr = webkit.symbols.webkit_uri_scheme_request_get_uri(request);
-  return uriPtr === null ? '' : new CString(uriPtr).toString();
+  return readBorrowedString(webkit.symbols.webkit_uri_scheme_request_get_uri(request));
 };
 
 /** Fail `request`: no handler matched, or the handler threw. */

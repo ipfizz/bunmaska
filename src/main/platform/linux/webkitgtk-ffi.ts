@@ -1,4 +1,4 @@
-import { CString, FFIType, type Pointer } from 'bun:ffi';
+import { FFIType } from 'bun:ffi';
 import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
@@ -242,7 +242,3 @@ export const WEBKITGTK_FFI_SYMBOLS = {
 export const loadWebKitGtkFFI = libraryAccessor('linux', 'loadWebKitGtkFFI()', () =>
   dlopenLinux(LIBWEBKITGTK_PATH, WEBKITGTK_FFI_SYMBOLS),
 );
-
-/** Decode `webkit_web_view_get_uri`'s borrowed string; NULL before the first load reads as `''`. */
-export const readGetUriResult = (ptr: Pointer | null): string =>
-  ptr === null ? '' : new CString(ptr).toString();

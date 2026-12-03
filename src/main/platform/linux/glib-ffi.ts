@@ -1,4 +1,4 @@
-import { type FFIFunction, FFIType } from 'bun:ffi';
+import { CString, type FFIFunction, FFIType, type Pointer, read } from 'bun:ffi';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -221,3 +221,13 @@ export const GLIB_FFI_SYMBOLS = {
 export const loadGlibFFI = libraryAccessor('linux', 'loadGlibFFI()', () =>
   dlopenLinux(LIBGLIB_PATH, GLIB_FFI_SYMBOLS),
 );
+
+/** A borrowed (transfer-none) C string, never freed; NULL reads as `''`. */
+export const readBorrowedString = (pointer: Pointer | null): string =>
+  pointer === null ? '' : new CString(pointer).toString();
+
+/** A `GError`'s message: `{ GQuark domain @0; gint code @4; gchar *message @8 }`. */
+export const readGErrorMessage = (error: Pointer | bigint): string => {
+  const message = read.ptr(error, 8);
+  return message === 0 ? '' : new CString(message as Pointer).toString();
+};

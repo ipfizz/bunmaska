@@ -1,10 +1,10 @@
-import { CString, type Pointer, read } from 'bun:ffi';
+import { CString, type Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import { dispatchScript, IPC_HANDLER_NAME, PRELOAD_WORLD_NAME } from '../web-scripts';
 import { runAsyncReady } from './gasync';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readGErrorMessage } from './glib-ffi';
 import { loadGObjectFFI, loadGObjectNewPair } from './gobject-ffi';
 import { makeScriptMessageCallback, SignalRegistry } from './gtk-signals';
 import { loadJscFFI } from './jsc-ffi';
@@ -161,12 +161,9 @@ const finishJsValue = <T>(
   const value = finish(result, errorOut);
   const error = errorOut[0] ?? 0n;
   if (error !== 0n) {
-    // GError { GQuark domain @0; gint code @4; gchar *message @8 }.
-    const message = read.ptr(error, 8);
-    const text =
-      message === 0 ? 'executeJavaScript failed' : new CString(message as Pointer).toString();
+    const message = readGErrorMessage(error);
     loadGlibFFI().symbols.g_error_free(error);
-    throw new Error(text);
+    throw new Error(message === '' ? 'executeJavaScript failed' : message);
   }
   if (value === null) {
     throw new Error('executeJavaScript failed: no result');

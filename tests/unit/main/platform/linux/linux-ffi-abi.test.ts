@@ -13,7 +13,11 @@ import {
 import { GDK_FFI_SYMBOLS, loadGdkFFI } from '../../../../../src/main/platform/linux/gdk-ffi';
 import { loadGdkPixbufFFI } from '../../../../../src/main/platform/linux/gdk-pixbuf-ffi';
 import { GIO_FFI_SYMBOLS, loadGioFFI } from '../../../../../src/main/platform/linux/gio-ffi';
-import { GLIB_FFI_SYMBOLS, loadGlibFFI } from '../../../../../src/main/platform/linux/glib-ffi';
+import {
+  GLIB_FFI_SYMBOLS,
+  loadGlibFFI,
+  readBorrowedString,
+} from '../../../../../src/main/platform/linux/glib-ffi';
 import {
   GOBJECT_FFI_SYMBOLS,
   GOBJECT_NEW_PAIR_SYMBOLS,
@@ -39,7 +43,6 @@ import {
 } from '../../../../../src/main/platform/linux/webkit-uri-scheme-ffi';
 import {
   loadWebKitGtkFFI,
-  readGetUriResult,
   WEBKIT_LOAD_FINISHED,
   WEBKITGTK_FFI_SYMBOLS,
 } from '../../../../../src/main/platform/linux/webkitgtk-ffi';
@@ -194,8 +197,8 @@ describe('constants that change runtime behaviour', () => {
     expect(WEBKIT_LOAD_FINISHED).toBe(3);
   });
 
-  test('readGetUriResult maps a NULL uri to the empty string', () => {
-    expect(readGetUriResult(null)).toBe('');
+  test('readBorrowedString maps a NULL string (a view before its first load) to empty', () => {
+    expect(readBorrowedString(null)).toBe('');
   });
 });
 

@@ -11,6 +11,7 @@ import type {
 } from '../native';
 import { AppNavigations, askWindowOpen, Listeners, RendererBridge } from '../seam-state';
 import { CommittedUri } from './committed-uri';
+import { readBorrowedString } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { GTK_TRUE } from './gtk-ffi';
 import type { SignalRegistry } from './gtk-signals';
@@ -18,7 +19,7 @@ import { linuxPrintToPDF } from './linux-print-to-pdf';
 import { createLinuxWebView, type WebViewOptions } from './linux-web-view';
 import { callAsyncInPageWorld, evaluateInPageWorld, sendToRenderer } from './webkit-ipc';
 import { capturePage as webkitCapturePage } from './webkit-snapshot';
-import { loadWebKitGtkFFI, readGetUriResult } from './webkitgtk-ffi';
+import { loadWebKitGtkFFI } from './webkitgtk-ffi';
 
 /** Builds a window.open popup's window around a view related to its opener's. */
 export type PopupBuilder = (
@@ -106,7 +107,9 @@ export class LinuxWebContents implements NativeWebContents {
   /** WebKitGTK's active URI: a pending navigation's from its start (getURL is the committed one). */
   #activeUri(): string {
     const webkit = this.#live();
-    return webkit === undefined ? '' : readGetUriResult(webkit.webkit_web_view_get_uri(this.#view));
+    return webkit === undefined
+      ? ''
+      : readBorrowedString(webkit.webkit_web_view_get_uri(this.#view));
   }
 
   /** WebKit symbols while the view lives; `undefined` once the window closed and freed it. */
@@ -143,7 +146,7 @@ export class LinuxWebContents implements NativeWebContents {
     const webkit = this.#live();
     return webkit === undefined
       ? ''
-      : readGetUriResult(webkit.webkit_web_view_get_title(this.#view));
+      : readBorrowedString(webkit.webkit_web_view_get_title(this.#view));
   }
 
   reload(): void {

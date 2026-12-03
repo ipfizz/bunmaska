@@ -1,8 +1,8 @@
-import { CString } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { CooperativePump } from '../../run-loop';
 import type { NativeApplication, NativeWindow, NativeWindowOptions } from '../native';
 import { ReadyLatch } from '../seam-state';
+import { readBorrowedString } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkFFI } from './gtk-ffi';
 import { createLinuxDrain } from './gtk-run-loop';
@@ -52,7 +52,7 @@ export class LinuxApplication implements NativeApplication {
     }
     try {
       const userAgent = webkit.webkit_settings_get_user_agent(settings);
-      return userAgent === null ? '' : new CString(userAgent).toString();
+      return readBorrowedString(userAgent);
     } finally {
       loadGObjectFFI().symbols.g_object_unref(settings);
     }

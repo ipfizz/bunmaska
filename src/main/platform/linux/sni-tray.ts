@@ -1,4 +1,4 @@
-import { CString, JSCallback, type Pointer, ptr } from 'bun:ffi';
+import { JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { reportCallbackError } from '../../../common/report-error';
 import type { TrayBackend, TrayInstance } from '../services';
 import { cstr } from '../cstr';
@@ -8,7 +8,7 @@ import {
   loadGDBusFFI,
   VTABLE_SLOTS,
 } from './gdbus-ffi';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readBorrowedString } from './glib-ffi';
 import {
   callMethodSync,
   emitSignal,
@@ -188,7 +188,7 @@ const createLive = (conn: Pointer, initialImage: string, appName: string): TrayI
   const getProp = new JSCallback((_c, _s, _p, _i, propName, error, _u): Pointer | null => {
     let value: Pointer | null = null;
     try {
-      value = getPropertyValue(state, propName === null ? '' : new CString(propName).toString());
+      value = getPropertyValue(state, readBorrowedString(propName));
     } catch (error) {
       reportCallbackError(error);
       value = null;
@@ -201,7 +201,7 @@ const createLive = (conn: Pointer, initialImage: string, appName: string): TrayI
 
   const methodCall = new JSCallback((_c, _s, _p, _i, method, _params, invocation, _u): void => {
     try {
-      const name = method === null ? '' : new CString(method).toString();
+      const name = readBorrowedString(method);
       if (name === 'Activate') {
         state.click?.();
       } else if (name === 'ContextMenu' || name === 'SecondaryActivate') {
