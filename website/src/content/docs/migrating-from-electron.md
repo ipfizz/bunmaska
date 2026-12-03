@@ -39,7 +39,7 @@ Either way, every Electron module name is there. A module Bunmaska lacks (say `n
 
 A preload written for Electron's sandbox (the default since Electron 20) runs unchanged. `require('electron')` or `import { contextBridge, ipcRenderer } from 'electron'` gets Bunmaska's renderer modules, and the preload sees the same small `process` Electron gives a sandboxed one (`platform`, `versions`, `contextIsolated`, ...). Every preload is bundled before it runs, so its own `require`/`import` of local files works too; Node built-ins like `fs` do not, just as under Electron's sandbox. IPC values are copied with Electron's structured-clone rules, so a `Date`, `Map` or `Uint8Array` arrives as itself.
 
-`bunmaska build` pre-bundles every script whose path contains `preload`; list any other in `bunmaska.config.ts` under `preload`. See [Building](/docs/building#what-ships-beside-the-executable).
+`bunmaska build` pre-bundles every script whose path contains `preload`; list any other in `bunmaska.config.ts` under `preload`. See [Building](/docs/building#what-ships-with-the-executable).
 
 ## Keep your paths
 

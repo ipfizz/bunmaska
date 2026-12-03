@@ -75,6 +75,8 @@ export type BunmaskaConfig = {
   readonly preload?: readonly string[];
   /** URL schemes, Info.plist keys and entitlements for macOS builds. */
   readonly mac?: BunmaskaMacConfig;
+  /** Globs, relative to the project root, of files a build ships whatever their type, or never. */
+  readonly assets?: { readonly include?: readonly string[]; readonly exclude?: readonly string[] };
 };
 
 /** The config file names searched for, in priority order. */
@@ -104,7 +106,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   const record = assertObject(
     raw,
     '',
-    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload', 'mac'],
+    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload', 'mac', 'assets'],
     source,
   );
   const config: { -readonly [K in keyof BunmaskaConfig]: BunmaskaConfig[K] } = {};
@@ -177,6 +179,15 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   }
   if (record['mac'] !== undefined) {
     config.mac = validateMacConfig(record['mac'], source);
+  }
+  if (record['assets'] !== undefined) {
+    const assets = assertObject(record['assets'], 'assets', ['include', 'exclude'], source);
+    const include = assertOptionalStrings(assets['include'], 'assets.include', source);
+    const exclude = assertOptionalStrings(assets['exclude'], 'assets.exclude', source);
+    config.assets = {
+      ...(include !== undefined ? { include } : {}),
+      ...(exclude !== undefined ? { exclude } : {}),
+    };
   }
 
   const renderer = record['renderer'];

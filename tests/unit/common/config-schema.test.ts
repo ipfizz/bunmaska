@@ -113,3 +113,14 @@ describe('validateConfig renderer field', () => {
     );
   });
 });
+
+describe('validateConfig assets block', () => {
+  test('accepts include and exclude globs', () => {
+    const assets = { include: ['src/data/*.sqlite'], exclude: ['src/fixtures/**'] };
+    expect(validateConfig({ assets })).toEqual({ assets });
+  });
+
+  test('rejects globs that are not an array of strings', () => {
+    expect(() => validateConfig({ assets: { include: 'src/**' } })).toThrow('assets.include');
+  });
+});

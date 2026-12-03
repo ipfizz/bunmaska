@@ -14,7 +14,13 @@ import type { BunmaskaMacConfig } from '../common/config-mac';
 import { slugifyName } from '../common/manifest';
 import { currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { compileApp, replaceBuildDir, stageAppPayload, targetOutDir } from './build-common';
+import {
+  type AppPayload,
+  compileApp,
+  replaceBuildDir,
+  stageAppPayload,
+  targetOutDir,
+} from './build-common';
 import { type BuildDmg, buildDmg } from './mac-dmg';
 import { codesignApp, type SignApp } from './mac-codesign';
 import { type ConvertIcon, convertPngToIcns } from './mac-icon';
@@ -82,13 +88,7 @@ const moveDylibsToFrameworks = (layout: AppBundleLayout): void => {
   }
 };
 
-export type BuildMacAppOptions = {
-  /** A built renderer directory to ship as `renderer/` in Contents/Resources. */
-  readonly rendererDir?: string;
-  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
-  readonly preloads?: readonly string[];
-  readonly entry: string;
-  readonly name: string;
+export type BuildMacAppOptions = Omit<AppPayload, 'version'> & {
   readonly id?: string;
   readonly out?: string;
   /** App icon: a `.icns` (copied as-is) or a `.png` (converted to `.icns`). */
@@ -104,14 +104,13 @@ export type BuildMacAppOptions = {
   readonly notarize?: (appPath: string) => Promise<void>;
   /** The app's own version for Info.plist; defaults to the framework version. */
   readonly version?: string;
-  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
-  readonly channel?: string;
   /** The config's URL schemes, Info.plist keys and entitlements. */
   readonly mac?: BunmaskaMacConfig;
 };
 
 export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => {
-  const out = targetOutDir(opts.out ?? process.cwd(), 'macos', currentArch());
+  const outRoot = opts.out ?? process.cwd();
+  const out = targetOutDir(outRoot, 'macos', currentArch());
   const bundleId = opts.id ?? defaultBundleId(opts.name);
   const version = opts.version ?? BUNMASKA_VERSION;
   const layout = appBundleLayout(out, opts.name);
@@ -123,7 +122,7 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
 
   await compileApp(opts.entry, layout.executablePath);
   chmodSync(layout.executablePath, 0o755);
-  stageAppPayload(layout.resourcesDir, { ...opts, version });
+  stageAppPayload(layout.resourcesDir, { ...opts, version }, { os: 'macos', outRoot });
   moveDylibsToFrameworks(layout);
 
   let iconFile: string | undefined;

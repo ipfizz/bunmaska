@@ -10,7 +10,13 @@ import { dirname, join, posix } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { compileApp, replaceBuildDir, stageAppPayload, targetOutDir } from './build-common';
+import {
+  type AppPayload,
+  compileApp,
+  replaceBuildDir,
+  stageAppPayload,
+  targetOutDir,
+} from './build-common';
 import { packageDeb, tarGz } from './deb';
 
 export type LinuxLayout = {
@@ -63,13 +69,7 @@ export const buildDesktopEntry = (opts: DesktopEntryOptions): string =>
     '',
   ].join('\n');
 
-export type BuildLinuxAppOptions = {
-  /** A built renderer directory to ship as `renderer/` beside the executable. */
-  readonly rendererDir?: string;
-  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
-  readonly preloads?: readonly string[];
-  readonly entry: string;
-  readonly name: string;
+export type BuildLinuxAppOptions = Omit<AppPayload, 'version'> & {
   readonly id?: string;
   readonly out?: string;
   readonly icon?: string;
@@ -77,8 +77,6 @@ export type BuildLinuxAppOptions = {
   readonly engineId?: string;
   /** The app's own version for the .deb; defaults to the framework version. */
   readonly version?: string;
-  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
-  readonly channel?: string;
   /** The .deb `Maintainer`, `Name <email>`; defaults to one derived from the bundle id. */
   readonly maintainer?: string;
   /** Target architecture; defaults to the host's. */
@@ -93,7 +91,8 @@ export type BuildLinuxAppResult = {
 
 export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLinuxAppResult> => {
   const arch = opts.arch ?? currentArch();
-  const out = targetOutDir(opts.out ?? process.cwd(), 'linux', arch);
+  const outRoot = opts.out ?? process.cwd();
+  const out = targetOutDir(outRoot, 'linux', arch);
   const layout = linuxLayout(out, opts.name);
   if (layout.slug.length < 2) {
     throw new Error(
@@ -114,7 +113,7 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   await compileApp(opts.entry, layout.binPath, [`--target=bun-linux-${arch}`]);
   chmodSync(layout.binPath, 0o755);
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);
-  stageAppPayload(dirname(layout.binPath), { ...opts, version });
+  stageAppPayload(dirname(layout.binPath), { ...opts, version }, { os: 'linux', outRoot });
 
   writeFileSync(
     layout.desktopPath,

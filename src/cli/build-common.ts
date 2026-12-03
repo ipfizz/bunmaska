@@ -1,10 +1,12 @@
 /** Steps every `bunmaska build` target shares. */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import type { BunmaskaConfig } from '../common/config-schema';
 import { classifyPin } from '../common/engine-id';
 import type { Arch, Platform } from '../common/platform';
 import {
+  type AssetReport,
   bundlePreloadAssets,
   copyAppAssets,
   sourceDirDefine,
@@ -89,19 +91,70 @@ export type AppPayload = {
   readonly entry: string;
   readonly name: string;
   readonly version: string;
+  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
   readonly channel?: string;
   /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
   readonly preloads?: readonly string[];
   /** A built renderer directory, shipped as `renderer/`. */
   readonly rendererDir?: string;
+  /** The config's `assets` globs. */
+  readonly assets?: BunmaskaConfig['assets'];
 };
 
-/** Everything the app reads at runtime besides the executable, written into `destination`. */
-export const stageAppPayload = (destination: string, payload: AppPayload): void => {
-  copyAppAssets(payload.entry, destination);
+const formatSize = (bytes: number): string =>
+  bytes < 1024
+    ? `${bytes} B`
+    : `${(bytes / 1024 ** (bytes < 1024 ** 2 ? 1 : 2)).toFixed(1)} ${bytes < 1024 ** 2 ? 'KB' : 'MB'}`;
+
+/** Every file a build ships, so nothing reaches users unseen, and what it left out. */
+const printPayload = (destination: string, report: AssetReport): void => {
+  const files = readdirSync(destination, { recursive: true, withFileTypes: true })
+    .filter((item) => !item.isDirectory())
+    .map((item) => join(item.parentPath, item.name))
+    .map((path) => ({ path: relative(destination, path), size: lstatSync(path).size }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  const lines = [
+    `bunmaska build: ships ${files.length} files (${formatSize(total)}) in ${destination}:`,
+    ...files.map((file) => `  ${file.path}  ${formatSize(file.size)}`),
+  ];
+  const { leftOut, withheld } = report;
+  if (leftOut.length > 0) {
+    const more = leftOut.length > 10 ? `, and ${leftOut.length - 10} more` : '';
+    lines.push(
+      `bunmaska build: left out ${leftOut.slice(0, 10).join(', ')}${more}: not an asset type (list in assets.include to ship).`,
+    );
+  }
+  process.stdout.write(`${lines.join('\n')}\n`);
+  if (withheld.length > 0) {
+    process.stderr.write(
+      `bunmaska build: WARNING: not shipping ${withheld.join(', ')}: named like credentials (list in assets.include to ship anyway).\n`,
+    );
+  }
+};
+
+const ALL_TARGETS = (['macos', 'linux', 'windows'] as const).flatMap((os) =>
+  (['x64', 'arm64'] as const).map((arch) => ({ os, arch })),
+);
+
+/**
+ * Everything the app reads at runtime besides the executable, written into `destination` and
+ * printed. `outRoot` is the `--out` every target builds under: no target's output ever ships.
+ */
+export const stageAppPayload = (
+  destination: string,
+  payload: AppPayload,
+  target: { readonly os: Platform; readonly outRoot: string },
+): void => {
+  const report = copyAppAssets(payload.entry, destination, {
+    ...payload.assets,
+    target: target.os,
+    outputs: ALL_TARGETS.map(({ os, arch }) => targetOutDir(target.outRoot, os, arch)),
+  });
   bundlePreloadAssets(payload.entry, destination, payload.preloads);
   writeAppManifest(destination, payload.entry, payload.name, payload.version, payload.channel);
   if (payload.rendererDir !== undefined) {
     cpSync(payload.rendererDir, join(destination, 'renderer'), { recursive: true });
   }
+  printPayload(destination, report);
 };

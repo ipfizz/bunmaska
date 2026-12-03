@@ -365,8 +365,8 @@ const runBuild = async (
   const builtChannel = channel ?? configChannel(config);
   const feed = update === true ? { channel: builtChannel, signingKeyPem } : undefined;
 
-  // A configured renderer builds first and ships as `renderer/` beside the
-  // executable; nothing else in the build copies it (assets are entry siblings).
+  // A configured renderer builds first and ships as `renderer/` with the app's files;
+  // nothing else in the build copies it (assets come from the entry's folder).
   let rendererDir: string | undefined;
   const rendererConfig = config.renderer;
   if (rendererConfig !== undefined) {
@@ -374,6 +374,11 @@ const runBuild = async (
     rendererDir = rendererResult.outDir;
     out(`renderer built (${rendererResult.written.join(', ')})`);
   }
+  const payload = {
+    ...(rendererDir !== undefined ? { rendererDir } : {}),
+    ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+    ...(config.assets !== undefined ? { assets: config.assets } : {}),
+  };
 
   if (target === 'linux') {
     const { engineId, embed } = resolveProjectEngine(config, 'build', {
@@ -404,8 +409,7 @@ const runBuild = async (
       ...(id !== undefined ? { id } : {}),
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
       ...(icon !== undefined ? { icon } : {}),
-      ...(rendererDir !== undefined ? { rendererDir } : {}),
-      ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+      ...payload,
     });
     out(result.appDir);
     out(result.tarball);
@@ -442,8 +446,7 @@ const runBuild = async (
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
       ...(icon !== undefined ? { icon } : {}),
       ...(embedEngine !== undefined ? { embedEngine } : {}),
-      ...(rendererDir !== undefined ? { rendererDir } : {}),
-      ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+      ...payload,
     });
     out(result.appDir);
     out(result.exePath);
@@ -479,8 +482,7 @@ const runBuild = async (
     ...(deps.signApp !== undefined ? { signApp: deps.signApp } : {}),
     ...(deps.convertIcon !== undefined ? { convertIcon: deps.convertIcon } : {}),
     ...(deps.buildDmg !== undefined ? { buildDmg: deps.buildDmg } : {}),
-    ...(rendererDir !== undefined ? { rendererDir } : {}),
-    ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+    ...payload,
     ...(config.mac !== undefined ? { mac: config.mac } : {}),
   });
   out(appPath);

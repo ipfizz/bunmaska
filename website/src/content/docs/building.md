@@ -16,9 +16,20 @@ bunmaska build
 
 The entry comes from your `bunmaska.config.ts` (pass it explicitly - `bunmaska build src/main.ts` - if you prefer). By default this targets **the operating system you run it on**; `--target macos|linux|windows` cross-builds from another host (a macOS `.app` still needs a macOS host for codesign). A build is "your compiled code + the Bun runtime" - on macOS and Linux there is no engine to ship at all. Each target builds into its own `<os>-<arch>/` folder under `--out` (default: the current directory), such as `macos-arm64/` or `linux-x64/`, so one `--out` holds every target without their files mixing. Each build replaces its earlier output, so a file you deleted stops shipping, and it refuses to replace a folder it did not write.
 
-### What ships beside the executable
+### What ships with the executable
 
-`bunmaska build` copies the files that sit beside your entry file (recursively) next to the executable, but only these types: `.html`/`.htm`, `.js`/`.mjs`/`.cjs`, `.css`, `.json`, `.wasm`, `.txt`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.avif`, `.ico`, `.icns`, `.bmp`), fonts (`.woff`, `.woff2`, `.ttf`, `.otf`), media (`.mp3`, `.mp4`, `.m4a`, `.aac`, `.wav`, `.ogg`, `.webm`, `.flac`) and native libraries (`.dylib`, `.so`, `.dll`). Dotfiles, dot directories and `node_modules` never ship. It is an allowlist on purpose: the update-signing key or a `.env` that happens to live next to your entry stays home.
+`bunmaska build` copies what your app reads at runtime from your entry file's folder (recursively) into the app: in a `.app` that is `Contents/Resources`, elsewhere the executable's folder. Only these types ship: `.html`/`.htm`, `.js`/`.mjs`/`.cjs`, `.css`, `.json`, `.wasm`, `.txt`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.avif`, `.ico`, `.icns`, `.bmp`), fonts (`.woff`, `.woff2`, `.ttf`, `.otf`), media (`.mp3`, `.mp4`, `.m4a`, `.aac`, `.wav`, `.ogg`, `.webm`, `.flac`) and the target's own native libraries (`.dylib` on macOS, `.so` on Linux, `.dll` on Windows). Never: dotfiles, dot directories, `node_modules`, `.app` bundles, any target's build output, or the entry file itself, which is compiled into the executable. It is an allowlist on purpose: the update-signing key or a `.env` that happens to live next to your entry stays home. A `.json` or `.txt` file named like a credential (`credentials.json`, `token.json`, `client_secret_*.json`, a service-account key, or a name with `secret`, `password`, `api-key` or `private-key` in it) is held back with a warning. The build prints every file it ships with its size, and the files it left out.
+
+Anything else goes through globs relative to your project root:
+
+```ts
+export default defineConfig({
+  assets: {
+    include: ['src/data/*.sqlite', 'src/bin/ffmpeg'], // ships whatever its type or name
+    exclude: ['src/fixtures/**'],                     // never ships
+  },
+});
+```
 
 Every script beside or below your entry whose path contains `preload` - `preload.js`, `preload.ts`, `src/preload/index.ts`, `settings-preload.mjs`, but never a test, a `.d.ts` or anything in `node_modules` - is bundled on the way, to the same relative path, so `require('electron')` and its own imports are already resolved when it ships. A `.ts` preload ships too, bundled under its own name, so `join(dir, 'preload.ts')` keeps working. Name any other preload in your config: `preload: ['src/bridge.js']`. A packaged app can still bundle a preload at runtime, but there `electron` cannot resolve (Bunmaska's renderer sources are not inside the executable), so a preload the build missed fails at `new BrowserWindow` with an error naming those two fixes.
 

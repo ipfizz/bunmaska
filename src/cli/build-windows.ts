@@ -7,6 +7,7 @@ import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
+  type AppPayload,
   compileArgs,
   numericVersion,
   replaceBuildDir,
@@ -102,13 +103,7 @@ const collectZipEntries = (rootDir: string, topPrefix: string): ZipEntry[] => {
   return entries;
 };
 
-export type BuildWindowsAppOptions = {
-  /** A built renderer directory to ship as `renderer/` beside the executable. */
-  readonly rendererDir?: string;
-  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
-  readonly preloads?: readonly string[];
-  readonly entry: string;
-  readonly name: string;
+export type BuildWindowsAppOptions = Omit<AppPayload, 'version'> & {
   readonly out?: string;
   /** A `.ico` embedded into the `.exe` (Windows hosts only). */
   readonly icon?: string;
@@ -118,8 +113,6 @@ export type BuildWindowsAppOptions = {
   readonly embedEngine?: string;
   /** The app's own version for the .exe; defaults to the framework version. */
   readonly version?: string;
-  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
-  readonly channel?: string;
 };
 
 export type BuildWindowsAppResult = {
@@ -131,7 +124,8 @@ export type BuildWindowsAppResult = {
 export const buildWindowsApp = async (
   opts: BuildWindowsAppOptions,
 ): Promise<BuildWindowsAppResult> => {
-  const out = targetOutDir(opts.out ?? process.cwd(), 'windows', 'x64');
+  const outRoot = opts.out ?? process.cwd();
+  const out = targetOutDir(outRoot, 'windows', 'x64');
   const layout = windowsLayout(out, opts.name);
 
   if (opts.icon !== undefined) {
@@ -181,7 +175,8 @@ export const buildWindowsApp = async (
   };
   await compileWindowsBinary(opts.entry, layout.exePath, meta);
 
-  stageAppPayload(layout.appDir, { ...opts, version: opts.version ?? BUNMASKA_VERSION });
+  const version = opts.version ?? BUNMASKA_VERSION;
+  stageAppPayload(layout.appDir, { ...opts, version }, { os: 'windows', outRoot });
 
   writeFileSync(layout.engineIdPath, `${engineId}\n`);
 
