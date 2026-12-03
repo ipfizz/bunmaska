@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import { makeCancelableEvent } from '../../common/cancelable-event';
 import { InvalidArgumentError } from '../../common/errors';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
+import { isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
 import { localeCountryCode } from './app-locale';
 import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
@@ -12,88 +13,71 @@ import { nativeApp } from '../native-app';
 import { createLockBackend } from './single-instance-backend';
 import { SingleInstanceManager } from './single-instance';
 
+/** The listeners a test reset drops; lifecycle ones stay, so the bootstrap wiring survives. */
+const RESET_EVENTS = [
+  'activate',
+  'open-url',
+  'open-file',
+  'window-all-closed',
+  'browser-window-created',
+  'browser-window-focus',
+  'browser-window-blur',
+  'web-contents-created',
+];
+
+type TestAccess = {
+  readonly setEnvironment: (app: App, env: AppEnvironment) => void;
+  readonly setSingleInstance: (app: App, manager: SingleInstanceManager) => void;
+  readonly reset: (app: App) => void;
+};
+
+// Filled by App's static block, the only code outside its methods that may touch #private state.
+let testAccess: TestAccess;
+
 /** Electron's `app`; an EventEmitter so the full listener API matches (D023). */
 export class App extends EventEmitter {
-  #ready = false;
-  #quitting = false;
-  #windowCloser: (() => boolean) | undefined;
-  #shutdownHook: (() => void | Promise<void>) | undefined;
   #badgeCount = 0;
-  #startHook: (() => void) | undefined;
   #env: AppEnvironment | undefined;
   #nameOverride: string | undefined;
   #singleInstance: SingleInstanceManager | undefined;
   #userAgentFallback = '';
   readonly #pathOverrides = new Map<AppPathName, string>();
 
+  static {
+    testAccess = {
+      setEnvironment: (app, env) => {
+        app.#env = env;
+      },
+      setSingleInstance: (app, manager) => {
+        app.#singleInstance = manager;
+      },
+      reset: (app) => {
+        app.#env = undefined;
+        app.#nameOverride = undefined;
+        app.#singleInstance = undefined;
+        app.#userAgentFallback = '';
+        app.#pathOverrides.clear();
+        resetAppQuitting(app);
+        for (const event of RESET_EVENTS) {
+          app.removeAllListeners(event);
+        }
+      },
+    };
+  }
+
   #environment(): AppEnvironment {
     this.#env ??= defaultAppEnvironment();
     return this.#env;
   }
 
-  /** @internal */
-  setEnvironmentForTesting(env: AppEnvironment): void {
-    this.#env = env;
-  }
-
-  /** @internal Keeps lifecycle listeners, so the bootstrap wiring survives. */
-  resetForTesting(): void {
-    this.#env = undefined;
-    this.#quitting = false;
-    this.#nameOverride = undefined;
-    this.#singleInstance = undefined;
-    this.#userAgentFallback = '';
-    this.#pathOverrides.clear();
-    for (const event of [
-      'activate',
-      'open-url',
-      'open-file',
-      'window-all-closed',
-      'browser-window-created',
-      'browser-window-focus',
-      'browser-window-blur',
-      'web-contents-created',
-    ]) {
-      this.removeAllListeners(event);
-    }
-  }
-
   /** A method, not a property, matching Electron. */
   isReady(): boolean {
-    return this.#ready;
+    return isAppReady(this);
   }
 
   /** The first call triggers the native bootstrap, if a start hook is wired. */
   whenReady(): Promise<void> {
-    if (!this.#ready) {
-      try {
-        this.#startHook?.();
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    }
-    if (this.#ready) {
-      return Promise.resolve();
-    }
-    return new Promise<void>((resolve) => {
-      this.once('ready', () => resolve());
-    });
-  }
-
-  /** @internal Idempotent; called by the native bootstrap. */
-  markReady(): void {
-    if (this.#ready) {
-      return;
-    }
-    this.#ready = true;
-    // Deferred like Electron's post-first-tick `ready`: a listener added later this
-    // tick still fires, and a throwing listener cannot abort the backend's start().
-    queueMicrotask(() => this.emit('ready'));
-  }
-
-  /** @internal Runs on the first {@link whenReady}. */
-  setStartHook(hook: () => void): void {
-    this.#startHook = hook;
+    return whenAppReady(this);
   }
 
   /** `setName` override, else `productName`/`name` from the app's `package.json`. */
@@ -272,11 +256,6 @@ export class App extends EventEmitter {
     return this.#singleInstance;
   }
 
-  /** @internal */
-  setSingleInstanceForTesting(manager: SingleInstanceManager): void {
-    this.#singleInstance = manager;
-  }
-
   /** `false` when another instance holds the lock; it receives this argv/cwd asynchronously. */
   requestSingleInstanceLock(additionalData: unknown = undefined): boolean {
     const payload = { argv: [...process.argv], cwd: process.cwd(), additionalData };
@@ -287,7 +266,7 @@ export class App extends EventEmitter {
           this.emit('second-instance', makeCancelableEvent(), p.argv, p.cwd, p.additionalData);
         });
       };
-      if (this.#ready) {
+      if (isAppReady(this)) {
         emit();
       } else {
         this.once('ready', emit);
@@ -303,64 +282,26 @@ export class App extends EventEmitter {
     this.#singleInstanceManager().release();
   }
 
-  /** Register what `quit` runs to close the windows; it returns whether all of them closed. @internal */
-  setWindowCloser(closer: () => boolean): void {
-    this.#windowCloser = closer;
-  }
-
-  /** Register the native teardown run after `quit`; a Promise defers the exit until it settles. @internal */
-  setShutdownHook(hook: () => void | Promise<void>): void {
-    this.#shutdownHook = hook;
-  }
-
-  /** Whether a quit is running; `window-all-closed` stays quiet meanwhile. @internal */
-  get quitting(): boolean {
-    return this.#quitting;
-  }
-
   /**
    * Electron's quit: `before-quit`, then every window closes (any `close` veto
    * cancels), then `will-quit`, `quit(event, exitCode)`, the native shutdown and
    * the exit. A cancelled or throwing step leaves the app able to quit again.
    */
   quit(exitCode = 0): void {
-    if (this.#quitting) {
-      return;
-    }
-    this.#quitting = true;
-    let proceed = false;
-    try {
-      proceed = this.#runQuitEvents(exitCode);
-    } finally {
-      this.#quitting = proceed;
-    }
-    if (!proceed) {
-      return;
-    }
-    const exit = (): void => this.#environment().exit(exitCode);
-    const shutdown = this.#shutdownHook?.();
-    if (shutdown instanceof Promise) {
-      void shutdown.catch(() => undefined).then(exit);
-    } else {
-      exit();
-    }
-  }
-
-  #runQuitEvents(exitCode: number): boolean {
-    const beforeQuit = makeCancelableEvent();
-    this.emit('before-quit', beforeQuit);
-    if (beforeQuit.defaultPrevented || !(this.#windowCloser?.() ?? true)) {
-      return false;
-    }
-    const willQuit = makeCancelableEvent();
-    this.emit('will-quit', willQuit);
-    if (willQuit.defaultPrevented) {
-      return false;
-    }
-    this.emit('quit', makeCancelableEvent(), exitCode);
-    return true;
+    quitApp(this, exitCode, (code) => this.#environment().exit(code));
   }
 }
+
+/** @internal */
+export const setAppEnvironmentForTesting = (target: App, env: AppEnvironment): void =>
+  testAccess.setEnvironment(target, env);
+
+/** @internal */
+export const setAppSingleInstanceForTesting = (target: App, manager: SingleInstanceManager): void =>
+  testAccess.setSingleInstance(target, manager);
+
+/** @internal Keeps the lifecycle wiring: ready state, hooks and `ready`/quit listeners. */
+export const resetAppForTesting = (target: App): void => testAccess.reset(target);
 
 export const app = new App();
 

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import { Menu } from '../../../../src/main/api/menu';
 import { setTrayBackendForTesting, Tray, type TrayImage } from '../../../../src/main/api/tray';
 import type {
@@ -92,7 +92,7 @@ describe('Tray construction', () => {
     try {
       new Tray('/tmp/icon.png');
     } finally {
-      app.resetForTesting();
+      resetAppForTesting(app);
     }
     expect(createAppNames).toEqual(['Notes Test']);
   });

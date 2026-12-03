@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { ELECTRON_COMPAT_VERSION } from '../../../src/common/version';
-import { app } from '../../../src/main/api/app';
+import { app, resetAppForTesting } from '../../../src/main/api/app';
 import {
   Menu,
   resetApplicationMenuForTesting,
@@ -75,14 +75,14 @@ describe('bootstrap native wiring', () => {
     setMenuRealizerForTesting(undefined);
     resetApplicationMenuForTesting();
     setNativeAppForTesting(undefined);
-    app.resetForTesting();
+    resetAppForTesting(app);
     resetBootstrapForTesting();
     resetNativeThemeObservingForTesting();
     resetPowerMonitorObservingForTesting();
   });
 
   test('an OS quit request runs app.quit on a later tick, never inside the native callback', async () => {
-    app.resetForTesting();
+    resetAppForTesting(app);
     resetBootstrapForTesting();
     installSafeAppExit();
     const triggers = makeNative();
@@ -221,7 +221,7 @@ describe('bootstrap native wiring', () => {
 describe('bootstrap quit wiring', () => {
   afterEach(() => {
     setNativeAppForTesting(undefined);
-    app.resetForTesting();
+    resetAppForTesting(app);
     resetBootstrapForTesting();
   });
 

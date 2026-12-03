@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
 import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
 import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
@@ -105,7 +105,7 @@ describe('WebContents.loadFile', () => {
 
   test('resolves a relative path against app.getAppPath(), not the working directory', () => {
     const appPath = resolve('/opt/demo-app');
-    app.setEnvironmentForTesting(appEnvironmentAt(appPath));
+    setAppEnvironmentForTesting(app, appEnvironmentAt(appPath));
     try {
       const loaded: string[] = [];
       const { native } = makeFakeNative();
@@ -117,7 +117,7 @@ describe('WebContents.loadFile', () => {
         join(appPath, 'pages', 'about.html'),
       ]);
     } finally {
-      app.resetForTesting();
+      resetAppForTesting(app);
     }
   });
 

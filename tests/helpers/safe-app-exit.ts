@@ -1,4 +1,4 @@
-import { app } from '../../src/main/api/app';
+import { app, setAppEnvironmentForTesting } from '../../src/main/api/app';
 import { buildAppEnvironment } from '../../src/main/api/app-environment';
 
 // The app's quit paths call `process.exit`, so closing the last window in a test
@@ -12,7 +12,8 @@ export const appExitCodes = (): readonly number[] => exits;
 /** Install a non-terminating exit on the app singleton, clearing recorded codes. */
 export const installSafeAppExit = (): void => {
   exits = [];
-  app.setEnvironmentForTesting(
+  setAppEnvironmentForTesting(
+    app,
     buildAppEnvironment({
       platform: 'macos',
       home: '/tmp/bunmaska-home',

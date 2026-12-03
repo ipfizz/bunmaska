@@ -7,6 +7,7 @@ import { makeDevWindowStateWriter, restoreDevBounds } from '../dev-window-state'
 import { nativeApp } from '../native-app';
 import type { Rect } from '../platform/native';
 import { app } from './app';
+import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import { installWindowResolver, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
 import { protocol } from './protocol';
@@ -196,7 +197,7 @@ export class BrowserWindow extends EventEmitter {
 
   /** Electron's default: the last close quits unless `window-all-closed` has a listener. */
   #emitWindowAllClosedIfLast(): void {
-    if (registry.size > 0 || app.quitting) {
+    if (registry.size > 0 || isAppQuitting(app)) {
       return;
     }
     if (!app.emit('window-all-closed')) {
@@ -371,7 +372,7 @@ export class BrowserWindow extends EventEmitter {
   }
 }
 
-app.setWindowCloser(() => {
+setAppWindowCloser(app, () => {
   for (const window of BrowserWindow.getAllWindows()) {
     window.close();
   }

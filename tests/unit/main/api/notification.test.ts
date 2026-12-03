@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import {
   Notification,
   setNotificationBackendForTesting,
@@ -50,7 +50,7 @@ test("show tells the backend the app's name", () => {
   try {
     new Notification({ title: 't' }).show();
   } finally {
-    app.resetForTesting();
+    resetAppForTesting(app);
   }
   expect(presented[0]?.appName).toBe('Notes Test');
 });

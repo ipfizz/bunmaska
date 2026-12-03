@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvalidArgumentError } from '../../../../src/common/errors';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import {
   Menu,
   resetApplicationMenuForTesting,
@@ -262,7 +262,7 @@ afterEach(() => {
   setNativeAppForTesting(undefined);
   setMenuRealizerForTesting(undefined);
   resetApplicationMenuForTesting();
-  app.resetForTesting();
+  resetAppForTesting(app);
   session.defaultSession.resetForTesting();
 });
 
@@ -438,7 +438,7 @@ describe('BrowserWindow webPreferences.preload', () => {
 
   test('resolves a relative preload path against app.getAppPath(), not the working directory', () => {
     writeFileSync(join(dir, 'relative-preload.js'), 'globalThis.ran = true;\n');
-    app.setEnvironmentForTesting(appEnvironmentAt(dir));
+    setAppEnvironmentForTesting(app, appEnvironmentAt(dir));
 
     new BrowserWindow({ webPreferences: { preload: 'relative-preload.js' } });
 

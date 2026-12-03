@@ -4,6 +4,7 @@ import { currentPlatform } from '../common/platform';
 import { ELECTRON_COMPAT_VERSION } from '../common/version';
 import { app } from './api/app';
 import { electronArgv } from './api/app-environment';
+import { markAppReady, setAppShutdownHook, setAppStartHook } from './api/app-lifecycle';
 import { dialog } from './api/dialog';
 import { installDefaultApplicationMenu } from './api/menu';
 import { startNativeThemeObserving } from './api/native-theme';
@@ -43,9 +44,9 @@ export const ensureNativeStarted = (): void => {
     if (currentPlatform() === 'macos') {
       installDefaultApplicationMenu(app.name);
     }
-    app.markReady();
+    markAppReady(app);
     // Observers attach native hooks, which need NSApp / GTK initialised first. One failing
-    // observer must not abort start() after markReady, nor stop the others.
+    // observer must not abort start() after markAppReady, nor stop the others.
     for (const [name, start] of [
       ['nativeTheme', startNativeThemeObserving],
       ['powerMonitor', startPowerMonitorObserving],
@@ -112,7 +113,7 @@ export const applyElectronProcess = (
 
 // At import, so app code (which imports bunmaska first) sees Electron's process from its first line.
 applyElectronProcess(process, app.getAppPath(), app.isPackaged);
-app.setStartHook(ensureNativeStarted);
+setAppStartHook(app, ensureNativeStarted);
 // Electron starts on its own, so a bare `app.on('ready', ...)` must not let the process
 // exit; the timer keeps code later in this tick ahead of the start, as in Electron.
 app.on('newListener', (event: string | symbol) => {
@@ -121,4 +122,4 @@ app.on('newListener', (event: string | symbol) => {
   }
 });
 // Runs only once every quit veto passed, so a cancelled quit keeps the run loop pumping.
-app.setShutdownHook(() => nativeApp().quit());
+setAppShutdownHook(app, () => nativeApp().quit());

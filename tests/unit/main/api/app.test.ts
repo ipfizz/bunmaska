@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { App } from '../../../../src/main/api/app';
+import {
+  App,
+  setAppEnvironmentForTesting,
+  setAppSingleInstanceForTesting,
+} from '../../../../src/main/api/app';
+import {
+  markAppReady,
+  setAppShutdownHook,
+  setAppStartHook,
+  setAppWindowCloser,
+} from '../../../../src/main/api/app-lifecycle';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type { NativeAppKit, NativeApplication } from '../../../../src/main/platform/native';
 import {
@@ -45,7 +55,7 @@ const fakeEnv = (overrides: Partial<EnvironmentDeps> = {}): AppEnvironment =>
 /** A fresh App with an injected fake environment. */
 const appWith = (overrides: Partial<EnvironmentDeps> = {}): App => {
   const a = new App();
-  a.setEnvironmentForTesting(fakeEnv(overrides));
+  setAppEnvironmentForTesting(a, fakeEnv(overrides));
   return a;
 };
 
@@ -56,7 +66,7 @@ describe('App.isReady', () => {
 
   test('is true after markReady', () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     expect(a.isReady()).toBe(true);
   });
 });
@@ -68,9 +78,9 @@ describe('App.markReady', () => {
     a.on('ready', () => {
       calls += 1;
     });
-    a.markReady();
-    a.markReady();
-    a.markReady();
+    markAppReady(a);
+    markAppReady(a);
+    markAppReady(a);
     await Promise.resolve();
     expect(calls).toBe(1);
   });
@@ -79,7 +89,7 @@ describe('App.markReady', () => {
     const a = new App();
     const order: string[] = [];
     a.on('ready', () => order.push('ready'));
-    a.markReady();
+    markAppReady(a);
     order.push('returned');
     await Promise.resolve();
     expect(order).toEqual(['returned', 'ready']);
@@ -87,7 +97,7 @@ describe('App.markReady', () => {
 
   test('fires a handler registered in the same tick as markReady', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     let fired = false;
     a.on('ready', () => {
       fired = true;
@@ -98,7 +108,7 @@ describe('App.markReady', () => {
 
   test('does not fire handlers registered after ready was emitted', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     await Promise.resolve();
     let fired = false;
     a.on('ready', () => {
@@ -112,21 +122,21 @@ describe('App.markReady', () => {
 describe('App.whenReady', () => {
   test('resolves immediately when already ready', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     await a.whenReady();
   });
 
   test('resolves after markReady when called before', async () => {
     const a = new App();
     const promise = a.whenReady();
-    a.markReady();
+    markAppReady(a);
     await promise;
   });
 
   test('invokes the start hook on first call when not ready', () => {
     const a = new App();
     let started = 0;
-    a.setStartHook(() => {
+    setAppStartHook(a, () => {
       started += 1;
     });
     void a.whenReady();
@@ -135,14 +145,14 @@ describe('App.whenReady', () => {
 
   test('a start hook that marks ready resolves whenReady', async () => {
     const a = new App();
-    a.setStartHook(() => a.markReady());
+    setAppStartHook(a, () => markAppReady(a));
     await a.whenReady();
     expect(a.isReady()).toBe(true);
   });
 
   test('rejects instead of throwing when the start hook fails', async () => {
     const a = new App();
-    a.setStartHook(() => {
+    setAppStartHook(a, () => {
       throw new Error('no display');
     });
     await expect(a.whenReady()).rejects.toThrow('no display');
@@ -154,7 +164,8 @@ describe('App.quit', () => {
   const quittableApp = (): { app: App; exits: number[] } => {
     const exits: number[] = [];
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (code) => {
           exits.push(code);
@@ -168,7 +179,7 @@ describe('App.quit', () => {
     const { app: a, exits } = quittableApp();
     const order: string[] = [];
     a.on('before-quit', () => order.push('before-quit'));
-    a.setWindowCloser(() => {
+    setAppWindowCloser(a, () => {
       order.push('close windows');
       return true;
     });
@@ -181,7 +192,7 @@ describe('App.quit', () => {
   test('a window that refuses to close cancels the quit, and a later quit still runs', () => {
     const { app: a, exits } = quittableApp();
     let windowsLeft = true;
-    a.setWindowCloser(() => !windowsLeft);
+    setAppWindowCloser(a, () => !windowsLeft);
     let willQuit = 0;
     a.on('will-quit', () => {
       willQuit += 1;
@@ -219,7 +230,8 @@ describe('App.quit', () => {
   test('exits only after an asynchronous shutdown hook settles', async () => {
     const { app: a, exits } = quittableApp();
     let finish: () => void = () => undefined;
-    a.setShutdownHook(
+    setAppShutdownHook(
+      a,
       () =>
         new Promise<void>((resolve) => {
           finish = resolve;
@@ -234,7 +246,7 @@ describe('App.quit', () => {
 
   test('exits even when the shutdown hook rejects', async () => {
     const { app: a, exits } = quittableApp();
-    a.setShutdownHook(() => Promise.reject(new Error('engine wedged')));
+    setAppShutdownHook(a, () => Promise.reject(new Error('engine wedged')));
     a.quit();
     await Bun.sleep(0);
     expect(exits).toEqual([0]);
@@ -435,7 +447,8 @@ describe('App.relaunch', () => {
   test('honors execPath and args overrides', () => {
     const calls: Array<[string, string[]]> = [];
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         relaunch: (execPath, args) => {
           calls.push([execPath, args]);
@@ -472,9 +485,9 @@ describe('App single-instance lock', () => {
 
   test('emits second-instance with argv/cwd/data when a peer connects', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     const fixture = primary();
-    a.setSingleInstanceForTesting(fixture.manager);
+    setAppSingleInstanceForTesting(a, fixture.manager);
     let captured: { argv: string[]; cwd: string; data: unknown } | undefined;
     a.on('second-instance', (_event: unknown, argv: string[], cwd: string, data: unknown) => {
       captured = { argv, cwd, data };
@@ -489,14 +502,14 @@ describe('App single-instance lock', () => {
   test('holds second-instance until after ready', async () => {
     const a = new App();
     const fixture = primary();
-    a.setSingleInstanceForTesting(fixture.manager);
+    setAppSingleInstanceForTesting(a, fixture.manager);
     const order: string[] = [];
     a.on('ready', () => order.push('ready'));
     a.on('second-instance', () => order.push('second-instance'));
     a.requestSingleInstanceLock();
     fixture.deliver(encodePayload({ argv: [], cwd: '/peer', additionalData: undefined }));
     await flush();
-    a.markReady();
+    markAppReady(a);
     await flush();
     expect(order).toEqual(['ready', 'second-instance']);
   });
@@ -596,7 +609,8 @@ describe('App.exit', () => {
   test('calls the environment exit with the given code', () => {
     let code = -1;
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (c) => {
           code = c;
@@ -610,7 +624,8 @@ describe('App.exit', () => {
   test('defaults the exit code to 0', () => {
     let code = -1;
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (c) => {
           code = c;
