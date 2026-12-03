@@ -37,17 +37,17 @@ afterEach(() => {
 describe('createNativeApplication dispatcher', () => {
   // Members only one backend has, so a branch routed to the wrong backend fails here.
   test.each([
-    ['darwin', { appKit: true, aboutPanel: true }],
-    ['linux', { appKit: false, aboutPanel: true }],
-    ['win32', { appKit: false, aboutPanel: false }],
+    ['darwin', { appKit: true, aboutPanel: true, userDataPath: false }],
+    ['linux', { appKit: false, aboutPanel: true, userDataPath: false }],
+    ['win32', { appKit: false, aboutPanel: false, userDataPath: true }],
   ])("routes '%s' to its own backend without dlopen", (platform, expected) => {
     setPlatform(platform);
     const app = createNativeApplication();
     expect({
       appKit: app.appKit !== undefined,
       aboutPanel: typeof app.showAboutPanel === 'function',
+      userDataPath: typeof app.setUserDataPath === 'function',
     }).toEqual(expected);
-    expect(app.setUserDataPath).toBeUndefined();
   });
 
   test('throws UnsupportedPlatformError for an unrecognised platform', () => {
