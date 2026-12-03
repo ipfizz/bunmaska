@@ -12,12 +12,8 @@ import { loadPreloadScript } from './preload';
 import { protocol } from './protocol';
 import { screen } from './screen';
 import { session } from './session';
-import {
-  installChildWindowOpener,
-  type LoadFileOptions,
-  objectDestroyedError,
-  WebContents,
-} from './web-contents';
+import { type LoadFileOptions, objectDestroyedError, WebContents } from './web-contents';
+import { installChildWindowOpener } from './window-open';
 
 export type WebPreferences = {
   /**

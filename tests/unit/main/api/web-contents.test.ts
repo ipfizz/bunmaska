@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
-import {
-  resetWebContentsIdsForTesting,
-  setChildWindowOpenerForTesting,
-  WebContents,
-} from '../../../../src/main/api/web-contents';
+import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
+import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
 import { decodeEnvelope, encodeEnvelope } from '../../../../src/main/ipc/ipc-protocol';
 import type {
   NativeNavigationEvent,
