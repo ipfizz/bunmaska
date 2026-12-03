@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Pointer } from 'bun:ffi';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
 import { cstr } from '../cstr';
+import { createPowerSourceLatch } from '../power-source';
 import { loadGlibFFI } from './glib-ffi';
 import { lookupValue, readBoolean, readChild, readString, tuple } from './gvariant';
 import {
@@ -165,21 +166,13 @@ export const observePowerEvents = (
 export const powerSourcePoll = (
   read: () => boolean = () => readSysfsOnBattery(),
 ): ((handlers: PowerEventHandlers) => void) => {
-  let last: boolean | undefined;
+  const powerSource = createPowerSourceLatch();
   return (handlers) => {
     if (handlers.wantsPowerSource?.() === false) {
-      last = undefined;
+      powerSource.reset();
       return;
     }
-    const onBattery = read();
-    if (last !== undefined && onBattery !== last) {
-      if (onBattery) {
-        handlers.onBattery?.();
-      } else {
-        handlers.onAc?.();
-      }
-    }
-    last = onBattery;
+    powerSource.report(read(), handlers);
   };
 };
 

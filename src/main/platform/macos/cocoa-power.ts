@@ -5,6 +5,7 @@ import {
   workspaceNotificationCenter,
 } from './cocoa-notification-observer';
 import { idleStateFrom } from '../idle-state';
+import { createPowerSourceLatch } from '../power-source';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
 import { addMainRunLoopSource } from './cocoa-run-loop';
 import { loadCoreGraphicsFFI } from './core-graphics-ffi';
@@ -23,21 +24,14 @@ const K_CG_ANY_INPUT_EVENT_TYPE = 0xffffffff;
 
 let screenLocked = false;
 let screensaverRunning = false;
-let lastOnBattery: boolean | undefined;
+const powerSource = createPowerSourceLatch();
 let powerHandlers: PowerEventHandlers | undefined;
 // Never closed: IOKit may call it for the whole process (D022b).
 let powerSourceChanged: JSCallback | undefined;
 
 const emitPowerSource = (): void => {
-  const onBattery = macosIsOnBatteryPower();
-  if (onBattery === lastOnBattery) {
-    return;
-  }
-  lastOnBattery = onBattery;
-  if (onBattery) {
-    powerHandlers?.onBattery?.();
-  } else {
-    powerHandlers?.onAc?.();
+  if (powerHandlers !== undefined) {
+    powerSource.report(macosIsOnBatteryPower(), powerHandlers);
   }
 };
 
@@ -62,7 +56,7 @@ const observePowerSource = (): void => {
 /** Sleep, wake, lock, screensaver and power-source observers, for the process lifetime. */
 export const observePowerEvents = (handlers: PowerEventHandlers): void => {
   powerHandlers = handlers;
-  lastOnBattery = macosIsOnBatteryPower();
+  powerSource.report(macosIsOnBatteryPower(), handlers);
   const workspace = workspaceNotificationCenter();
   observeNotification(workspace, WILL_SLEEP, handlers.onSuspend);
   observeNotification(workspace, DID_WAKE, () => {
