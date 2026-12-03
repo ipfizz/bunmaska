@@ -203,7 +203,14 @@ const runFolderDialog = (owner: bigint, title: string): string[] => {
   view.setBigUint64(BI_TITLE_OFFSET, BigInt(ptr(titleBuffer)), true);
   view.setUint32(BI_FLAGS_OFFSET, BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE, true);
   const shell32 = loadShell32().symbols;
-  const pidl = shell32.SHBrowseForFolderW(ptr(bi));
+  const keepAlive = [titleBuffer, displayBuffer];
+  runningDialogBuffers.add(keepAlive);
+  let pidl: bigint;
+  try {
+    pidl = shell32.SHBrowseForFolderW(bi);
+  } finally {
+    runningDialogBuffers.delete(keepAlive);
+  }
   if (pidl === 0n) {
     return [];
   }
