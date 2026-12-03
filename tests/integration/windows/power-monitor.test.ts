@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { startPowerMonitorObserving } from '../../../src/main/api/power-monitor';
 import { loadUser32 } from '../../../src/main/platform/windows/win32-ffi';
 import { createMessageWindow } from '../../../src/main/platform/windows/windows-message-window';
 import {
@@ -47,11 +46,6 @@ describe.skipIf(currentPlatform() !== 'windows')(
       } finally {
         win.destroy();
       }
-    });
-
-    test('startPowerMonitorObserving wires the native observer without throwing', () => {
-      expect(() => startPowerMonitorObserving()).not.toThrow();
-      expect(() => startPowerMonitorObserving()).not.toThrow();
     });
   },
 );

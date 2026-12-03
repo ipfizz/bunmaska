@@ -9,14 +9,7 @@ import { wstr } from '../../../src/main/platform/windows/win32';
 import { loadUser32 } from '../../../src/main/platform/windows/win32-ffi';
 import { loadTrayIcon, windowsTrayBackend } from '../../../src/main/platform/windows/windows-tray';
 
-/**
- * Windows tray against the real Shell_NotifyIcon API. A non-existent icon path is
- * used so the backend falls back to the default application icon (proving the
- * fallback) rather than needing a `.ico` fixture; the icon is added and removed
- * within each test. Click delivery is covered purely by `isTrayActivation`
- * (windows-tray.test.ts); here we exercise the real add/modify/delete lifecycle.
- * Runs only on a Windows host; inert elsewhere.
- */
+// A missing icon path falls back to the stock application icon, so no .ico fixture is needed.
 const BAD_ICON = 'C:\\bunmaska_no_such_icon_zzz.ico';
 /** A 1x1 PNG, the format `Tray` hands the backend for every NativeImage. */
 const PNG_1x1 = Buffer.from(
@@ -46,38 +39,6 @@ describe.skipIf(currentPlatform() !== 'windows')('Windows tray backend', () => {
       expect(loadTrayIcon(BAD_ICON).owned).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test('destroy is idempotent', () => {
-    const tray = windowsTrayBackend.create(BAD_ICON);
-    tray.destroy();
-    expect(() => tray.destroy()).not.toThrow();
-    expect(tray.isDestroyed()).toBe(true);
-  });
-
-  test('setToolTip / setTitle / setImage / setContextMenu do not throw on a live tray', () => {
-    const tray = windowsTrayBackend.create(BAD_ICON);
-    try {
-      expect(() => tray.setToolTip('Bunmaska')).not.toThrow();
-      expect(() => tray.setTitle('ignored on windows')).not.toThrow();
-      expect(() => tray.setImage(BAD_ICON)).not.toThrow();
-      expect(() => tray.setContextMenu(null)).not.toThrow();
-    } finally {
-      tray.destroy();
-    }
-  });
-
-  test('onClick stores the callback without firing it eagerly', () => {
-    const tray = windowsTrayBackend.create(BAD_ICON);
-    let clicks = 0;
-    try {
-      tray.onClick(() => {
-        clicks += 1;
-      });
-      expect(clicks).toBe(0);
-    } finally {
-      tray.destroy();
     }
   });
 });

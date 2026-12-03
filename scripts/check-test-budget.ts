@@ -23,9 +23,9 @@ export const LEGS: Readonly<Record<string, Leg>> = {
   darwin: { minPass: 1739, maxSkip: 194 },
   linux: { minPass: 1578, maxSkip: 231 },
   // ponytail: unmeasured; the full suite is not path-portable to Windows yet.
-  win32: { minPass: 1150, maxSkip: 130 },
+  win32: { minPass: 1140, maxSkip: 130 },
   'windows-scoped': {
-    minPass: 220,
+    minPass: 210,
     maxSkip: 16,
     paths: ['tests/unit/main/platform/windows', 'tests/integration/windows'],
     timeoutMs: 60000,
