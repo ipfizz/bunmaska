@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { IpcMainImpl } from '../../../src/main/api/ipc-main';
+import { dispatchIpc, IpcMainImpl } from '../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../src/main/api/web-contents';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
@@ -115,7 +115,7 @@ if (currentPlatform() === 'macos') {
         const env = decodeEnvelope(json);
         if (env.kind === 'send' || env.kind === 'invoke') {
           const event = { sender: {} as WebContents, reply: () => undefined };
-          const reply = await ipc.dispatch(env, event);
+          const reply = await dispatchIpc(ipc, env, event);
           if (reply !== undefined) {
             win.webContents.sendEnvelopeToRenderer(encodeEnvelope(reply));
           }

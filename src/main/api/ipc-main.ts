@@ -33,10 +33,23 @@ const RESERVED_HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>
   [WEB_FRAME_EXECUTE_CHANNEL, (event, code) => event.sender.executeJavaScript(String(code))],
 ]);
 
+type Dispatch = (
+  ipc: IpcMainImpl,
+  envelope: SendEnvelope | InvokeEnvelope,
+  event: IpcMainEvent,
+) => Promise<ReplyEnvelope | undefined>;
+
+// Filled by IpcMainImpl's static block, so the transport entry is no member of `ipcMain`.
+let dispatchTo: Dispatch;
+
 /** Electron's `ipcMain`: an EventEmitter (D023) whose events are the renderer's channels. */
 export class IpcMainImpl extends EventEmitter {
   readonly #handlers = new Map<string, Handler>();
   readonly #onListenerError: (error: unknown) => void;
+
+  static {
+    dispatchTo = (ipc, envelope, event) => ipc.#dispatch(envelope, event);
+  }
 
   /** `onListenerError` receives a listener's throw; by default it becomes an uncaught exception. */
   constructor(onListenerError: (error: unknown) => void = reportCallbackError) {
@@ -91,8 +104,7 @@ export class IpcMainImpl extends EventEmitter {
     this.#handlers.delete(channel);
   }
 
-  /** @internal The transport's entry: a reply envelope for `invoke`, `undefined` for `send`. */
-  async dispatch(
+  async #dispatch(
     envelope: SendEnvelope | InvokeEnvelope,
     event: IpcMainEvent,
   ): Promise<ReplyEnvelope | undefined> {
@@ -130,3 +142,6 @@ export class IpcMainImpl extends EventEmitter {
 
 /** Electron's `ipcMain`. */
 export const ipcMain = new IpcMainImpl();
+
+/** The transport's entry: a reply envelope for `invoke`, `undefined` for `send`. @internal */
+export const dispatchIpc: Dispatch = (ipc, envelope, event) => dispatchTo(ipc, envelope, event);

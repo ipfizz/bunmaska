@@ -7,8 +7,8 @@ import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app'
 import { clickRegistrySize, realizeMenu } from '../../../src/main/platform/macos/cocoa-menu';
 import { macosTrayBackend } from '../../../src/main/platform/macos/cocoa-tray';
 
-/** A Menu whose realize() yields a pre-built NSMenu, so the test can watch that handle. */
-const menuRealizingTo = (handle: bigint): Menu => ({ realize: () => handle }) as unknown as Menu;
+/** A context menu whose realize() yields a pre-built NSMenu, so the test can watch that handle. */
+const menuRealizingTo = (handle: bigint): { realize(): bigint } => ({ realize: () => handle });
 
 const nextTick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 

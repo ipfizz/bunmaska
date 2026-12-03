@@ -59,8 +59,17 @@ export class Cookies {
   }
 }
 
+// Filled by Session's static block, so the test reset is no public member.
+let resetUserAgent: (target: Session) => void;
+
 export class Session {
   #userAgent = '';
+
+  static {
+    resetUserAgent = (target) => {
+      target.#userAgent = '';
+    };
+  }
 
   readonly cookies = new Cookies();
 
@@ -90,12 +99,10 @@ export class Session {
     ensureStarted();
     return getBackend().clearStorageData();
   }
-
-  /** @internal */
-  resetForTesting(): void {
-    this.#userAgent = '';
-  }
 }
+
+/** @internal */
+export const resetSessionForTesting = (target: Session): void => resetUserAgent(target);
 
 /** Electron's `session`, with `defaultSession` only. */
 export const session: { readonly defaultSession: Session } = {

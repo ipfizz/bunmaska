@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
 import { WEB_FRAME_EXECUTE_CHANNEL } from '../../../../src/common/wire-names';
-import { type IpcMainEvent, IpcMainImpl } from '../../../../src/main/api/ipc-main';
+import { dispatchIpc, type IpcMainEvent, IpcMainImpl } from '../../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../../src/main/api/web-contents';
 import type { InvokeEnvelope, SendEnvelope } from '../../../../src/main/ipc/ipc-protocol';
 
@@ -29,13 +29,13 @@ describe('ipcMain.on / dispatch send', () => {
   test('invokes a registered listener with the event and args', async () => {
     const calls: Array<readonly unknown[]> = [];
     ipc.on('ping', (_e, ...args) => calls.push(args));
-    await ipc.dispatch(send('ping', 1, 'two'), event);
+    await dispatchIpc(ipc, send('ping', 1, 'two'), event);
     expect(calls).toEqual([[1, 'two']]);
   });
 
   test('a send envelope produces no reply', async () => {
     ipc.on('ping', () => undefined);
-    expect(await ipc.dispatch(send('ping'), event)).toBeUndefined();
+    expect(await dispatchIpc(ipc, send('ping'), event)).toBeUndefined();
   });
 
   test('multiple listeners all fire', async () => {
@@ -46,7 +46,7 @@ describe('ipcMain.on / dispatch send', () => {
     ipc.on('e', () => {
       count += 1;
     });
-    await ipc.dispatch(send('e'), event);
+    await dispatchIpc(ipc, send('e'), event);
     expect(count).toBe(2);
   });
 
@@ -57,7 +57,7 @@ describe('ipcMain.on / dispatch send', () => {
     };
     ipc.on('e', fn);
     ipc.removeListener('e', fn);
-    await ipc.dispatch(send('e'), event);
+    await dispatchIpc(ipc, send('e'), event);
     expect(count).toBe(0);
   });
 
@@ -66,8 +66,8 @@ describe('ipcMain.on / dispatch send', () => {
     ipc.once('e', () => {
       count += 1;
     });
-    await ipc.dispatch(send('e'), event);
-    await ipc.dispatch(send('e'), event);
+    await dispatchIpc(ipc, send('e'), event);
+    await dispatchIpc(ipc, send('e'), event);
     expect(count).toBe(1);
   });
 
@@ -78,7 +78,7 @@ describe('ipcMain.on / dispatch send', () => {
     };
     ipc.once('renderer-ready', onReady);
     ipc.removeListener('renderer-ready', onReady);
-    await ipc.dispatch(send('renderer-ready'), event);
+    await dispatchIpc(ipc, send('renderer-ready'), event);
     expect(count).toBe(0);
   });
 
@@ -88,7 +88,7 @@ describe('ipcMain.on / dispatch send', () => {
       count += 1;
     };
     ipc.on('e', fn).addListener('e', fn);
-    await ipc.dispatch(send('e'), event);
+    await dispatchIpc(ipc, send('e'), event);
     expect(count).toBe(2);
     expect(ipc.off('e', fn).listenerCount('e')).toBe(1);
   });
@@ -96,8 +96,8 @@ describe('ipcMain.on / dispatch send', () => {
   test("a renderer channel named 'error' reaches its listener without EventEmitter's special case", async () => {
     const calls: unknown[] = [];
     ipc.on('error', (_e, value) => calls.push(value));
-    await ipc.dispatch(send('error', 'payload'), event);
-    await ipc.dispatch(send('newListener', 'ignored'), event);
+    await dispatchIpc(ipc, send('error', 'payload'), event);
+    await dispatchIpc(ipc, send('newListener', 'ignored'), event);
     expect(calls).toEqual(['payload']);
   });
 });
@@ -105,7 +105,7 @@ describe('ipcMain.on / dispatch send', () => {
 describe('ipcMain.handle / dispatch invoke', () => {
   test('returns an ok reply with the handler result', async () => {
     ipc.handle('add', (_e, a, b) => (a as number) + (b as number));
-    expect(await ipc.dispatch(invoke(1, 'add', 2, 3), event)).toEqual({
+    expect(await dispatchIpc(ipc, invoke(1, 'add', 2, 3), event)).toEqual({
       kind: 'reply',
       id: 1,
       ok: true,
@@ -118,7 +118,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
       await Promise.resolve();
       return (x as number) * 2;
     });
-    expect(await ipc.dispatch(invoke(2, 'slow', 21), event)).toEqual({
+    expect(await dispatchIpc(ipc, invoke(2, 'slow', 21), event)).toEqual({
       kind: 'reply',
       id: 2,
       ok: true,
@@ -127,7 +127,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
   });
 
   test('returns an error reply when no handler is registered', async () => {
-    const reply = await ipc.dispatch(invoke(3, 'missing'), event);
+    const reply = await dispatchIpc(ipc, invoke(3, 'missing'), event);
     expect(reply).toEqual({
       kind: 'reply',
       id: 3,
@@ -143,7 +143,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
     ipc.handle('boom', () => {
       throw new NotFoundError('kaboom');
     });
-    expect(await ipc.dispatch(invoke(4, 'boom'), event)).toEqual({
+    expect(await dispatchIpc(ipc, invoke(4, 'boom'), event)).toEqual({
       kind: 'reply',
       id: 4,
       ok: false,
@@ -158,7 +158,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
       ipc.handle('boom', () => {
         throw new Error('kaboom');
       });
-      await ipc.dispatch(invoke(8, 'boom'), event);
+      await dispatchIpc(ipc, invoke(8, 'boom'), event);
     } finally {
       resetLogger();
     }
@@ -170,7 +170,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
   test('removeHandler unregisters the handler', async () => {
     ipc.handle('x', () => 1);
     ipc.removeHandler('x');
-    const reply = await ipc.dispatch(invoke(5, 'x'), event);
+    const reply = await dispatchIpc(ipc, invoke(5, 'x'), event);
     expect(reply).toMatchObject({ ok: false });
   });
 
@@ -180,7 +180,7 @@ describe('ipcMain.handle / dispatch invoke', () => {
       "Attempted to register a second handler for 'x'",
     );
     expect(() => ipc.handleOnce('x', () => 2)).toThrow(/second handler/);
-    expect(await ipc.dispatch(invoke(6, 'x'), event)).toMatchObject({ ok: true, result: 1 });
+    expect(await dispatchIpc(ipc, invoke(6, 'x'), event)).toMatchObject({ ok: true, result: 1 });
   });
 });
 
@@ -194,7 +194,7 @@ describe('ipcMain dispatch containment', () => {
     ipc.on('e', () => {
       later += 1;
     });
-    expect(await ipc.dispatch(send('e'), event)).toBeUndefined();
+    expect(await dispatchIpc(ipc, send('e'), event)).toBeUndefined();
     expect(later).toBe(1);
     expect(listenerErrors).toEqual([bug]);
   });
@@ -202,7 +202,7 @@ describe('ipcMain dispatch containment', () => {
   test('an args array too large to spread does not reject a send', async () => {
     ipc.on('e', () => undefined);
     const huge: SendEnvelope = { kind: 'send', channel: 'e', args: new Array(1e6) };
-    expect(await ipc.dispatch(huge, event)).toBeUndefined();
+    expect(await dispatchIpc(ipc, huge, event)).toBeUndefined();
     expect(listenerErrors).toHaveLength(1);
   });
 
@@ -210,7 +210,7 @@ describe('ipcMain dispatch containment', () => {
     ipc.handle('odd', () => {
       throw Object.create(null);
     });
-    expect(await ipc.dispatch(invoke(7, 'odd'), event)).toMatchObject({ id: 7, ok: false });
+    expect(await dispatchIpc(ipc, invoke(7, 'odd'), event)).toMatchObject({ id: 7, ok: false });
   });
 });
 
@@ -223,7 +223,7 @@ describe('the reserved webFrame.executeJavaScript channel', () => {
         return Promise.resolve(42);
       },
     } as unknown as WebContents;
-    const reply = await ipc.dispatch(invoke(9, WEB_FRAME_EXECUTE_CHANNEL, 'answer'), {
+    const reply = await dispatchIpc(ipc, invoke(9, WEB_FRAME_EXECUTE_CHANNEL, 'answer'), {
       sender,
       reply: () => undefined,
     });

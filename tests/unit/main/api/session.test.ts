@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../../../src/common/errors';
 import type { Cookie, CookieFilter } from '../../../../src/common/cookie-util';
-import { Session, session, setSessionBackendForTesting } from '../../../../src/main/api/session';
+import {
+  resetSessionForTesting,
+  Session,
+  session,
+  setSessionBackendForTesting,
+} from '../../../../src/main/api/session';
 import type { SessionBackend } from '../../../../src/main/platform/services';
 
 /** A fake backend recording calls; every method resolves unless overridden. */
@@ -32,7 +37,7 @@ const fakeBackend = (overrides: Partial<SessionBackend> = {}) => {
 };
 
 afterEach(() => {
-  session.defaultSession.resetForTesting();
+  resetSessionForTesting(session.defaultSession);
   setSessionBackendForTesting(undefined);
 });
 
@@ -50,9 +55,9 @@ describe('session.defaultSession', () => {
     expect(session.defaultSession.getUserAgent()).toBe('Bunmaska/1.0');
   });
 
-  test('resetForTesting clears the override', () => {
+  test('the test reset clears the override', () => {
     session.defaultSession.setUserAgent('Bunmaska/1.0');
-    session.defaultSession.resetForTesting();
+    resetSessionForTesting(session.defaultSession);
     expect(session.defaultSession.getUserAgent()).toBe('');
   });
 

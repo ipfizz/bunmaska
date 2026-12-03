@@ -6,6 +6,7 @@ import { InvalidArgumentError } from '../../../../src/common/errors';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import {
   Menu,
+  realizeMenu,
   resetApplicationMenuForTesting,
   setMenuRealizerForTesting,
 } from '../../../../src/main/api/menu';
@@ -14,7 +15,7 @@ import {
   resetWindowRegistryForTesting,
 } from '../../../../src/main/api/browser-window';
 import { protocol } from '../../../../src/main/api/protocol';
-import { session } from '../../../../src/main/api/session';
+import { resetSessionForTesting, session } from '../../../../src/main/api/session';
 import { resetWebContentsIdsForTesting } from '../../../../src/main/api/web-contents';
 import { resetBootstrapForTesting } from '../../../../src/main/bootstrap';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
@@ -263,7 +264,7 @@ afterEach(() => {
   setMenuRealizerForTesting(undefined);
   resetApplicationMenuForTesting();
   resetAppForTesting(app);
-  session.defaultSession.resetForTesting();
+  resetSessionForTesting(session.defaultSession);
 });
 
 describe('BrowserWindow default-session user agent', () => {
@@ -500,9 +501,9 @@ describe('BrowserWindow registry', () => {
       const b = new BrowserWindow();
       b.focus();
       let received: unknown;
-      Menu.buildFromTemplate([
-        { label: 'Go', click: (_item, window) => (received = window) },
-      ]).realize();
+      realizeMenu(
+        Menu.buildFromTemplate([{ label: 'Go', click: (_item, window) => (received = window) }]),
+      );
       specs[0]?.onClick?.();
       expect(received).toBe(b);
     } finally {

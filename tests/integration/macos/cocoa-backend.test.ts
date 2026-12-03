@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from 'bun:test';
 import { dlopen, FFIType, ptr } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
-import { protocol } from '../../../src/main/api/protocol';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import {
   createMacOSApplication,
@@ -741,7 +741,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
           nsString('bmshared'),
         );
       };
-      const served = { schemes: ['bmshared'], dispatch: protocol.dispatch };
+      const served = { schemes: ['bmshared'], dispatch: dispatchProtocolRequest };
       const first = app.createWindow({
         width: 200,
         height: 100,

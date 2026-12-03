@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { protocol } from '../../../src/main/api/protocol';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 
@@ -50,7 +50,7 @@ if (currentPlatform() === 'macos') {
         height: 300,
         title: 'protocol',
         show: true,
-        protocol: { schemes: ['app'], dispatch: protocol.dispatch },
+        protocol: { schemes: ['app'], dispatch: dispatchProtocolRequest },
       });
       contents = win.webContents;
       contents.onNavigation((navEvent) => {

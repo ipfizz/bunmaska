@@ -3,7 +3,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
-import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
+import {
+  markWebContentsDestroyed,
+  resetWebContentsIdsForTesting,
+  WebContents,
+} from '../../../../src/main/api/web-contents';
 import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
 import { decodeEnvelope, encodeEnvelope } from '../../../../src/main/ipc/ipc-protocol';
 import type {
@@ -293,10 +297,10 @@ describe('WebContents.devtools + isDestroyed', () => {
     expect(wc.isDevToolsOpened()).toBe(false);
   });
 
-  test('isDestroyed flips after markDestroyed', () => {
+  test('isDestroyed flips once the window marks it destroyed', () => {
     const wc = new WebContents(makeFakeNative().native);
     expect(wc.isDestroyed()).toBe(false);
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     expect(wc.isDestroyed()).toBe(true);
   });
 });
@@ -306,7 +310,7 @@ describe('WebContents after destroy', () => {
     const { native, sent } = makeFakeNative();
     const loaded: string[] = [];
     const wc = new WebContents({ ...native, loadURL: (url: string) => loaded.push(url) });
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     expect(() => wc.send('tick')).toThrow(new TypeError('Object has been destroyed'));
     expect(() => wc.loadURL('https://x.test/')).toThrow(TypeError);
     expect(sent).toEqual([]);
@@ -315,7 +319,7 @@ describe('WebContents after destroy', () => {
 
   test('executeJavaScript rejects instead of throwing synchronously', async () => {
     const wc = new WebContents(makeFakeNative().native);
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     await expect(wc.executeJavaScript('1')).rejects.toThrow('Object has been destroyed');
   });
 
@@ -326,7 +330,7 @@ describe('WebContents after destroy', () => {
     ipcMain.handle('add', () => new Promise<number>((resolve) => (finish = resolve)));
     fireRenderer(encodeEnvelope({ kind: 'invoke', id: 7, channel: 'add', args: [] }));
     await flush();
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     finish(1);
     await flush();
     expect(sent).toEqual([]);
@@ -339,7 +343,7 @@ describe('WebContents after destroy', () => {
     ipcMain.on('late', () => {
       calls += 1;
     });
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     fireRenderer(encodeEnvelope({ kind: 'send', channel: 'late', args: [] }));
     await flush();
     expect(calls).toBe(0);
@@ -352,7 +356,7 @@ describe('WebContents after destroy', () => {
     wc.on('did-navigate', () => {
       fired += 1;
     });
-    wc.markDestroyed();
+    markWebContentsDestroyed(wc);
     fireNavigation({ type: 'did-navigate' });
     expect(fired).toBe(0);
   });

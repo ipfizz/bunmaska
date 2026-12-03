@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidArgumentError } from '../../../../src/common/errors';
 import {
   buildProtocolResponse,
+  dispatchProtocolRequest,
   normalizeScheme,
   protocol,
   schemeOfUrl,
@@ -132,7 +133,7 @@ describe('protocol registry', () => {
 
   test('dispatch returns the built response for a registered url scheme', () => {
     protocol.handle('app', (request) => ({ data: `served:${request.url}` }));
-    const built = protocol.dispatch('app://host/index.html');
+    const built = dispatchProtocolRequest('app://host/index.html');
     if (built === undefined) {
       throw new Error('expected a dispatched response');
     }
@@ -141,11 +142,11 @@ describe('protocol registry', () => {
   });
 
   test('dispatch returns undefined for an unregistered scheme', () => {
-    expect(protocol.dispatch('nope://host/x')).toBeUndefined();
+    expect(dispatchProtocolRequest('nope://host/x')).toBeUndefined();
   });
 
   test('dispatch returns undefined when the handler returns undefined (404-ish)', () => {
     protocol.handle('app', () => undefined);
-    expect(protocol.dispatch('app://host/missing')).toBeUndefined();
+    expect(dispatchProtocolRequest('app://host/missing')).toBeUndefined();
   });
 });

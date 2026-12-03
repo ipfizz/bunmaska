@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
-import { protocol } from '../../../src/main/api/protocol';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 
@@ -50,7 +50,7 @@ describe.skipIf(!isLinux)('custom app:// scheme over real WebKitGTK', () => {
       height: 300,
       title: 'linux-protocol',
       show: true,
-      protocol: { schemes: ['app'], dispatch: protocol.dispatch },
+      protocol: { schemes: ['app'], dispatch: dispatchProtocolRequest },
     });
     const contents: NativeWebContents = window.webContents;
 

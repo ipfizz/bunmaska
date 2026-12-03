@@ -87,8 +87,8 @@ const isProtocolHandled = (scheme: string): boolean => registry.has(normalizeSch
 
 const getRegisteredSchemes = (): string[] => [...registry.keys()];
 
-/** `undefined` for an unregistered scheme, an unparseable URL, or a handler that declined. */
-const dispatch = (url: string): BuiltProtocolResponse | undefined => {
+/** The scheme handler's entry; `undefined` for an unregistered scheme, an unparseable URL, or a decline. */
+export const dispatchProtocolRequest = (url: string): BuiltProtocolResponse | undefined => {
   const scheme = schemeOfUrl(url);
   if (scheme === undefined) {
     return undefined;
@@ -106,5 +106,4 @@ export const protocol = {
   unhandle,
   isProtocolHandled,
   getRegisteredSchemes,
-  dispatch,
 };

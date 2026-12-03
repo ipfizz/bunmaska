@@ -10,10 +10,15 @@ import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import { installWindowResolver, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
-import { protocol } from './protocol';
+import { dispatchProtocolRequest, protocol } from './protocol';
 import { screen } from './screen';
 import { session } from './session';
-import { type LoadFileOptions, objectDestroyedError, WebContents } from './web-contents';
+import {
+  type LoadFileOptions,
+  markWebContentsDestroyed,
+  objectDestroyedError,
+  WebContents,
+} from './web-contents';
 import { installChildWindowOpener } from './window-open';
 
 export type WebPreferences = {
@@ -118,7 +123,7 @@ export class BrowserWindow extends EventEmitter {
       title: options.title ?? DEFAULT_TITLE,
       show: false,
       ...(preloadScript !== undefined ? { preloadScript } : {}),
-      ...(schemes.length > 0 ? { protocol: { schemes, dispatch: protocol.dispatch } } : {}),
+      ...(schemes.length > 0 ? { protocol: { schemes, dispatch: dispatchProtocolRequest } } : {}),
       ...(options.resizable !== undefined ? { resizable: options.resizable } : {}),
       ...(options.frame !== undefined ? { frame: options.frame } : {}),
       ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
@@ -145,7 +150,7 @@ export class BrowserWindow extends EventEmitter {
 
     this.#native.onClosed(() => {
       this.#destroyed = true;
-      this.webContents.markDestroyed();
+      markWebContentsDestroyed(this.webContents);
       registry.delete(this.id);
       try {
         this.emit('closed');

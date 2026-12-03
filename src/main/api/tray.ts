@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app } from './app';
-import type { Menu } from './menu';
+import { type Menu, realizeMenu } from './menu';
 import type { NativeImage } from './native-image';
 import type { TrayImageOptions, TrayInstance } from '../platform/services';
 
@@ -77,7 +77,7 @@ export class Tray extends EventEmitter {
     if (this.#destroyed) {
       return;
     }
-    this.#instance.setContextMenu(menu);
+    this.#instance.setContextMenu(menu === null ? null : { realize: () => realizeMenu(menu) });
   }
 
   /** Idempotent. */

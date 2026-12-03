@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { app, resetAppForTesting } from '../../../../src/main/api/app';
-import { Menu } from '../../../../src/main/api/menu';
+import { Menu, setMenuRealizerForTesting } from '../../../../src/main/api/menu';
 import { setTrayBackendForTesting, Tray, type TrayImage } from '../../../../src/main/api/tray';
 import type {
   TrayBackend,
@@ -151,11 +151,24 @@ describe('Tray forwarding', () => {
     expect(created[0]?.images).toEqual(['/tmp/other.png']);
   });
 
-  test('setContextMenu forwards a Menu to the backend instance', () => {
-    const tray = new Tray('/tmp/icon.png');
-    const menu = Menu.buildFromTemplate([{ label: 'Quit' }]);
-    tray.setContextMenu(menu);
-    expect(created[0]?.menus).toEqual([menu]);
+  test('setContextMenu hands the backend a menu that realizes to the given items', () => {
+    const realized: string[][] = [];
+    setMenuRealizerForTesting({
+      realize: (items) => {
+        realized.push(items.map((item) => item.label));
+        return 7n;
+      },
+      setApplicationMenu: () => undefined,
+    });
+    try {
+      const tray = new Tray('/tmp/icon.png');
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Quit' }]));
+      const handed = created[0]?.menus[0] as { realize(): bigint };
+      expect(handed.realize()).toBe(7n);
+      expect(realized).toEqual([['Quit']]);
+    } finally {
+      setMenuRealizerForTesting(undefined);
+    }
   });
 
   test('setContextMenu forwards null to clear the menu', () => {

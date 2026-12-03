@@ -442,16 +442,11 @@ export class Menu {
     return menu;
   }
 
-  /** @internal */
-  realize(): bigint {
-    return getRealizer().realize(toSpecs(this.items));
-  }
-
   /** `null` removes every menu bar, including installed ones; on macOS it empties the main menu. */
   static setApplicationMenu(menu: Menu | null): void {
     applicationMenuSet = true;
     applicationMenu = menu;
-    getRealizer().setApplicationMenu(menu === null ? null : menu.realize());
+    getRealizer().setApplicationMenu(menu === null ? null : realizeMenu(menu));
   }
 
   static getApplicationMenu(): Menu | null {
@@ -465,7 +460,7 @@ export class Menu {
     }
     const target = resolvePopupTarget(options, windowResolver);
     this.#popupTarget = target;
-    target.popupMenu(this.realize(), options?.x ?? 0, options?.y ?? 0);
+    target.popupMenu(realizeMenu(this), options?.x ?? 0, options?.y ?? 0);
   }
 
   /** Where `popup` blocks, only useful re-entrantly, e.g. from an item's own click. */
@@ -477,6 +472,9 @@ export class Menu {
     target?.closePopupMenu();
   }
 }
+
+/** The native menu for `menu`'s current items, as an opaque backend handle. @internal */
+export const realizeMenu = (menu: Menu): bigint => getRealizer().realize(toSpecs(menu.items));
 
 let applicationMenu: Menu | null = null;
 let applicationMenuSet = false;

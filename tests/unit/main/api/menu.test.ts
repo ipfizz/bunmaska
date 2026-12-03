@@ -4,6 +4,7 @@ import {
   installDefaultApplicationMenu,
   Menu,
   MenuItem,
+  realizeMenu,
   type PopupTarget,
   resetApplicationMenuForTesting,
   resolvePopupTarget,
@@ -86,7 +87,7 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Wrap', type: 'checkbox', checked: true, click: () => undefined },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]).toMatchObject({ label: 'Wrap', type: 'checkbox', checked: true });
     expect(typeof realized?.[0]?.onClick).toBe('function');
   });
@@ -95,7 +96,7 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Left', type: 'radio', checked: false, click: () => undefined },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]).toMatchObject({ type: 'radio', checked: false });
   });
 
@@ -104,7 +105,7 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Wrap', type: 'checkbox', checked: true, click: (item) => (seen = item.checked) },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     realized?.[0]?.onClick?.();
     expect(seen).toBe(false);
     expect(menu.items[0]?.checked).toBe(false);
@@ -117,7 +118,7 @@ describe('Menu checkbox/radio items', () => {
       { type: 'separator' },
       { label: 'C', type: 'radio', checked: true },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     realized?.[1]?.onClick?.();
     expect(menu.items.map((i) => i.checked)).toEqual([false, true, false, true]);
   });
@@ -133,7 +134,7 @@ describe('MenuItem roles', () => {
   });
 
   test('an unsupported Electron role degrades to a plain item instead of throwing', () => {
-    Menu.buildFromTemplate([{ role: 'toggleDevTools' as never }]).realize();
+    realizeMenu(Menu.buildFromTemplate([{ role: 'toggleDevTools' as never }]));
     expect(realized?.[0]).toMatchObject({ label: 'toggleDevTools', type: 'normal' });
     expect(realized?.[0]?.roleSelector).toBeUndefined();
   });
@@ -199,20 +200,20 @@ describe('Menu macro roles', () => {
 describe('Menu role realization spec', () => {
   test('a role item realizes with its macOS selector and no onClick', () => {
     const menu = Menu.buildFromTemplate([{ role: 'copy' }]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]).toMatchObject({ role: 'copy', roleSelector: 'copy:', label: 'Copy' });
     expect(realized?.[0]?.onClick).toBeUndefined();
   });
 
   test('a role takes precedence over an explicit click (no onClick synthesized)', () => {
     const menu = Menu.buildFromTemplate([{ role: 'paste', click: () => undefined }]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]?.roleSelector).toBe('paste:');
     expect(realized?.[0]?.onClick).toBeUndefined();
   });
 
   test('redo carries a Shift modifier mask, distinct from undo (no collision)', () => {
-    Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]).realize();
+    realizeMenu(Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]));
     const shiftBit = 1n << 17n;
     expect(realized?.[0]?.keyEquivalent).toBe('z'); // undo
     expect((realized?.[0]?.modifierMask ?? 0n) & shiftBit).toBe(0n);
@@ -221,7 +222,7 @@ describe('Menu role realization spec', () => {
   });
 
   test('a no-accelerator role (delete) emits an empty key equivalent and no mask', () => {
-    Menu.buildFromTemplate([{ role: 'delete' }]).realize();
+    realizeMenu(Menu.buildFromTemplate([{ role: 'delete' }]));
     expect(realized?.[0]?.roleSelector).toBe('delete:');
     expect(realized?.[0]?.keyEquivalent).toBe('');
     expect(realized?.[0]?.modifierMask).toBeUndefined();
@@ -376,17 +377,19 @@ describe('Menu realization spec', () => {
       ['Escape', '\u001b'],
       ['PageDown', ''],
     ];
-    Menu.buildFromTemplate(cases.map(([accelerator]) => ({ label: 'x', accelerator }))).realize();
+    realizeMenu(
+      Menu.buildFromTemplate(cases.map(([accelerator]) => ({ label: 'x', accelerator }))),
+    );
     expect(realized?.map((spec) => spec.keyEquivalent)).toEqual(cases.map(([, key]) => key));
   });
 
   test('a modifier-less accelerator sends an explicit empty mask, not AppKit Command', () => {
-    Menu.buildFromTemplate([{ label: 'Full Screen', accelerator: 'F11' }]).realize();
+    realizeMenu(Menu.buildFromTemplate([{ label: 'Full Screen', accelerator: 'F11' }]));
     expect(realized?.[0]?.modifierMask).toBe(0n);
   });
 
   test('Super lands on Command in the macOS mask', () => {
-    Menu.buildFromTemplate([{ label: 'x', accelerator: 'Super+K' }]).realize();
+    realizeMenu(Menu.buildFromTemplate([{ label: 'x', accelerator: 'Super+K' }]));
     expect(realized?.[0]?.modifierMask).toBe(1n << 20n);
   });
 

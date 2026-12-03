@@ -11,7 +11,7 @@ import type {
 } from '../platform/native';
 import { app } from './app';
 import { resolveAppFile } from './app-environment';
-import { ipcMain } from './ipc-main';
+import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
 import { type WindowOpenHandlerResult, windowOpenCallback } from './window-open';
 
@@ -50,6 +50,12 @@ export const resetWebContentsIdsForTesting = (): void => {
   nextId = 1;
 };
 
+// Filled by WebContents' static block, so the window's teardown signal is no public member.
+let markDestroyed: (contents: WebContents) => void;
+
+/** Called when the owning window closes. @internal */
+export const markWebContentsDestroyed = (contents: WebContents): void => markDestroyed(contents);
+
 const buildInsertCssScript = (key: string, css: string): string =>
   `(() => {
     const style = document.createElement('style');
@@ -78,6 +84,12 @@ export class WebContents extends EventEmitter {
   #isLoading = false;
   #devToolsOpen = false;
   #destroyed = false;
+
+  static {
+    markDestroyed = (contents) => {
+      contents.#destroyed = true;
+    };
+  }
 
   constructor(native: NativeWebContents) {
     super();
@@ -307,11 +319,6 @@ export class WebContents extends EventEmitter {
     return this.#destroyed;
   }
 
-  /** @internal Called when the owning window closes. */
-  markDestroyed(): void {
-    this.#destroyed = true;
-  }
-
   /** Received by `ipcRenderer.on` in the renderer. */
   send(channel: string, ...args: readonly unknown[]): void {
     this.#native.sendEnvelopeToRenderer(encodeEnvelope({ kind: 'send', channel, args }));
@@ -328,7 +335,7 @@ export class WebContents extends EventEmitter {
     if ((envelope.kind !== 'send' && envelope.kind !== 'invoke') || this.#destroyed) {
       return;
     }
-    const reply = await ipcMain.dispatch(envelope, {
+    const reply = await dispatchIpc(ipcMain, envelope, {
       sender: this,
       reply: (channel, ...args) => this.send(channel, ...args),
     });
