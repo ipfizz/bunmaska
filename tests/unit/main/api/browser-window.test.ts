@@ -953,6 +953,24 @@ describe('App-level window events', () => {
     expect(appExitCodes()).toEqual([0]);
   });
 
+  test("closing emits the web contents' destroyed right after closed", () => {
+    const win = new BrowserWindow();
+    const order: string[] = [];
+    win.on('closed', () => order.push('closed'));
+    win.webContents.on('destroyed', () => order.push(`destroyed ${win.webContents.isDestroyed()}`));
+    win.close();
+    expect(order).toEqual(['closed', 'destroyed true']);
+  });
+
+  test('a throwing destroyed listener still lets the last close quit the app', () => {
+    const win = new BrowserWindow();
+    win.webContents.on('destroyed', () => {
+      throw new Error('listener bug');
+    });
+    expect(() => win.close()).toThrow('listener bug');
+    expect(appExitCodes()).toEqual([0]);
+  });
+
   test('a throwing closed listener still lets the last close quit the app', () => {
     const win = new BrowserWindow();
     win.on('closed', () => {

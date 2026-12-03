@@ -93,7 +93,11 @@ export class BrowserWindow extends EventEmitter {
       try {
         this.emit('closed');
       } finally {
-        this.#emitWindowAllClosedIfLast();
+        try {
+          this.webContents.emit('destroyed');
+        } finally {
+          this.#emitWindowAllClosedIfLast();
+        }
       }
     });
     // Returning true tells the backend to stay open.
