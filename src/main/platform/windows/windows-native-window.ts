@@ -231,12 +231,20 @@ const handleFrameMessage = (
   return false;
 };
 
-/** Consult the veto, then commit; a no-op once closed. */
+/** Consult the veto, then commit; a no-op once closed. A throwing veto does not veto. */
 const requestClose = (hwnd: bigint, handlers: NativeWindowHandlers): void => {
-  if (handlers.closed || handlers.onClose?.() === true) {
+  if (handlers.closed) {
     return;
   }
-  commitClose(hwnd, handlers);
+  let vetoed = false;
+  try {
+    vetoed = handlers.onClose?.() === true;
+  } catch (error) {
+    reportCallbackError(error);
+  }
+  if (!vetoed) {
+    commitClose(hwnd, handlers);
+  }
 };
 
 /** Run the committed close once: onClosed quiesces the view, then the window hides or goes. */

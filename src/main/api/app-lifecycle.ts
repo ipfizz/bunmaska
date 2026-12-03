@@ -96,6 +96,11 @@ export const setAppErrorReporter = (app: App, report: (error: unknown) => void):
   lifecycleOf(app).report = report;
 };
 
+/** Reports a throw from a listener Electron calls from native code, as quit listeners' are. */
+export const reportAppError = (app: App, error: unknown): void => {
+  lifecycleOf(app).report(error);
+};
+
 /** The native teardown run after `quit`; a Promise defers the exit until it settles. */
 export const setAppShutdownHook = (app: App, hook: () => void | Promise<void>): void => {
   lifecycleOf(app).shutdownHook = hook;

@@ -8,7 +8,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
-import { ReadyLatch } from '../seam-state';
+import { Listeners, ReadyLatch } from '../seam-state';
 import { loadUser32 } from './win32-ffi';
 import { windowsGlobalShortcutBackend } from './windows-global-shortcut';
 import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
@@ -52,7 +52,7 @@ class WindowsWindow implements NativeWindow {
   readonly #native: NativeWin32Window;
   readonly #webContents: WindowsWebContents;
   readonly #appMenuTarget: AppMenuWindow;
-  readonly #closedCallbacks: Array<() => void> = [];
+  readonly #closedListeners = new Listeners<void>();
   #title: string;
   #fullscreen = false;
   #savedStyle = 0n;
@@ -110,9 +110,7 @@ class WindowsWindow implements NativeWindow {
       try {
         this.#webContents.dispose();
       } finally {
-        for (const callback of this.#closedCallbacks) {
-          callback();
-        }
+        this.#closedListeners.emit();
       }
     });
     if (options.fullscreen === true) {
@@ -334,7 +332,7 @@ class WindowsWindow implements NativeWindow {
   }
 
   onClosed(callback: () => void): void {
-    this.#closedCallbacks.push(callback);
+    this.#closedListeners.add(callback);
   }
 
   onClose(callback: () => boolean): void {

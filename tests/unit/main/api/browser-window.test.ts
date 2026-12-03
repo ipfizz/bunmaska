@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvalidArgumentError } from '../../../../src/common/errors';
 import { resetLogger, setLogSink } from '../../../../src/common/logger';
+import { reportCallbackError } from '../../../../src/common/report-error';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setAppErrorReporter } from '../../../../src/main/api/app-lifecycle';
 import {
   Menu,
   realizeMenu,
@@ -33,6 +35,17 @@ let created: NativeWindowOptions[];
 let windows: FakeWindow[];
 let fakeApp: ReturnType<typeof makeFakeApp>;
 
+const throwListenerBug = (): never => {
+  throw new Error('listener bug');
+};
+
+/** Collects what the app reports from a throwing listener, until the test ends. */
+const reportAppErrors = (): unknown[] => {
+  const reported: unknown[] = [];
+  setAppErrorReporter(app, (error) => reported.push(error));
+  return reported;
+};
+
 beforeEach(() => {
   armInertObservers();
   setMenuRealizerForTesting(inertMenuRealizer);
@@ -47,6 +60,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setAppErrorReporter(app, reportCallbackError);
   setNativeAppForTesting(undefined);
   setMenuRealizerForTesting(undefined);
   resetApplicationMenuForTesting();
@@ -821,21 +835,49 @@ describe('App-level window events', () => {
     expect(order).toEqual(['closed', 'destroyed true']);
   });
 
-  test('a throwing destroyed listener still lets the last close quit the app', () => {
-    const win = new BrowserWindow();
-    win.webContents.on('destroyed', () => {
-      throw new Error('listener bug');
-    });
-    expect(() => win.close()).toThrow('listener bug');
-    expect(appExitCodes()).toEqual([0]);
+  test('a throwing closed or destroyed listener is reported and the last close still quits', () => {
+    for (const listen of [
+      (win: BrowserWindow) => win.on('closed', throwListenerBug),
+      (win: BrowserWindow) => win.webContents.on('destroyed', throwListenerBug),
+    ]) {
+      resetAppForTesting(app);
+      installSafeAppExit();
+      const reported = reportAppErrors();
+      const win = new BrowserWindow();
+      listen(win);
+      expect(() => win.close()).not.toThrow();
+      expect(reported.map((error) => (error as Error).message)).toEqual(['listener bug']);
+      expect(appExitCodes()).toEqual([0]);
+    }
   });
 
-  test('a throwing closed listener still lets the last close quit the app', () => {
+  test('a throwing close listener is reported and does not veto the close', () => {
+    const reported = reportAppErrors();
     const win = new BrowserWindow();
-    win.on('closed', () => {
+    win.on('close', throwListenerBug);
+    expect(() => win.close()).not.toThrow();
+    expect(win.isDestroyed()).toBe(true);
+    expect(reported).toHaveLength(1);
+  });
+
+  test('a close listener that prevents the close and then throws still vetoes it', () => {
+    reportAppErrors();
+    const win = new BrowserWindow();
+    win.on('close', (event: { preventDefault(): void }) => {
+      event.preventDefault();
       throw new Error('listener bug');
     });
-    expect(() => win.close()).toThrow('listener bug');
+    win.close();
+    expect(win.isDestroyed()).toBe(false);
+  });
+
+  test('app.quit finishes past a throwing closed listener and closes every window', () => {
+    reportAppErrors();
+    const a = new BrowserWindow();
+    const b = new BrowserWindow();
+    a.on('closed', throwListenerBug);
+    app.quit();
+    expect(b.isDestroyed()).toBe(true);
     expect(appExitCodes()).toEqual([0]);
   });
 
