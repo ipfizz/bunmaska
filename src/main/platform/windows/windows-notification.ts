@@ -72,12 +72,16 @@ export const createWindowsNotificationBackend = (
       if (dismissed || !isBalloonDismiss(message, iconId, code, icon.uid)) {
         return;
       }
-      if (isBalloonClick(message, iconId, code, icon.uid)) {
-        clickCallback?.();
-      }
+      // Gone before the click listener runs: it may close() or show() again, or throw.
       dismissed = true;
       icon.remove();
-      closedCallback?.();
+      try {
+        if (isBalloonClick(message, iconId, code, icon.uid)) {
+          clickCallback?.();
+        }
+      } finally {
+        closedCallback?.();
+      }
     });
     icon.add(balloon(spec));
 
