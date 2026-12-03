@@ -1,10 +1,59 @@
+import { resolve } from 'node:path';
+import { DEV_RELOAD_COMMAND } from '../main/dev-reload';
 import { loadConfig } from './config';
-import { defaultDevDeps, resolveDevEntry, runDev } from './dev';
+import { type DevDeps, type DevTimers, resolveDevEntry, runDev } from './dev';
 import { devClassifier, devProject } from './dev-classify';
+import { DEV_STATE_FILE, watchTree } from './dev-watch';
 import { err, out } from './io';
 import { launchEngineEnv } from './launch';
 import type { Command } from './parse-args';
 import { buildRenderer } from './renderer-build';
+
+const defaultTimers: DevTimers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+export const defaultDevDeps = (
+  cwd: string,
+  log: (message: string) => void,
+  extraEnv: Readonly<Record<string, string>> = {},
+): DevDeps => ({
+  spawn: (entry, opts) => {
+    // BUNMASKA_DEV turns on the app's stdin reload listener; BUNMASKA_DEV_RESTART
+    // shows a respawned window without stealing focus from the editor.
+    const proc = Bun.spawn([process.execPath, 'run', entry], {
+      cwd,
+      env: {
+        ...process.env,
+        ...extraEnv,
+        BUNMASKA_DEV: '1',
+        BUNMASKA_DEV_STATE: resolve(cwd, DEV_STATE_FILE),
+        ...(opts?.restart ? { BUNMASKA_DEV_RESTART: '1' } : {}),
+      },
+      stdin: 'pipe',
+      stdout: 'inherit',
+      stderr: 'inherit',
+    });
+    return {
+      exited: proc.exited,
+      kill: (force) => {
+        proc.kill(force === true ? 'SIGKILL' : undefined);
+      },
+      reload: () => {
+        try {
+          proc.stdin.write(`${DEV_RELOAD_COMMAND}\n`);
+          proc.stdin.flush();
+        } catch {
+          // The child may be mid-exit; a dropped reload is harmless.
+        }
+      },
+    };
+  },
+  watch: (dir, onChange) => watchTree(dir, onChange, log),
+  timers: defaultTimers,
+  log,
+});
 
 /** Block until SIGINT/SIGTERM, then run `stop` and resolve. */
 const awaitInterrupt = (stop: () => void): Promise<void> =>

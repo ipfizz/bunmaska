@@ -5,9 +5,9 @@ import {
   DEV_DEFAULT_ENTRY,
   type DevDeps,
   DevSupervisor,
-  defaultDevDeps,
   resolveDevEntry,
 } from '../../../src/cli/dev';
+import { defaultDevDeps } from '../../../src/cli/dev-command';
 import type { ChangeAction } from '../../../src/cli/dev-classify';
 import { tempProject } from '../../helpers/temp-project';
 
