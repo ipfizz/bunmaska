@@ -3,6 +3,8 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -69,6 +71,19 @@ export const buildDesktopEntry = (opts: DesktopEntryOptions): string =>
     '',
   ].join('\n');
 
+/** dpkg installs the archived modes, so a strict build umask would lock out every other user. */
+const normalizeModes = (dir: string): void => {
+  chmodSync(dir, 0o755);
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, item.name);
+    if (item.isDirectory()) {
+      normalizeModes(path);
+    } else if (item.isFile()) {
+      chmodSync(path, (statSync(path).mode & 0o111) === 0 ? 0o644 : 0o755);
+    }
+  }
+};
+
 export type BuildLinuxAppOptions = Omit<AppPayload, 'version'> & {
   readonly id?: string;
   readonly out?: string;
@@ -130,6 +145,7 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
 
   writeFileSync(layout.engineIdPath, `${opts.engineId ?? 'system'}\n`);
 
+  normalizeModes(layout.appDir);
   const tarball = join(out, tarballName(opts.name, arch));
   await tarGz(tarball, out, opts.name);
 

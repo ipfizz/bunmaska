@@ -131,6 +131,13 @@ const deriveName = (entry: string): string => {
   return stem.length > 0 ? stem : 'BunmaskaApp';
 };
 
+/** Hosts each target builds on: codesign is macOS-only; Windows has no exec bit or dependable tar. */
+const BUILD_HOSTS: Readonly<Record<BuildTarget, readonly Platform[]>> = {
+  macos: ['macos'],
+  linux: ['macos', 'linux'],
+  windows: ['macos', 'linux', 'windows'],
+};
+
 /** The icon types each target's builder can ship. */
 const ICON_EXTENSIONS: Readonly<Record<BuildTarget, readonly string[]>> = {
   macos: ['.icns', '.png'],
@@ -269,9 +276,9 @@ const runBuild = async (
     return 1;
   }
   const target = resolveTarget(command.options.target);
-  if (target === 'macos' && currentPlatform() !== 'macos') {
+  if (!BUILD_HOSTS[target].includes(currentPlatform())) {
     err(
-      `bunmaska build: --target macos requires a macOS host (this host is ${currentPlatform()}).`,
+      `bunmaska build: --target ${target} needs a ${BUILD_HOSTS[target].join(' or ')} host (this host is ${currentPlatform()}).`,
     );
     return 1;
   }
