@@ -1,3 +1,4 @@
+import { FFIType, JSCallback } from 'bun:ffi';
 import {
   distributedNotificationCenter,
   observeNotification,
@@ -5,8 +6,10 @@ import {
 } from './cocoa-notification-observer';
 import { idleStateFrom } from '../idle-state';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
+import { addMainRunLoopSource } from './cocoa-run-loop';
 import { loadCoreGraphicsFFI } from './cocoa-screen';
-import { macosIsOnBatteryPower } from './iokit-power-ffi';
+import { loadIOKitFFI, macosIsOnBatteryPower } from './iokit-ffi';
+import { callFromNative } from './objc';
 
 const WILL_SLEEP = 'NSWorkspaceWillSleepNotification';
 const DID_WAKE = 'NSWorkspaceDidWakeNotification';
@@ -21,14 +24,50 @@ const K_CG_ANY_INPUT_EVENT_TYPE = 0xffffffff;
 let screenLocked = false;
 let screensaverRunning = false;
 let lastOnBattery: boolean | undefined;
+let powerHandlers: PowerEventHandlers | undefined;
+// Never closed: IOKit may call it for the whole process (D022b).
+let powerSourceChanged: JSCallback | undefined;
 
-/** Register the four power/lock observers. Retained for the process lifetime. */
+const emitPowerSource = (): void => {
+  const onBattery = macosIsOnBatteryPower();
+  if (onBattery === lastOnBattery) {
+    return;
+  }
+  lastOnBattery = onBattery;
+  if (onBattery) {
+    powerHandlers?.onBattery?.();
+  } else {
+    powerHandlers?.onAc?.();
+  }
+};
+
+/** IOKit's run-loop source fires on each switch between AC and battery: nothing polls. */
+const observePowerSource = (): void => {
+  if (powerSourceChanged !== undefined) {
+    return;
+  }
+  powerSourceChanged = new JSCallback(() => callFromNative(undefined, emitPowerSource), {
+    args: [FFIType.pointer],
+    returns: FFIType.void,
+  });
+  const source = loadIOKitFFI().symbols.IOPSCreateLimitedPowerNotification(
+    powerSourceChanged.ptr,
+    null,
+  );
+  if (source !== null) {
+    addMainRunLoopSource(source);
+  }
+};
+
+/** Sleep, wake, lock, screensaver and power-source observers, for the process lifetime. */
 export const observePowerEvents = (handlers: PowerEventHandlers): void => {
+  powerHandlers = handlers;
+  lastOnBattery = macosIsOnBatteryPower();
   const workspace = workspaceNotificationCenter();
   observeNotification(workspace, WILL_SLEEP, handlers.onSuspend);
   observeNotification(workspace, DID_WAKE, () => {
     handlers.onResume();
-    emitPowerSource(handlers);
+    emitPowerSource();
   });
   const distributed = distributedNotificationCenter();
   observeNotification(distributed, SCREEN_LOCKED, () => {
@@ -46,26 +85,7 @@ export const observePowerEvents = (handlers: PowerEventHandlers): void => {
   observeNotification(distributed, SCREENSAVER_STOPPED, () => {
     screensaverRunning = false;
   });
-  emitPowerSource(handlers);
-  const timer = setInterval(() => emitPowerSource(handlers), 2_000);
-  timer.unref();
-};
-
-const emitPowerSource = (handlers: PowerEventHandlers): void => {
-  const onBattery = macosIsOnBatteryPower();
-  if (lastOnBattery === undefined) {
-    lastOnBattery = onBattery;
-    return;
-  }
-  if (onBattery === lastOnBattery) {
-    return;
-  }
-  lastOnBattery = onBattery;
-  if (onBattery) {
-    handlers.onBattery?.();
-  } else {
-    handlers.onAc?.();
-  }
+  observePowerSource();
 };
 
 export const macosGetSystemIdleTime = (): number => {

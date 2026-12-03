@@ -1,12 +1,7 @@
-import { FFIType, ptr } from 'bun:ffi';
-import { dlopen } from '../dlopen';
+import { ptr } from 'bun:ffi';
 import type { NativeBlocker, PowerSaveBlockerBackend, PowerSaveBlockerType } from '../services';
-import { libraryAccessor } from '../library-accessor';
 import { nsString } from './cocoa-foundation';
-
-// IOPMAssertion calls are synchronous Mach round-trips to powerd; no run loop needed (D038).
-
-const IOKIT_PATH = '/System/Library/Frameworks/IOKit.framework/IOKit';
+import { loadIOKitFFI } from './iokit-ffi';
 
 const K_IOPM_ASSERTION_LEVEL_ON = 255;
 const K_IO_RETURN_SUCCESS = 0;
@@ -18,24 +13,6 @@ const ASSERTION_TYPE: Record<PowerSaveBlockerType, string> = {
 
 /** Human-readable assertion name shown by `pmset -g assertions`. */
 const ASSERTION_NAME = 'Bunmaska powerSaveBlocker';
-
-const IOKIT_SYMBOLS = {
-  // (assertionType:CFStringRef[u64], level:IOPMAssertionLevel[u32], name:CFStringRef[u64],
-  //  outID:IOPMAssertionID*[ptr]) -> IOReturn[i32].
-  IOPMAssertionCreateWithName: {
-    args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.pointer],
-    returns: FFIType.i32,
-  },
-  // (assertionID:IOPMAssertionID[u32]) -> IOReturn[i32].
-  IOPMAssertionRelease: {
-    args: [FFIType.u32],
-    returns: FFIType.i32,
-  },
-} as const;
-
-const loadIOKitFFI = libraryAccessor('macos', 'IOKit powerSaveBlocker', () =>
-  dlopen(IOKIT_PATH, IOKIT_SYMBOLS),
-);
 
 /** The new assertion's `IOPMAssertionID`, or null on failure. */
 const acquire = (type: PowerSaveBlockerType): NativeBlocker | null => {

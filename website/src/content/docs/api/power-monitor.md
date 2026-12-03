@@ -76,7 +76,7 @@ powerMonitor.on('unlock-screen', () => {
 
 ### Event: 'on-ac'
 
-Emitted when the machine starts running on AC power. On Windows this is `PBT_APMPOWERSTATUSCHANGE`. On macOS and Linux Bunmaska polls the power source every two seconds and emits only on a change (not the initial snapshot).
+Emitted when the machine starts running on AC power. On Windows this is `PBT_APMPOWERSTATUSCHANGE` and on macOS IOKit's limited-power notification. Linux reads sysfs every two seconds while an `on-ac` or `on-battery` listener is attached. It is emitted only on a change, not for the state at startup.
 
 ### Event: 'on-battery'
 
@@ -112,7 +112,7 @@ Returns `'active' | 'idle' | 'locked' | 'unknown'`. Lock wins; otherwise idle ti
 
 Returns `boolean` - whether the machine is on battery. Also available as the `onBatteryPower` getter.
 
-- **macOS:** IOKit `IOPSGetProvidingPowerSourceType` (`Battery Power`).
+- **macOS:** IOKit `IOPSDrawingUnlimitedPower` (a battery or a UPS counts as battery power).
 - **Windows:** `GetSystemPowerStatus` (`ACLineStatus === 0`).
 - **Linux:** sysfs `/sys/class/power_supply` (AC/USB offline and a battery discharging). No switch required.
 

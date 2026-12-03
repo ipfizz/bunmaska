@@ -57,13 +57,14 @@ export type PowerDbusDeps = {
 
 const realDeps: PowerDbusDeps = { getSystemBus, subscribeSignal, readSleepBoolean };
 
-/** A no-op without a system bus; subscriptions last the process lifetime. */
+/** Sleep and lock need a system bus; subscriptions and the power-source poll last the process lifetime. */
 export const observePowerEvents = (
   handlers: PowerEventHandlers,
   deps: PowerDbusDeps = realDeps,
 ): void => {
-  emitBatterySource(handlers);
-  const timer = setInterval(() => emitBatterySource(handlers), 2_000);
+  const poll = powerSourcePoll();
+  poll(handlers);
+  const timer = setInterval(() => poll(handlers), 2_000);
   timer.unref();
   const bus = deps.getSystemBus();
   if (bus === null) {
@@ -93,23 +94,29 @@ export const observePowerEvents = (
   );
 };
 
-let lastOnBattery: boolean | undefined;
-
-const emitBatterySource = (handlers: PowerEventHandlers): void => {
-  const onBattery = readSysfsOnBattery();
-  if (lastOnBattery === undefined) {
-    lastOnBattery = onBattery;
-    return;
-  }
-  if (onBattery === lastOnBattery) {
-    return;
-  }
-  lastOnBattery = onBattery;
-  if (onBattery) {
-    handlers.onBattery?.();
-  } else {
-    handlers.onAc?.();
-  }
+/**
+ * One step of the power-source poll. Reading sysfs can wake the embedded controller, so it reads
+ * only while someone listens; a switch made while no one listened is not reported later.
+ */
+export const powerSourcePoll = (
+  read: () => boolean = () => readSysfsOnBattery(),
+): ((handlers: PowerEventHandlers) => void) => {
+  let last: boolean | undefined;
+  return (handlers) => {
+    if (handlers.wantsPowerSource?.() === false) {
+      last = undefined;
+      return;
+    }
+    const onBattery = read();
+    if (last !== undefined && onBattery !== last) {
+      if (onBattery) {
+        handlers.onBattery?.();
+      } else {
+        handlers.onAc?.();
+      }
+    }
+    last = onBattery;
+  };
 };
 
 let locked = false;

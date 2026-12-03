@@ -185,6 +185,8 @@ export type PowerEventHandlers = {
   readonly onUnlockScreen: () => void;
   readonly onAc?: () => void;
   readonly onBattery?: () => void;
+  /** Whether an `on-ac` or `on-battery` listener exists: a backend that must poll polls only then. */
+  readonly wantsPowerSource?: () => boolean;
 };
 
 /** Electron's `powerMonitor.getSystemIdleState` return values. */

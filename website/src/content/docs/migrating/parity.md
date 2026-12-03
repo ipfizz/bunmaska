@@ -310,11 +310,11 @@ Listing displays with their bounds, scale factor and multi-monitor positions wor
 
 The `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery` events work, plus `getSystemIdleTime`, `getSystemIdleState`, `isOnBatteryPower` and the `onBatteryPower` getter. There is still no `shutdown` event and no thermal state.
 
-- **Linux:** sleep and lock events are off by default. Turn them on with the `BUNMASKA_ENABLE_LINUX_POWER` [opt-in switch](#linux-opt-in-switches). They also need systemd-logind, Linux's login manager, on the system message bus. With it off, those four stay silent. Battery queries and `on-ac` / `on-battery` read sysfs and do not need the switch. `getSystemIdleTime()` is always `0`; `getSystemIdleState` still reports `'locked'` when logind says the session is locked.
+- **Linux:** sleep and lock events are off by default. Turn them on with the `BUNMASKA_ENABLE_LINUX_POWER` [opt-in switch](#linux-opt-in-switches). They also need systemd-logind, Linux's login manager, on the system message bus. With it off, those four stay silent. Battery queries and `on-ac` / `on-battery` read sysfs and do not need the switch; sysfs is read every two seconds, and only while you listen for `on-ac` or `on-battery`. `getSystemIdleTime()` is always `0`; `getSystemIdleState` still reports `'locked'` when logind says the session is locked.
   - `suspend` is best-effort. Bunmaska doesn't ask the system to wait for it, so the event can arrive after the machine wakes. Don't count on it to finish work before the lid closes.
   - `lock-screen` and `unlock-screen` fire only when the lock goes through logind, for example `loginctl lock-session`. Lock screens that lock without telling logind don't trigger them, so test on the desktops you target before relying on these events.
 - **Windows:** idle time comes from `GetLastInputInfo`. Battery state comes from `GetSystemPowerStatus`. `on-ac` / `on-battery` fire on `PBT_APMPOWERSTATUSCHANGE`. Windows sometimes refuses the lock listener, usually when the app starts right at login. Bunmaska then logs a warning, and `lock-screen` and `unlock-screen` stay silent until the app restarts.
-- **macOS:** idle time comes from CoreGraphics; battery from IOKit. `on-ac` / `on-battery` fire when the power source changes (polled every two seconds, and again on wake).
+- **macOS:** idle time comes from CoreGraphics; battery from IOKit. `on-ac` / `on-battery` fire when the power source changes: IOKit reports it, nothing polls.
 
 ### `powerSaveBlocker`
 

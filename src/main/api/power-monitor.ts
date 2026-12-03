@@ -11,8 +11,8 @@ export const setPowerMonitorBackendForTesting = setForTesting;
 
 /**
  * Emits `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery`. Linux
- * polls sysfs for `on-ac`/`on-battery`; the others need `BUNMASKA_ENABLE_LINUX_POWER=1` and a
- * system bus (D037).
+ * polls sysfs for `on-ac`/`on-battery` while one has a listener; the others need
+ * `BUNMASKA_ENABLE_LINUX_POWER=1` and a system bus (D037).
  */
 export class PowerMonitorImpl extends EventEmitter {
   getSystemIdleTime(): number {
@@ -68,6 +68,8 @@ export const startPowerMonitorObserving = (
     onBattery: () => {
       powerMonitor.emit('on-battery');
     },
+    wantsPowerSource: () =>
+      powerMonitor.listenerCount('on-ac') + powerMonitor.listenerCount('on-battery') > 0,
   });
 };
 

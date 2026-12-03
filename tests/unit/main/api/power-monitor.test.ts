@@ -56,6 +56,20 @@ describe('startPowerMonitorObserving', () => {
     ]);
   });
 
+  test('asks for the power source only while an on-ac or on-battery listener exists', () => {
+    let handlers: PowerEventHandlers | undefined;
+    startPowerMonitorObserving((h) => {
+      handlers = h;
+    });
+    const listener = (): void => undefined;
+    powerMonitor.on('suspend', listener);
+    expect(handlers?.wantsPowerSource?.()).toBe(false);
+    powerMonitor.on('on-battery', listener);
+    expect(handlers?.wantsPowerSource?.()).toBe(true);
+    powerMonitor.off('on-battery', listener);
+    expect(handlers?.wantsPowerSource?.()).toBe(false);
+  });
+
   test('is idempotent: only the first call attaches observers', () => {
     let attaches = 0;
     startPowerMonitorObserving(() => {
