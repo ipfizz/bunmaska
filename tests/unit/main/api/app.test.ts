@@ -3,6 +3,7 @@ import { App, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { setAppSingleInstanceForTesting } from '../../../../src/main/api/app-instance-lock';
 import {
   markAppReady,
+  setAppErrorReporter,
   setAppShutdownHook,
   setAppStartHook,
   setAppWindowCloser,
@@ -202,16 +203,37 @@ describe('App.quit', () => {
     expect(exits).toEqual([0]);
   });
 
-  test('a throwing before-quit listener does not wedge later quits', () => {
+  test('a throwing quit listener is reported and the quit still finishes', () => {
     const { app: a, exits } = quittableApp();
-    const bug = (): void => {
-      throw new Error('save failed');
-    };
-    a.on('before-quit', bug);
-    expect(() => a.quit()).toThrow('save failed');
-    a.off('before-quit', bug);
+    const reported: unknown[] = [];
+    setAppErrorReporter(a, (error) => reported.push(error));
+    const heard: string[] = [];
+    for (const name of ['before-quit', 'will-quit', 'quit']) {
+      a.on(name, () => {
+        throw new Error(`${name} bug`);
+      });
+      a.on(name, () => heard.push(name));
+    }
     a.quit();
+    expect(heard).toEqual(['before-quit', 'will-quit', 'quit']);
+    expect(reported.map((error) => (error as Error).message)).toEqual([
+      'before-quit bug',
+      'will-quit bug',
+      'quit bug',
+    ]);
     expect(exits).toEqual([0]);
+  });
+
+  test('a throwing shutdown hook is reported and the app still exits', () => {
+    const { app: a, exits } = quittableApp();
+    const reported: unknown[] = [];
+    setAppErrorReporter(a, (error) => reported.push(error));
+    setAppShutdownHook(a, () => {
+      throw new Error('engine gone');
+    });
+    a.quit(2);
+    expect(reported).toHaveLength(1);
+    expect(exits).toEqual([2]);
   });
 
   test('quit listeners receive an event and the exit code', () => {

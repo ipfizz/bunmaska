@@ -1,5 +1,9 @@
 import { makeCancelableEvent } from '../../common/cancelable-event';
+import { reportCallbackError } from '../../common/report-error';
 import type { App } from './app';
+
+/** Closes every window (a `close` veto keeps one); a throwing listener goes to `report`. */
+export type WindowCloser = (report: (error: unknown) => void) => boolean;
 
 /** Ready and quit state per `App`, kept off the class so its wiring hooks never become members. */
 type Lifecycle = {
@@ -7,7 +11,8 @@ type Lifecycle = {
   quitting: boolean;
   startHook: (() => void) | undefined;
   shutdownHook: (() => void | Promise<void>) | undefined;
-  windowCloser: (() => boolean) | undefined;
+  windowCloser: WindowCloser | undefined;
+  report: (error: unknown) => void;
 };
 
 const lifecycles = new WeakMap<App, Lifecycle>();
@@ -21,6 +26,7 @@ const lifecycleOf = (app: App): Lifecycle => {
       startHook: undefined,
       shutdownHook: undefined,
       windowCloser: undefined,
+      report: reportCallbackError,
     };
     lifecycles.set(app, state);
   }
@@ -64,8 +70,13 @@ export const whenAppReady = (app: App): Promise<void> => {
 };
 
 /** What `quit` runs to close the windows; it returns whether all of them closed. */
-export const setAppWindowCloser = (app: App, closer: () => boolean): void => {
+export const setAppWindowCloser = (app: App, closer: WindowCloser): void => {
   lifecycleOf(app).windowCloser = closer;
+};
+
+/** Where a throwing quit listener's error goes; the default rethrows it on a clean stack. */
+export const setAppErrorReporter = (app: App, report: (error: unknown) => void): void => {
+  lifecycleOf(app).report = report;
 };
 
 /** The native teardown run after `quit`; a Promise defers the exit until it settles. */
@@ -81,25 +92,55 @@ export const resetAppQuitting = (app: App): void => {
   lifecycleOf(app).quitting = false;
 };
 
+/** Electron emits these from native code: a throwing listener is reported and the rest still run. */
+const emitReporting = (app: App, state: Lifecycle, name: string, ...args: unknown[]): void => {
+  for (const listener of app.rawListeners(name)) {
+    try {
+      (listener as (...values: unknown[]) => void).apply(app, args);
+    } catch (error) {
+      state.report(error);
+    }
+  }
+};
+
 const runQuitEvents = (app: App, state: Lifecycle, exitCode: number): boolean => {
   const beforeQuit = makeCancelableEvent();
-  app.emit('before-quit', beforeQuit);
-  if (beforeQuit.defaultPrevented || !(state.windowCloser?.() ?? true)) {
+  emitReporting(app, state, 'before-quit', beforeQuit);
+  if (beforeQuit.defaultPrevented || !(state.windowCloser?.(state.report) ?? true)) {
     return false;
   }
   const willQuit = makeCancelableEvent();
-  app.emit('will-quit', willQuit);
+  emitReporting(app, state, 'will-quit', willQuit);
   if (willQuit.defaultPrevented) {
     return false;
   }
-  app.emit('quit', makeCancelableEvent(), exitCode);
+  emitReporting(app, state, 'quit', makeCancelableEvent(), exitCode);
   return true;
+};
+
+/** The native teardown, then the exit; a teardown that throws or rejects still exits. */
+const shutdownThenExit = (
+  state: Lifecycle,
+  exitCode: number,
+  exit: (code: number) => void,
+): void => {
+  let shutdown: unknown;
+  try {
+    shutdown = state.shutdownHook?.();
+  } catch (error) {
+    state.report(error);
+  }
+  if (shutdown instanceof Promise) {
+    void shutdown.catch(() => undefined).then(() => exit(exitCode));
+  } else {
+    exit(exitCode);
+  }
 };
 
 /**
  * Electron's quit: `before-quit`, then every window closes (any `close` veto
  * cancels), then `will-quit`, `quit(event, exitCode)`, the native shutdown and
- * the exit. A cancelled or throwing step leaves the app able to quit again.
+ * the exit. A cancelled quit leaves the app able to quit again.
  */
 export const quitApp = (app: App, exitCode: number, exit: (code: number) => void): void => {
   const state = lifecycleOf(app);
@@ -113,13 +154,7 @@ export const quitApp = (app: App, exitCode: number, exit: (code: number) => void
   } finally {
     state.quitting = proceed;
   }
-  if (!proceed) {
-    return;
-  }
-  const shutdown = state.shutdownHook?.();
-  if (shutdown instanceof Promise) {
-    void shutdown.catch(() => undefined).then(() => exit(exitCode));
-  } else {
-    exit(exitCode);
+  if (proceed) {
+    shutdownThenExit(state, exitCode, exit);
   }
 };
