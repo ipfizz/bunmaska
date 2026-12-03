@@ -130,6 +130,12 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.u32,
   },
+  // (dictionary /*a{s*}*/, key, expected_type /*GVariantType*; unboxes an a{sv} 'v'*/) ->
+  //  GVariant* (transfer-full), or NULL when the key is absent or holds another type.
+  g_variant_lookup_value: {
+    args: [FFIType.pointer, FFIType.cstring, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   // (value /*GVariant* 's'*/, length /*gsize* or null*/) -> const gchar* (BORROWED from value).
   g_variant_get_string: {
     args: [FFIType.pointer, FFIType.pointer],

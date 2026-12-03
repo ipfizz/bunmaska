@@ -6,7 +6,7 @@ order: 19
 
 Process: Main
 
-`powerMonitor` lets the main process observe system power-state transitions - when the machine suspends or resumes, when the screen is locked or unlocked, and when the machine switches between AC and battery. It also answers idle-time and battery queries. In Bunmaska it is an `EventEmitter` that wires native observers on macOS (NSWorkspace sleep/wake plus the distributed screen-lock notifications, CoreGraphics idle time, IOKit power source), Linux (systemd-logind's `PrepareForSleep` and session `Lock`/`Unlock` D-Bus signals, sysfs battery), and Windows (`WM_POWERBROADCAST` for suspend/resume/power-source and `WM_WTSSESSION_CHANGE` for lock/unlock, `GetLastInputInfo` idle time).
+`powerMonitor` lets the main process observe system power-state transitions - when the machine suspends or resumes, when the screen is locked or unlocked, and when the machine switches between AC and battery. It also answers idle-time and battery queries. In Bunmaska it is an `EventEmitter` that wires native observers on macOS (NSWorkspace sleep/wake plus the distributed screen-lock notifications, CoreGraphics idle time, IOKit power source), Linux (systemd-logind's `PrepareForSleep` signal and the session's `LockedHint` property over D-Bus, sysfs battery), and Windows (`WM_POWERBROADCAST` for suspend/resume/power-source and `WM_WTSSESSION_CHANGE` for lock/unlock, `GetLastInputInfo` idle time).
 
 The observers attach once, when the app is ready. You import the singleton and listen: there is nothing to construct or start.
 
@@ -48,7 +48,7 @@ powerMonitor.on('resume', () => {
 
 Emitted when the system locks the screen.
 
-On macOS this is the (undocumented but stable, AppKit-wide) distributed notification `com.apple.screenIsLocked`. On Linux it is the session `Lock` signal from logind. On Windows it is `WM_WTSSESSION_CHANGE` (`WTS_SESSION_LOCK`).
+On macOS this is the (undocumented but stable, AppKit-wide) distributed notification `com.apple.screenIsLocked`. On Linux it is this session's logind `LockedHint` turning true, which GNOME, KDE and logind-aware lockers such as swaylock set. On Windows it is `WM_WTSSESSION_CHANGE` (`WTS_SESSION_LOCK`).
 
 ```ts
 import { powerMonitor } from 'bunmaska';
@@ -58,13 +58,13 @@ powerMonitor.on('lock-screen', () => {
 });
 ```
 
-A note on the Linux coarseness (these mirror logind's own limits, not Bunmaska bugs): the event only fires when something actually drives the session's logind `Lock` method (e.g. `loginctl lock-session`). A bare `i3lock`/`xscreensaver` that does not integrate with logind will not trigger it. On multi-seat / fast-user-switching systems another session's lock can fire yours, since Bunmaska matches the signal on any session path.
+A note on the Linux coarseness: a locker that never tells logind (a bare `i3lock` or `xscreensaver`) does not fire it. Only your own session counts: Bunmaska finds it at startup, so an app started outside any login session gets neither event.
 
 ### Event: 'unlock-screen'
 
 Emitted when the system unlocks the screen.
 
-On macOS this is `com.apple.screenIsUnlocked`; on Linux it is the session `Unlock` signal; on Windows it is `WM_WTSSESSION_CHANGE` (`WTS_SESSION_UNLOCK`). The same Linux caveats as `lock-screen` apply.
+On macOS this is `com.apple.screenIsUnlocked`; on Linux it is the session's `LockedHint` turning false; on Windows it is `WM_WTSSESSION_CHANGE` (`WTS_SESSION_UNLOCK`). The same Linux caveats as `lock-screen` apply.
 
 ```ts
 import { powerMonitor } from 'bunmaska';

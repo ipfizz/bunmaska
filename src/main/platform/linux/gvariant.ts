@@ -56,6 +56,25 @@ export const readChild = <T>(
   }
 };
 
+/** The borrowed `a{sv}` `dict`'s value under `key` when it has `type`, else null. */
+export const lookupValue = <T>(
+  dict: Pointer,
+  key: string,
+  type: string,
+  read: (value: Pointer) => T,
+): T | null => {
+  const glib = loadGlibFFI().symbols;
+  const value = glib.g_variant_lookup_value(dict, cstr(key), variantType(type));
+  if (value === null) {
+    return null;
+  }
+  try {
+    return read(value);
+  } finally {
+    glib.g_variant_unref(value);
+  }
+};
+
 /** Readers for {@link readChild}; each needs the type it names. */
 export const readBoolean = (value: Pointer): boolean =>
   loadGlibFFI().symbols.g_variant_get_boolean(value) !== 0;

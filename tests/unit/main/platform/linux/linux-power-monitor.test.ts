@@ -38,56 +38,92 @@ describe('linuxGetSystemIdleState', () => {
 });
 
 describe('observePowerEvents (fake D-Bus seam, no FFI)', () => {
-  /** A fake bus that captures the subscribed callbacks by signal member. */
+  const SESSION = '/org/freedesktop/login1/session/_32';
+  /** A PropertiesChanged tuple stand-in: the fake decodes the hint it carries from the pointer. */
+  const changed = (hint: boolean | null): SignalEvent => ({
+    signalName: 'PropertiesChanged',
+    parameters: (hint === null ? 0 : hint ? 1 : 2) as unknown as Pointer,
+  });
+
+  /** A fake bus that captures the subscriptions by signal member. */
   const fakeSeam = (
     bus: Pointer | null,
-    sleepBoolean: boolean,
-  ): {
-    deps: PowerDbusDeps;
-    captured: Map<string, (e: SignalEvent) => void>;
-    subscribes: () => number;
-  } => {
-    const captured = new Map<string, (e: SignalEvent) => void>();
-    let subscribes = 0;
-    return {
-      captured,
-      subscribes: () => subscribes,
-      deps: {
-        getSystemBus: () => bus,
-        subscribeSignal: (_conn: Pointer, match: SignalMatch, cb) => {
-          subscribes += 1;
-          captured.set(match.member ?? '', cb);
-          return subscribes;
-        },
-        readSleepBoolean: () => sleepBoolean,
+    options: { sleep?: boolean; session?: string | null; lockedAtStart?: boolean | null } = {},
+  ) => {
+    const captured = new Map<string, { match: SignalMatch; cb: (e: SignalEvent) => void }>();
+    const deps: PowerDbusDeps = {
+      getSystemBus: () => bus,
+      subscribeSignal: (_conn, match, cb) => {
+        captured.set(match.member ?? '', { match, cb });
+        return captured.size;
       },
+      readSleepBoolean: () => options.sleep ?? true,
+      findSessionPath: () => (options.session === undefined ? SESSION : options.session),
+      readLockedHint: () => options.lockedAtStart ?? false,
+      changedLockedHint: (parameters) => {
+        const code = Number(parameters);
+        return code === 0 ? null : code === 1;
+      },
+      startPowerSourcePoll: () => undefined,
     };
+    const fire = (member: string, event: SignalEvent): void => captured.get(member)?.cb(event);
+    return { deps, captured, fire };
   };
 
-  test('PrepareForSleep(true) ⇒ suspend; Lock/Unlock ⇒ lock/unlock', () => {
+  test('PrepareForSleep(true) ⇒ suspend', () => {
     const { fired, handlers } = spyHandlers();
-    const { deps, captured } = fakeSeam(1 as unknown as Pointer, true);
+    const { deps, fire } = fakeSeam(1 as unknown as Pointer, { sleep: true });
     observePowerEvents(handlers, deps);
-    const ev: SignalEvent = { signalName: 'x', parameters: 0 as unknown as Pointer };
-    captured.get('PrepareForSleep')?.(ev);
-    captured.get('Lock')?.(ev);
-    captured.get('Unlock')?.(ev);
-    expect(fired).toEqual(['suspend', 'lock-screen', 'unlock-screen']);
+    fire('PrepareForSleep', { signalName: 'x', parameters: 0 as unknown as Pointer });
+    expect(fired).toEqual(['suspend']);
   });
 
   test('PrepareForSleep(false) ⇒ resume', () => {
     const { fired, handlers } = spyHandlers();
-    const { deps, captured } = fakeSeam(1 as unknown as Pointer, false);
+    const { deps, fire } = fakeSeam(1 as unknown as Pointer, { sleep: false });
     observePowerEvents(handlers, deps);
-    captured.get('PrepareForSleep')?.({ signalName: 'x', parameters: 0 as unknown as Pointer });
+    fire('PrepareForSleep', { signalName: 'x', parameters: 0 as unknown as Pointer });
     expect(fired).toEqual(['resume']);
+  });
+
+  test("only this session's LockedHint changes fire lock-screen and unlock-screen", () => {
+    const { fired, handlers } = spyHandlers();
+    const { deps, captured, fire } = fakeSeam(1 as unknown as Pointer);
+    observePowerEvents(handlers, deps);
+    expect(captured.get('PropertiesChanged')?.match).toMatchObject({
+      path: SESSION,
+      arg0: 'org.freedesktop.login1.Session',
+    });
+    fire('PropertiesChanged', changed(true));
+    fire('PropertiesChanged', changed(true));
+    expect(linuxGetSystemIdleState(60)).toBe('locked');
+    fire('PropertiesChanged', changed(null));
+    fire('PropertiesChanged', changed(false));
+    expect(fired).toEqual(['lock-screen', 'unlock-screen']);
+    expect(linuxGetSystemIdleState(60)).toBe('unknown');
+  });
+
+  test('a session locked before observing reads as locked without a lock-screen event', () => {
+    const { fired, handlers } = spyHandlers();
+    const { deps } = fakeSeam(1 as unknown as Pointer, { lockedAtStart: true });
+    observePowerEvents(handlers, deps);
+    expect(linuxGetSystemIdleState(60)).toBe('locked');
+    expect(fired).toEqual([]);
+  });
+
+  test('outside a logind session nothing follows the lock state', () => {
+    const { handlers } = spyHandlers();
+    const { deps, captured } = fakeSeam(1 as unknown as Pointer, { session: null });
+    observePowerEvents(handlers, deps);
+    expect(captured.has('PropertiesChanged')).toBe(false);
+    expect(linuxGetSystemIdleState(60)).toBe('unknown');
   });
 
   test('no system bus ⇒ no subscriptions, no throw', () => {
     const { fired, handlers } = spyHandlers();
-    const { deps, subscribes } = fakeSeam(null, true);
+    const { deps, captured } = fakeSeam(null);
     expect(() => observePowerEvents(handlers, deps)).not.toThrow();
-    expect(subscribes()).toBe(0);
+    expect(captured.size).toBe(0);
     expect(fired).toEqual([]);
   });
 });
