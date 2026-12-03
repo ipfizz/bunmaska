@@ -3,6 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { nsString } from '../../../src/main/platform/macos/cocoa-foundation';
 import {
+  msgSendPtr,
   msgSendPtr3,
   msgSendPtrI64Ptr,
   msgSendPtrPtr,
@@ -14,13 +15,18 @@ import type { NativeApplication, NativeNavigationEvent } from '../../../src/main
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+const FAILED = 'https://gone.test/page';
+
 const nsError = (domain: string, code: bigint): Handle => {
   const rt = cocoa();
-  const info = msgSendPtrPtr(
-    rt.classes.get('NSDictionary'),
-    rt.selectors.get('dictionaryWithObject:forKey:'),
-    nsString('boom'),
-    nsString('NSLocalizedDescription'),
+  const info = rt.msgSend(rt.classes.get('NSMutableDictionary'), rt.selectors.get('dictionary'));
+  const set = (key: string, value: Handle): void => {
+    msgSendPtrPtr(info, rt.selectors.get('setObject:forKey:'), value, nsString(key));
+  };
+  set('NSLocalizedDescription', nsString('boom'));
+  set(
+    'NSErrorFailingURLKey',
+    msgSendPtr(rt.classes.get('NSURL'), rt.selectors.get('URLWithString:'), nsString(FAILED)),
   );
   return msgSendPtrI64Ptr(
     rt.classes.get('NSError'),
@@ -42,9 +48,9 @@ const failWith = (domain: string, code: bigint): NativeNavigationEvent[] => {
 
 if (currentPlatform() === 'macos') {
   describe('did-fail-load error codes', () => {
-    test('a cancelled load reports Chromium ERR_ABORTED (-3), then stops loading', () => {
+    test('a cancelled load reports ERR_ABORTED (-3) and the URL that failed, then stops', () => {
       expect(failWith('NSURLErrorDomain', -999n)).toEqual([
-        { type: 'did-fail-load', errorCode: -3, errorDescription: 'boom' },
+        { type: 'did-fail-load', errorCode: -3, errorDescription: 'boom', url: FAILED },
         { type: 'did-stop-loading' },
       ]);
     });
@@ -59,7 +65,7 @@ if (currentPlatform() === 'macos') {
 
     test('a code from another domain passes through unchanged', () => {
       const [event] = failWith('BunmaskaTestDomain', -999n);
-      expect(event).toEqual({ type: 'did-fail-load', errorCode: -999, errorDescription: 'boom' });
+      expect(event).toMatchObject({ type: 'did-fail-load', errorCode: -999 });
     });
   });
 

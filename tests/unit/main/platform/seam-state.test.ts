@@ -11,7 +11,7 @@ const observeAll = (target: RendererBridge, types: NativeNavigationEvent['type']
   for (const type of types) {
     target.observe(
       type === 'did-fail-load'
-        ? { type, errorCode: -105, errorDescription: 'host not found' }
+        ? { type, errorCode: -105, errorDescription: 'host not found', url: '' }
         : { type },
     );
   }

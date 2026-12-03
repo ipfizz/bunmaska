@@ -10,6 +10,7 @@ import { protocol } from './protocol';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
 import { buildInsertCssScript, buildRemoveCssScript } from './web-contents-css';
 import { assertValidInputEvent } from './web-contents-input';
+import { emitNavigationEvent } from './web-contents-events';
 import { routeRendererEnvelope } from './web-contents-ipc';
 import { fileUrlFor, type LoadFileOptions, LoadTracker } from './web-contents-load';
 import {
@@ -75,13 +76,7 @@ export class WebContents extends EventEmitter {
         return;
       }
       this.#loads.observe(event);
-      if (event.type === 'did-navigate') {
-        this.emit('did-navigate', {}, this.getURL());
-      } else if (event.type === 'did-fail-load') {
-        this.emit('did-fail-load', {}, event.errorCode, event.errorDescription, this.getURL());
-      } else {
-        this.emit(event.type);
-      }
+      emitNavigationEvent(this, event);
     });
   }
 

@@ -41,7 +41,7 @@ export type NativeWindowOptions = {
   readonly protocol?: NativeProtocol;
 };
 
-/** Maps 1:1 to the Electron `webContents` event; only `did-fail-load` carries detail. */
+/** Maps 1:1 to the Electron `webContents` event of the main frame; only `did-fail-load` carries detail. */
 export type NativeNavigationEvent =
   | { readonly type: 'did-start-loading' }
   | { readonly type: 'did-stop-loading' }
@@ -50,8 +50,11 @@ export type NativeNavigationEvent =
   | { readonly type: 'did-finish-load' }
   | {
       readonly type: 'did-fail-load';
+      /** A Chromium net error where webkit-net-errors.ts maps the engine's (`-3` for a cancel). */
       readonly errorCode: number;
       readonly errorDescription: string;
+      /** The URL that failed to load; `''` when the engine does not say. */
+      readonly url: string;
     };
 
 /** A page asking for something the engine gates, in Electron's permission names. */

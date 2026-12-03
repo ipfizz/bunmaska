@@ -89,7 +89,8 @@ describe('makeLoadCallbacks', () => {
     return {
       events,
       emitChanged: (loadEvent: number) => loadChanged(null, loadEvent, null),
-      emitFailed: (error: Pointer | null) => loadFailed(null, 0, null, error, null),
+      emitFailed: (error: Pointer | null, uri: Pointer | null = null) =>
+        loadFailed(null, 0, uri, error, null),
       close: () => {
         changed.close();
         failed.close();
@@ -122,16 +123,22 @@ describe('makeLoadCallbacks', () => {
     ]);
   });
 
-  test('a failed load never emits did-finish-load for the FINISHED that follows it', () => {
+  test('a failed load names the failing URI and never emits did-finish-load after it', () => {
     const load = record();
     const error = gError(399, 'Load failed');
+    const uri = Buffer.from('https://gone.test/\0');
     load.emitChanged(WEBKIT_LOAD_STARTED);
-    load.emitFailed(error.ptr);
+    load.emitFailed(error.ptr, ptr(uri));
     load.emitChanged(WEBKIT_LOAD_FINISHED);
     load.close();
     expect(load.events).toEqual([
       { type: 'did-start-loading' },
-      { type: 'did-fail-load', errorCode: 399, errorDescription: 'Load failed' },
+      {
+        type: 'did-fail-load',
+        errorCode: 399,
+        errorDescription: 'Load failed',
+        url: 'https://gone.test/',
+      },
       { type: 'did-stop-loading' },
     ]);
   });
@@ -145,6 +152,7 @@ describe('makeLoadCallbacks', () => {
       type: 'did-fail-load',
       errorCode: -3,
       errorDescription: 'Load request cancelled',
+      url: '',
     });
   });
 
@@ -176,7 +184,12 @@ describe('makeLoadCallbacks', () => {
     const load = record();
     load.emitFailed(null);
     load.close();
-    expect(load.events[0]).toEqual({ type: 'did-fail-load', errorCode: -1, errorDescription: '' });
+    expect(load.events[0]).toEqual({
+      type: 'did-fail-load',
+      errorCode: -1,
+      errorDescription: '',
+      url: '',
+    });
   });
 });
 

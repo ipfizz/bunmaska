@@ -108,8 +108,8 @@ export class CefWebContents implements NativeWebContents {
     registerBrowser(id, {
       onLoadingStateChange: () => undefined,
       onMainFrameLoadEnd: () => undefined,
-      onMainFrameLoadError: (code, text) => {
-        this.#emit({ type: 'did-fail-load', errorCode: code, errorDescription: text });
+      onMainFrameLoadError: (code, text, url) => {
+        this.#emit({ type: 'did-fail-load', errorCode: code, errorDescription: text, url });
       },
       onTitleChange: (title) => {
         this.#title = title;

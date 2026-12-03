@@ -71,16 +71,21 @@ const takeWkString = (ref: Pointer | null): string => {
   return text;
 };
 
-/** Read a `WKErrorRef` into Electron's did-fail-load code and the engine's description. */
-const readWkError = (errorRef: Pointer | null): { code: number; description: string } => {
+/** A `WKErrorRef` as Electron's did-fail-load: a Chromium code, the description, the failed URL. */
+const failEvent = (errorRef: Pointer | null): NativeNavigationEvent => {
   if (errorRef === null) {
-    return { code: -1, description: '' };
+    return { type: 'did-fail-load', errorCode: -1, errorDescription: '', url: '' };
   }
   const wk = loadWebKit2().symbols;
   const domain = takeWkString(wk.WKErrorCopyDomain(errorRef));
+  const urlRef = wk.WKErrorCopyFailingURL(errorRef);
+  const url = urlRef !== null ? wkUrlToJs(urlRef) : '';
+  wkRelease(urlRef);
   return {
-    code: netErrorOf(domain, wk.WKErrorGetErrorCode(errorRef)),
-    description: takeWkString(wk.WKErrorCopyLocalizedDescription(errorRef)),
+    type: 'did-fail-load',
+    errorCode: netErrorOf(domain, wk.WKErrorGetErrorCode(errorRef)),
+    errorDescription: takeWkString(wk.WKErrorCopyLocalizedDescription(errorRef)),
+    url,
   };
 };
 
@@ -108,8 +113,7 @@ const setupNavigationClient = (
   const failure = (): number => {
     const cb = new JSCallback(
       (_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
-        const { code, description } = readWkError(errorRef);
-        onEvent({ type: 'did-fail-load', errorCode: code, errorDescription: description });
+        onEvent(failEvent(errorRef));
         onEvent({ type: 'did-stop-loading' });
       },
       {

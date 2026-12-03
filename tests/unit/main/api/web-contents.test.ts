@@ -574,15 +574,31 @@ describe('WebContents navigation events', () => {
     expect(fired).toBe(1);
   });
 
-  test('did-fail-load carries the error code and description', () => {
+  test("did-fail-load passes Electron's arguments: the URL that failed, main frame, ids", () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);
-    let captured: { code: number; desc: string } | undefined;
-    wc.on('did-fail-load', (_event: unknown, code: number, desc: string) => {
-      captured = { code, desc };
+    let args: unknown[] = [];
+    wc.on('did-fail-load', (_event: unknown, ...rest: unknown[]) => {
+      args = rest;
     });
-    fireNavigation({ type: 'did-fail-load', errorCode: -105, errorDescription: 'NOT_FOUND' });
-    expect(captured).toEqual({ code: -105, desc: 'NOT_FOUND' });
+    fireNavigation({
+      type: 'did-fail-load',
+      errorCode: -105,
+      errorDescription: 'NOT_FOUND',
+      url: 'https://gone.test/',
+    });
+    expect(args).toEqual([-105, 'NOT_FOUND', 'https://gone.test/', true, wc.id, 1]);
+  });
+
+  test('did-fail-load falls back to the current URL when the engine names none', () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    let url: unknown;
+    wc.on('did-fail-load', (_event: unknown, _code: number, _desc: string, failed: string) => {
+      url = failed;
+    });
+    fireNavigation({ type: 'did-fail-load', errorCode: -2, errorDescription: '', url: '' });
+    expect(url).toBe('https://app.test/');
   });
 });
 
@@ -670,7 +686,12 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const wc = new WebContents(native);
     const loaded = wc.loadFile('/app/missing.html');
     fireNavigation({ type: 'did-start-loading' });
-    fireNavigation({ type: 'did-fail-load', errorCode: -6, errorDescription: 'not found' });
+    fireNavigation({
+      type: 'did-fail-load',
+      errorCode: -6,
+      errorDescription: 'not found',
+      url: '',
+    });
     const error = (await loaded.catch((e: unknown) => e)) as Error & { url: string };
     expect(error.message).toStartWith('ERR_FILE_NOT_FOUND (-6) loading ');
     expect(error.url).toEndWith('/app/missing.html');
@@ -684,7 +705,12 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const second = wc.loadURL('https://app.test/second');
     expect(await settled(first)).toBe('ERR_ABORTED -3');
     // The replaced navigation's abort and stop arrive before the new one starts.
-    fireNavigation({ type: 'did-fail-load', errorCode: -3, errorDescription: 'cancelled' });
+    fireNavigation({
+      type: 'did-fail-load',
+      errorCode: -3,
+      errorDescription: 'cancelled',
+      url: '',
+    });
     fireNavigation({ type: 'did-stop-loading' });
     expect(await settled(second)).toBe('pending');
     for (const event of LOADED) {
@@ -740,7 +766,12 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);
     void wc.loadURL('http://localhost:5173/');
-    fireNavigation({ type: 'did-fail-load', errorCode: -102, errorDescription: 'refused' });
+    fireNavigation({
+      type: 'did-fail-load',
+      errorCode: -102,
+      errorDescription: 'refused',
+      url: '',
+    });
     await flush();
   });
 });

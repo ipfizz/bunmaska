@@ -109,7 +109,7 @@ export const makeLoadCallbacks = (
       (
         _self: Pointer,
         _loadEvent: number,
-        _uri: Pointer,
+        uri: Pointer | null,
         error: Pointer | null,
         _userData: Pointer,
       ): number => {
@@ -121,6 +121,7 @@ export const makeLoadCallbacks = (
           errorCode:
             error === null ? -1 : netErrorOf(domainOf(read.u32(error, 0)), read.i32(error, 4)),
           errorDescription: message === 0 ? '' : new CString(message as Pointer).toString(),
+          url: uri === null ? '' : new CString(uri).toString(),
         });
         onNavigation({ type: 'did-stop-loading' });
         return 0;
