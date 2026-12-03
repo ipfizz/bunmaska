@@ -27,8 +27,10 @@ export type InjectedScriptOptions = {
   readonly domReadyWorld: 'isolated' | 'page' | 'none';
   /** Only where the page world IS the bridge world (Windows), see {@link windowControlsScript}. */
   readonly nativeOpChannel?: boolean;
-  /** A frameless window's drag regions report from the isolated world (macOS), see {@link dragRegionScript}. */
+  /** A frameless window's drag regions report from the isolated world, see {@link dragRegionScript}. */
   readonly isolatedDrag?: boolean;
+  /** With `isolatedDrag`, a press on the window's border resizes it (Linux). */
+  readonly resizeEdges?: boolean;
 };
 
 /**
@@ -48,7 +50,9 @@ export const injectedScripts = (
       generateIsolatedHostSource(channelId),
       ...(options.preloadScript !== undefined ? [options.preloadScript] : []),
       ...(options.domReadyWorld === 'isolated' ? [domReady] : []),
-      ...(options.frame === false && options.isolatedDrag === true ? [dragRegionScript()] : []),
+      ...(options.frame === false && options.isolatedDrag === true
+        ? [dragRegionScript({ resizeEdges: options.resizeEdges === true })]
+        : []),
     ],
     // Where the page world is separate, never put __bunmaska in it: that defeats context isolation.
     page: [

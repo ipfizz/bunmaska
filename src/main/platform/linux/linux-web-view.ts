@@ -1,6 +1,7 @@
 import type { Pointer } from 'bun:ffi';
 import type { NativeNavigationEvent, NativeWindowOptions } from '../native';
 import { injectedScripts } from '../web-scripts';
+import { WINDOW_HANDLER_NAME } from '../window-controls';
 import { GTK_TRUE } from './gtk-ffi';
 import {
   makeCreateCallback,
@@ -9,7 +10,8 @@ import {
   makeNotifyCallback,
   makeWebViewCloseCallback,
 } from './gtk-signals';
-import { createWebViewWithIpc, type WiredWebView } from './webkit-ipc';
+import { runWindowOp } from './linux-frameless';
+import { addIsolatedMessageHandler, createWebViewWithIpc, type WiredWebView } from './webkit-ipc';
 import { registerAllSchemes } from './webkit-uri-scheme';
 import { loadWebKitGtkFFI } from './webkitgtk-ffi';
 
@@ -38,12 +40,20 @@ export const createLinuxWebView = (
       preloadScript: options.preloadScript,
       frame: options.frame,
       domReadyWorld: 'isolated',
+      isolatedDrag: true,
+      resizeEdges: true,
     }),
     onMessage: events.onMessage,
     onDomReady: events.onDomReady,
     ...(relatedView === undefined ? {} : { relatedView }),
   });
-  const { view, registry } = wired;
+  const { view, ucm, registry } = wired;
+  if (options.frame === false) {
+    // WebKitGTK ignores -webkit-app-region, so a frameless window's page reports its presses.
+    addIsolatedMessageHandler(ucm, registry, WINDOW_HANDLER_NAME, (json) =>
+      runWindowOp(view, json),
+    );
+  }
   registerAllSchemes(view, options.protocol);
   const webkit = loadWebKitGtkFFI();
   const settings = webkit.symbols.webkit_web_view_get_settings(view);

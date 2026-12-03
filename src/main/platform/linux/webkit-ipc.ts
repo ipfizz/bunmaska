@@ -14,8 +14,6 @@ import {
   WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
 } from './webkitgtk-ffi';
 
-const SIGNAL = `script-message-received::${IPC_HANDLER_NAME}`;
-
 /** A web view wired for IPC, plus the manager and the signal registry to retain. */
 export type WiredWebView = {
   readonly view: Pointer;
@@ -74,10 +72,27 @@ const addPageWorldScript = (ucm: Pointer, source: string): void => {
 };
 
 /**
+ * `name`'s messages from the ISOLATED world only: page scripts must never reach it, and WebKitGTK
+ * names no posting frame, so an iframe would reach a page-world handler. The signal is connected
+ * BEFORE the handler is registered (documented race).
+ */
+export const addIsolatedMessageHandler = (
+  ucm: Pointer,
+  registry: SignalRegistry,
+  name: string,
+  onMessage: (json: string) => void,
+): void => {
+  registry.connect(ucm, `script-message-received::${name}`, makeScriptMessageCallback(onMessage));
+  loadWebKitGtkFFI().symbols.webkit_user_content_manager_register_script_message_handler(
+    ucm,
+    cstr(name),
+    cstr(PRELOAD_WORLD_NAME),
+  );
+};
+
+/**
  * The user-content-manager is construct-only, so it is fully wired before
- * `g_object_new`, whose varargs MUST end in a real NULL. Each
- * `script-message-received::` signal is connected BEFORE its handler is
- * registered (documented race).
+ * `g_object_new`, whose varargs MUST end in a real NULL.
  */
 export const createWebViewWithIpc = (options: WebViewIpcOptions): WiredWebView => {
   const webkit = loadWebKitGtkFFI();
@@ -89,27 +104,8 @@ export const createWebViewWithIpc = (options: WebViewIpcOptions): WiredWebView =
     'user_content_manager',
   );
 
-  const callback = makeScriptMessageCallback(options.onMessage);
-  registry.connect(ucm, SIGNAL, callback);
-
-  // Isolated world only: page scripts must never reach the `bunmaska` handler.
-  webkit.symbols.webkit_user_content_manager_register_script_message_handler(
-    ucm,
-    cstr(IPC_HANDLER_NAME),
-    cstr(PRELOAD_WORLD_NAME),
-  );
-
-  registry.connect(
-    ucm,
-    `script-message-received::${DOM_READY_HANDLER_NAME}`,
-    makeScriptMessageCallback(() => options.onDomReady()),
-  );
-  // Isolated world: WebKitGTK names no posting frame, and any iframe reaches a page-world handler.
-  webkit.symbols.webkit_user_content_manager_register_script_message_handler(
-    ucm,
-    cstr(DOM_READY_HANDLER_NAME),
-    cstr(PRELOAD_WORLD_NAME),
-  );
+  addIsolatedMessageHandler(ucm, registry, IPC_HANDLER_NAME, options.onMessage);
+  addIsolatedMessageHandler(ucm, registry, DOM_READY_HANDLER_NAME, () => options.onDomReady());
 
   for (const source of options.scripts.isolated) {
     addUserScript(ucm, source);

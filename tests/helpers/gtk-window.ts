@@ -52,6 +52,22 @@ export const requireGtkWindow = (title: string): Pointer => {
 const loadXlib = () =>
   dlopenLinux('libX11.so.6', {
     XOpenDisplay: { args: [FFIType.cstring], returns: FFIType.pointer },
+    // (display, drawable, Window* root, int* x, int* y, unsigned* width, unsigned* height,
+    //  unsigned* border, unsigned* depth) -> Status; x/y are parent-relative (the root, no WM).
+    XGetGeometry: {
+      args: [
+        FFIType.pointer,
+        FFIType.u64,
+        FFIType.pointer,
+        FFIType.pointer,
+        FFIType.pointer,
+        FFIType.pointer,
+        FFIType.pointer,
+        FFIType.pointer,
+        FFIType.pointer,
+      ],
+      returns: FFIType.i32,
+    },
     XInternAtom: { args: [FFIType.pointer, FFIType.cstring, FFIType.i32], returns: FFIType.u64 },
     // (display, window, property, type, format, mode, data, nelements): format-32 data is C longs.
     XChangeProperty: {
@@ -80,21 +96,52 @@ const loadGdkX11 = () =>
 const XA_ATOM = 4n;
 const PROP_MODE_REPLACE = 0;
 
-/** A second X client that sets `_NET_WM_STATE` on `window` the way an EWMH window manager does. */
-export const fakeWindowManager = (
-  window: Pointer,
-): { readonly setHidden: (hidden: boolean) => void; readonly close: () => void } => {
-  const x = loadXlib().symbols;
+/** The X window behind a realized GtkWindow (GDK_BACKEND=x11). */
+export const x11WindowOf = (window: Pointer): bigint => {
   const gdk = loadGdkX11().symbols;
   const surface = gdk.gtk_native_get_surface(window);
   if (surface === null) {
     throw new Error('the window has no GdkSurface yet');
   }
-  const xid = gdk.gdk_x11_surface_get_xid(surface);
-  const display = x.XOpenDisplay(null);
+  return gdk.gdk_x11_surface_get_xid(surface);
+};
+
+/** A second X client, independent of GDK's connection. */
+export const openXClient = (): Pointer => {
+  const display = loadXlib().symbols.XOpenDisplay(null);
   if (display === null) {
-    throw new Error('XOpenDisplay failed for the fake window manager');
+    throw new Error('XOpenDisplay failed for a second X client');
   }
+  return display;
+};
+
+export const closeXClient = (display: Pointer): void => {
+  loadXlib().symbols.XCloseDisplay(display);
+};
+
+/** Where the X server has `xid`, in root coordinates while no window manager reparents it. */
+export const x11Geometry = (
+  display: Pointer,
+  xid: bigint,
+): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } => {
+  const root = new BigUint64Array(1);
+  const x = new Int32Array(1);
+  const y = new Int32Array(1);
+  const width = new Uint32Array(1);
+  const height = new Uint32Array(1);
+  const border = new Uint32Array(1);
+  const depth = new Uint32Array(1);
+  loadXlib().symbols.XGetGeometry(display, xid, root, x, y, width, height, border, depth);
+  return { x: x[0] ?? 0, y: y[0] ?? 0, width: width[0] ?? 0, height: height[0] ?? 0 };
+};
+
+/** A second X client that sets `_NET_WM_STATE` on `window` the way an EWMH window manager does. */
+export const fakeWindowManager = (
+  window: Pointer,
+): { readonly setHidden: (hidden: boolean) => void; readonly close: () => void } => {
+  const x = loadXlib().symbols;
+  const xid = x11WindowOf(window);
+  const display = openXClient();
   const state = x.XInternAtom(display, cstr('_NET_WM_STATE'), 0);
   const hidden = new BigUint64Array([x.XInternAtom(display, cstr('_NET_WM_STATE_HIDDEN'), 0)]);
   return {
@@ -103,7 +150,7 @@ export const fakeWindowManager = (
       x.XSync(display, 0);
     },
     close: () => {
-      x.XCloseDisplay(display);
+      closeXClient(display);
     },
   };
 };

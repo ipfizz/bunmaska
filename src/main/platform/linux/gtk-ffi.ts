@@ -94,6 +94,10 @@ export const GTK_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
   },
+  gtk_window_get_resizable: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
   gtk_window_fullscreen: {
     args: [FFIType.pointer],
     returns: FFIType.void,
@@ -126,6 +130,11 @@ export const GTK_FFI_SYMBOLS = {
   },
   // (printer) -> GtkPrintBackend* (transfer-none).
   gtk_printer_get_backend: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (GtkWidget*) -> GtkNative* (transfer-none): the window a widget is in.
+  gtk_widget_get_native: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },

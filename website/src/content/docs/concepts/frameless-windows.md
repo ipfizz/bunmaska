@@ -33,13 +33,15 @@ Electron uses the `-webkit-app-region: drag` CSS property to mark a draggable re
 .titlebar button { --app-region: no-drag; }  /* ...but not from the buttons */
 ```
 
-Custom properties inherit, so set `--app-region: drag` on the bar and `--app-region: no-drag` on the controls inside it - exactly the cascade you'd get from Electron's app-region. A left-button press anywhere in a `drag` region starts a native window move: on Windows the system move loop (edge-snap, shake-to-minimise and all), on macOS the window server's own drag (`performWindowDragWithEvent:`), reported from Bunmaska's isolated world so page scripts never get a handle to it. A press on a drag region does not start a text selection there.
+Custom properties inherit, so set `--app-region: drag` on the bar and `--app-region: no-drag` on the controls inside it - exactly the cascade you'd get from Electron's app-region. A left-button press anywhere in a `drag` region starts a native window move: on Windows the system move loop (edge-snap, shake-to-minimise and all), on macOS the window server's own drag (`performWindowDragWithEvent:`), on Linux the window manager's (`gdk_toplevel_begin_move`). macOS and Linux report the press from Bunmaska's isolated world, so page scripts never get a handle to it. A press on a drag region does not start a text selection there.
+
+On Linux a resizable frameless window also resizes from its edges, as Electron's does: a press within 5 px of the window's border (16 px along it at a corner) starts the window manager's resize from that edge. The page still sees that press. The cursor does not change over the border.
 
 > Write `--app-region`, not only `-webkit-app-region`: WKWebView on macOS and WebKitGTK ignore the Chromium property, so a page that declares just that one does not drag. Bunmaska mirrors `--app-region` onto `-webkit-app-region` for an engine that does parse it.
 
 ## Window controls
 
-A built-in API is injected into every page of a frameless window - no `ipcMain` handler to write. A framed window gets neither the API nor the `--app-region` mirror, since Electron ignores drag regions there too. Today the API is injected on Windows only; macOS drags from `--app-region` but has no control handlers yet, and Linux gets neither yet:
+A built-in API is injected into every page of a frameless window - no `ipcMain` handler to write. A framed window gets neither the API nor the `--app-region` mirror, since Electron ignores drag regions there too. Today the API is injected on Windows only; macOS and Linux drag from `--app-region` but have no control handlers yet:
 
 ```js
 window.__bunmaska.window.minimize();
@@ -71,6 +73,6 @@ We don't lie in tables - this one is still filling in:
 | --- | :---: | :---: | :---: |
 | **Windows** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> |
 | **macOS** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> coming |
-| **Linux** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> coming | <span class="st st-partial" role="img" aria-label="partial"></span> coming |
+| **Linux** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> coming |
 
-The `--app-region` CSS convention and the `window.__bunmaska.window` API are stable; the macOS/Linux control handlers and Linux drag are wired next. Track them on the [roadmap](/roadmap), and check the [parity matrix](/docs/migrating/parity) for the rest.
+The `--app-region` CSS convention and the `window.__bunmaska.window` API are stable; the macOS/Linux control handlers are wired next. Track them on the [roadmap](/roadmap), and check the [parity matrix](/docs/migrating/parity) for the rest.

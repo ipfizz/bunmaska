@@ -87,6 +87,41 @@ export const GDK_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.i32,
   },
+  // (display) -> GdkSeat* (transfer-none).
+  gdk_display_get_default_seat: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (seat) -> GdkDevice* (transfer-none): the master pointer.
+  gdk_seat_get_pointer: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (surface, device, double* x, double* y, GdkModifierType* mask) -> gboolean; the out-params
+  // are filled whatever it returns.
+  gdk_surface_get_device_position: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.i32,
+  },
+  // (toplevel, device, button, double x, double y /*surface coords*/, guint32 timestamp) -> void
+  gdk_toplevel_begin_move: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.i32, FFIType.f64, FFIType.f64, FFIType.u32],
+    returns: FFIType.void,
+  },
+  // (toplevel, GdkSurfaceEdge edge /*NW=0 .. SE=7*/, device, button, double x, double y,
+  //  guint32 timestamp) -> void
+  gdk_toplevel_begin_resize: {
+    args: [
+      FFIType.pointer,
+      FFIType.i32,
+      FFIType.pointer,
+      FFIType.i32,
+      FFIType.f64,
+      FFIType.f64,
+      FFIType.u32,
+    ],
+    returns: FFIType.void,
+  },
   // (GdkToplevel*) -> GdkToplevelState flags (MINIMIZED = 1 << 0).
   gdk_toplevel_get_state: {
     args: [FFIType.pointer],

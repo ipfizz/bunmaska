@@ -181,12 +181,25 @@ describe('dragRegionScript', () => {
     readonly parentElement?: Target;
   };
 
-  /** Fires one mousedown at `target` with `button` and returns what the script posted. */
-  const mousedown = (target: Target, button = 0): { posted: string[]; prevented: boolean } => {
+  type Press = {
+    readonly button?: number;
+    readonly isTrusted?: boolean;
+    /** Viewport coordinates in a 320x240 viewport; the middle by default. */
+    readonly at?: readonly [number, number];
+    readonly resizeEdges?: boolean;
+  };
+
+  /** Fires one mousedown at `target` and returns what the script posted. */
+  const mousedown = (
+    target: Target,
+    press: Press = {},
+  ): { posted: string[]; prevented: boolean } => {
     const posted: string[] = [];
     let listener: (event: unknown) => void = () => undefined;
     let prevented = false;
     const window = {
+      innerWidth: 320,
+      innerHeight: 240,
       webkit: {
         messageHandlers: { [WINDOW_HANDLER_NAME]: { postMessage: (m: string) => posted.push(m) } },
       },
@@ -197,13 +210,18 @@ describe('dragRegionScript', () => {
       },
     };
     const getComputedStyle = (el: Target) => ({ getPropertyValue: () => el.region ?? '' });
-    new Function('window', 'document', 'getComputedStyle', dragRegionScript())(
+    const script = dragRegionScript({ resizeEdges: press.resizeEdges === true });
+    new Function('window', 'document', 'getComputedStyle', script)(
       window,
       document,
       getComputedStyle,
     );
+    const [clientX, clientY] = press.at ?? [160, 120];
     listener({
-      button,
+      button: press.button ?? 0,
+      isTrusted: press.isTrusted ?? true,
+      clientX,
+      clientY,
       target,
       preventDefault: () => {
         prevented = true;
@@ -221,9 +239,35 @@ describe('dragRegionScript', () => {
     expect(mousedown({ nodeType: 3, parentElement: bar }).posted).toHaveLength(1);
   });
 
-  test('a no-drag child, another button or plain content never moves it', () => {
+  test('a no-drag child, another button, a scripted press or plain content never moves it', () => {
     expect(mousedown({ nodeType: 1, region: 'no-drag' }).posted).toEqual([]);
-    expect(mousedown({ nodeType: 1, region: 'drag' }, 2).posted).toEqual([]);
+    expect(mousedown({ nodeType: 1, region: 'drag' }, { button: 2 }).posted).toEqual([]);
+    expect(mousedown({ nodeType: 1, region: 'drag' }, { isTrusted: false }).posted).toEqual([]);
     expect(mousedown({ nodeType: 1 }).posted).toEqual([]);
+  });
+
+  test("with resizeEdges a press on the viewport's 5 px border resizes from that edge", () => {
+    const at = (x: number, y: number) =>
+      mousedown({ nodeType: 1 }, { resizeEdges: true, at: [x, y] });
+    expect(at(2, 120)).toEqual({
+      posted: [JSON.stringify({ op: 'resize', edge: 'w', drag: false })],
+      prevented: true,
+    });
+    expect(at(317, 237).posted).toEqual([
+      JSON.stringify({ op: 'resize', edge: 'se', drag: false }),
+    ]);
+    // Electron's corners reach 16 px along each edge.
+    expect(at(10, 2).posted).toEqual([JSON.stringify({ op: 'resize', edge: 'nw', drag: false })]);
+    expect(at(160, 120).posted).toEqual([]);
+  });
+
+  test('a border press on a drag region carries the drag, for a window that cannot resize', () => {
+    expect(
+      mousedown({ nodeType: 1, region: 'drag' }, { resizeEdges: true, at: [160, 2] }).posted,
+    ).toEqual([JSON.stringify({ op: 'resize', edge: 'n', drag: true })]);
+  });
+
+  test('without resizeEdges the border is ordinary content', () => {
+    expect(mousedown({ nodeType: 1 }, { at: [2, 120] }).posted).toEqual([]);
   });
 });
