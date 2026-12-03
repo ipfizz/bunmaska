@@ -94,7 +94,7 @@ Native parent, child and modal windows (`parent` / `modal` constructor options) 
 
 ### `webContents` (core)
 
-Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do, with one gap: on Windows a script of several statements still needs `'unsafe-eval'` (one expression never does).
+Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do. On Windows that needs a WinCairo engine with `WKPageCallAsyncJavaScript` (the shipped one has it); with an older engine a script of several statements still needs `'unsafe-eval'` (one expression never does).
 
 `will-navigate` fires for a main-frame navigation the page starts and `event.preventDefault()` keeps the page, on every OS, so Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation) works. macOS and Blink ask before the request goes out; Linux and Windows as the load starts, stopping a refused page before it runs, and they also ask about history steps. `did-start-navigation`, `page-title-updated` and `destroyed` fire as in Electron, `did-fail-load` passes the URL that failed and Chromium's error codes, and `getURL()` is the committed URL, never one still loading. The page's `window.close()` closes its window (a `close` listener can veto it); on Windows that is unverified.
 

@@ -9,7 +9,12 @@ import { WindowsWebView } from '../../../../../src/main/platform/windows/windows
 const createContents = (frame?: boolean, protocol?: NativeProtocol) => {
   const evaluated: string[] = [];
   const page = 0x5000 as unknown as Pointer;
-  const stubView = { evaluateJavaScript: (code: string) => evaluated.push(code), page: () => page };
+  // An engine without WKPageCallAsyncJavaScript: executeJavaScript takes the page-world channel.
+  const stubView = {
+    evaluateJavaScript: (code: string) => evaluated.push(code),
+    page: () => page,
+    nativeEvaluation: () => undefined,
+  };
   const create = spyOn(WindowsWebView, 'create').mockImplementation(
     () => stubView as unknown as WindowsWebView,
   );

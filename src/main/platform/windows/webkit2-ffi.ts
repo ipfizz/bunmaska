@@ -51,8 +51,8 @@ const WEBKIT2_SYMBOLS = {
   WKPageCanGoForward: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCopyActiveURL: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKPageCopyTitle: { args: [FFIType.ptr], returns: FFIType.ptr },
-  // (page, script, void* context, completion): both NULL; executeJavaScript results
-  // return out-of-band over a script message (D022b).
+  // (page, script, void* context, completion(WKTypeRef result, WKErrorRef, void* context)); this
+  // build hands a throw back as a NULL result and a NULL error, as it does `undefined`.
   WKPageEvaluateJavaScriptInMainFrame: {
     args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
     returns: FFIType.void,
@@ -200,6 +200,30 @@ export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional
     // (page, const WKPageStateClientBase*); NULL clears it.
     pageState: bind({
       WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+    }),
+    // Native page-world evaluation (windows-evaluate.ts), which a page's CSP never governs.
+    evaluate: bind({
+      // (page, script, WKDictionaryRef arguments, WKFrameInfoRef frame, context, completion); NULL
+      // arguments would run the script as a program, not as an async function body.
+      WKPageCallAsyncJavaScript: {
+        args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+        returns: FFIType.void,
+      },
+      // (const WKStringRef* keys, const WKTypeRef* values, size_t count)
+      WKDictionaryCreate: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.ptr },
+      WKDoubleGetTypeID: { args: [], returns: FFIType.u32 },
+      WKDoubleGetValue: { args: [FFIType.ptr], returns: FFIType.f64 },
+      WKBooleanGetTypeID: { args: [], returns: FFIType.u32 },
+      WKBooleanGetValue: { args: [FFIType.ptr], returns: FFIType.bool },
+      WKUInt64GetTypeID: { args: [], returns: FFIType.u32 },
+      WKUInt64GetValue: { args: [FFIType.ptr], returns: FFIType.u64 },
+      WKArrayGetTypeID: { args: [], returns: FFIType.u32 },
+      WKArrayGetSize: { args: [FFIType.ptr], returns: FFIType.u64 },
+      WKArrayGetItemAtIndex: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.ptr },
+      WKDictionaryGetTypeID: { args: [], returns: FFIType.u32 },
+      // (dictionary) -> WKArrayRef of its WKString keys, +1.
+      WKDictionaryCopyKeys: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKDictionaryGetItemForKey: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
     }),
     // The app's own data store (windows-data-store.ts).
     dataStore: bind({

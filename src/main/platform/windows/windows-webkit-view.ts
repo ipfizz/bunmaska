@@ -10,6 +10,7 @@ import { createNativeChildHost, ensureOleInitialized } from './windows-native-wi
 import { windowScale } from './windows-screen';
 import { netErrorOf } from '../webkit-net-errors';
 import { appDataStore } from './windows-data-store';
+import { nativeEvaluation } from './windows-evaluate';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
 import { clearUIClient, setupUIClient, type UIClientSinks } from './windows-ui-client';
 
@@ -332,6 +333,11 @@ export class WindowsWebView {
     return this.#page;
   }
 
+  /** @internal WebKit's CSP-proof evaluation calls, `undefined` on an engine without them. */
+  nativeEvaluation(): ReturnType<typeof nativeEvaluation> {
+    return nativeEvaluation();
+  }
+
   /** Navigate to a URL (http/https/file/about). */
   loadURL(url: string): void {
     const urlRef = wkUrl(url);
@@ -349,7 +355,7 @@ export class WindowsWebView {
     wkRelease(baseRef);
   }
 
-  /** Evaluate JS in the page world, fire-and-forget (results return out-of-band). */
+  /** Evaluate JS in the page world, fire-and-forget. */
   evaluateJavaScript(code: string): void {
     const codeRef = wkString(code);
     loadWebKit2().symbols.WKPageEvaluateJavaScriptInMainFrame(this.#page, codeRef, null, null);

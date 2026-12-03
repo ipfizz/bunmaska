@@ -21,6 +21,7 @@ import {
   injectedScripts,
 } from '../web-scripts';
 import { WINDOW_HANDLER_NAME } from '../window-controls';
+import { callAsyncInPage, evaluateInPage } from './windows-evaluate';
 import { WindowsWebView } from './windows-webkit-view';
 
 const log = createLogger('windows-web-contents');
@@ -46,6 +47,7 @@ export class WindowsWebContents implements NativeWebContents {
   #willNavigate: ((url: string) => boolean) | undefined;
   #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
   #popupWindow: PopupWindowFactory | undefined;
+  #destroyed = false;
 
   /** `popupConfiguration` is the one createNewPage passed for a window.open popup. */
   constructor(
@@ -201,9 +203,21 @@ export class WindowsWebContents implements NativeWebContents {
     return this.#webView.canGoForward();
   }
 
-  /** No native program run here: under a CSP without 'unsafe-eval' only one expression runs. */
+  /**
+   * Through WebKit's own calls, which a page's CSP never governs; an engine without them (and a
+   * destroyed view) uses the page-world channel, where a strict CSP runs one expression only.
+   */
   executeJavaScript(code: string): Promise<unknown> {
-    return runExec(code, (body) => this.#exec.callAsync(body));
+    const api = this.#destroyed ? undefined : this.#webView.nativeEvaluation();
+    if (api === undefined) {
+      return runExec(code, (body) => this.#exec.callAsync(body));
+    }
+    const page = this.#webView.page();
+    return runExec(
+      code,
+      (body) => callAsyncInPage(api, page, body),
+      (program) => evaluateInPage(api, page, program),
+    );
   }
 
   // Engine-blocked on WinCairo: the UI-process WK2 C API on this build exports no
@@ -286,6 +300,7 @@ export class WindowsWebContents implements NativeWebContents {
 
   /** @internal Reject pending execs and blank the view. Called on window close. */
   dispose(): void {
+    this.#destroyed = true;
     this.#exec.destroy();
     this.#webView.dispose();
   }
