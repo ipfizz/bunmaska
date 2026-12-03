@@ -51,9 +51,26 @@ export const registerWindowClass = (
   dv.setBigUint64(40, handles.cursor ?? 0n, true); // hCursor
   dv.setBigUint64(48, handles.background ?? 0n, true); // hbrBackground
   const className = wstr(name);
+  // Only the struct holds this pointer, so nothing else keeps the name alive through the call.
+  liveClassNames.add(className);
   dv.setBigUint64(64, BigInt(ptr(className)), true); // lpszClassName
   dv.setBigUint64(72, handles.smallIcon ?? 0n, true); // hIconSm
   if (user32.RegisterClassExW(ptr(wc)) === 0) {
     throw new FFIError(`RegisterClassExW failed for ${name}`);
   }
+};
+
+/** Class names registered this process; Windows copies each one, so a handful stay referenced. */
+const liveClassNames = new Set<Uint8Array>();
+
+/** A native `RECT` at `offset` of a view built BEFORE the native call wrote into its array. */
+export const readRectView = (view: DataView, offset: number): Rect => {
+  const left = view.getInt32(offset, true);
+  const top = view.getInt32(offset + 4, true);
+  return {
+    x: left,
+    y: top,
+    width: view.getInt32(offset + 8, true) - left,
+    height: view.getInt32(offset + 12, true) - top,
+  };
 };
