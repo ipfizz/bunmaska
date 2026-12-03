@@ -4,7 +4,7 @@ import type { NativeNavigationEvent, NativeWindow, WindowEventType } from '../pl
 import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import type { BrowserWindow } from './browser-window';
-import { installWindowResolver, type PopupTarget } from './menu';
+import { installWindowResolver, type PopupTarget } from './menu-popup';
 import { session } from './session';
 import type { WebContents } from './web-contents';
 import { installChildWindowOpener } from './window-open';

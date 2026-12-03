@@ -1,66 +1,28 @@
 import { EventEmitter } from 'node:events';
-import { BunmaskaError, InvalidArgumentError } from '../../common/errors';
+import { BunmaskaError } from '../../common/errors';
 import { service } from '../platform/index';
-import type { MenuWindowAction, NativeMenuItemSpec } from '../platform/services';
+import type { NativeMenuItemSpec } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
+import {
+  currentWindowResolver,
+  type MenuPopupOptions,
+  type PopupTarget,
+  resolvePopupTarget,
+} from './menu-popup';
+import {
+  isMacroRole,
+  isRole,
+  MACRO_ROLE_SUBMENUS,
+  type MenuMacroRole,
+  type MenuRole,
+  quitApp,
+  ROLE_DEFAULTS,
+  ROLE_NAMES,
+  type UnsupportedRole,
+} from './menu-roles';
 import type { NativeImage } from './native-image';
 
 export type MenuItemType = 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
-
-/** Electron's `MenuItem.role`: a default label, accelerator and native action (D035, D039). */
-export type MenuRole =
-  | 'undo'
-  | 'redo'
-  | 'cut'
-  | 'copy'
-  | 'paste'
-  | 'pasteAndMatchStyle'
-  | 'delete'
-  | 'selectAll'
-  | 'minimize'
-  | 'close'
-  | 'zoom'
-  | 'quit'
-  | 'togglefullscreen'
-  | 'about'
-  | 'hide'
-  | 'hideOthers'
-  | 'unhide';
-
-/** A role that expands into a standard submenu. */
-export type MenuMacroRole = 'editMenu' | 'windowMenu'; // ponytail: no appMenu/fileMenu/viewMenu; unknown roles degrade to plain items
-
-/** Electron's other roles: typed so templates compile, they degrade to plain items. */
-type UnsupportedRole =
-  | 'reload'
-  | 'forceReload'
-  | 'toggleDevTools'
-  | 'resetZoom'
-  | 'zoomIn'
-  | 'zoomOut'
-  | 'toggleSpellChecker'
-  | 'window'
-  | 'help'
-  | 'services'
-  | 'showSubstitutions'
-  | 'toggleSmartQuotes'
-  | 'toggleSmartDashes'
-  | 'toggleTextReplacement'
-  | 'startSpeaking'
-  | 'stopSpeaking'
-  | 'front'
-  | 'appMenu'
-  | 'fileMenu'
-  | 'viewMenu'
-  | 'shareMenu'
-  | 'recentDocuments'
-  | 'toggleTabBar'
-  | 'selectNextTab'
-  | 'selectPreviousTab'
-  | 'showAllTabs'
-  | 'mergeAllWindows'
-  | 'clearRecentDocuments'
-  | 'moveTabToNewWindow';
 
 export type MenuItemOptions = {
   readonly label?: string;
@@ -98,119 +60,6 @@ export type MenuItemClick = (
   window: BrowserWindow | undefined,
   event: { readonly triggeredByAccelerator?: boolean },
 ) => void;
-
-/**
- * macOS runs a role through its first-responder selector (D035); `editingCommand` or
- * `windowAction` drive Linux (D039); Windows runs only `windowAction`, its editing roles are inert.
- */
-const ROLE_DEFAULTS: Record<
-  MenuRole,
-  {
-    label: string;
-    accelerator?: string;
-    editingCommand?: string;
-    windowAction?: MenuWindowAction;
-  }
-> = {
-  undo: {
-    label: 'Undo',
-    accelerator: 'CommandOrControl+Z',
-    editingCommand: 'Undo',
-  },
-  redo: {
-    label: 'Redo',
-    accelerator: 'Shift+CommandOrControl+Z',
-    editingCommand: 'Redo',
-  },
-  cut: {
-    label: 'Cut',
-    accelerator: 'CommandOrControl+X',
-    editingCommand: 'Cut',
-  },
-  copy: {
-    label: 'Copy',
-    accelerator: 'CommandOrControl+C',
-    editingCommand: 'Copy',
-  },
-  paste: {
-    label: 'Paste',
-    accelerator: 'CommandOrControl+V',
-    editingCommand: 'Paste',
-  },
-  pasteAndMatchStyle: {
-    label: 'Paste and Match Style',
-    accelerator: 'Option+Shift+CommandOrControl+V',
-    editingCommand: 'PasteAsPlainText',
-  },
-  delete: { label: 'Delete', editingCommand: 'Delete' },
-  selectAll: {
-    label: 'Select All',
-    accelerator: 'CommandOrControl+A',
-    editingCommand: 'SelectAll',
-  },
-  minimize: {
-    label: 'Minimize',
-    accelerator: 'CommandOrControl+M',
-    windowAction: 'minimize',
-  },
-  close: {
-    label: 'Close Window',
-    accelerator: 'CommandOrControl+W',
-    windowAction: 'close',
-  },
-  zoom: { label: 'Zoom', windowAction: 'zoom' },
-  quit: { label: 'Quit', accelerator: 'CommandOrControl+Q' },
-  togglefullscreen: {
-    label: 'Toggle Full Screen',
-    accelerator: 'Control+Command+F',
-    windowAction: 'togglefullscreen',
-  },
-  about: { label: 'About' },
-  hide: { label: 'Hide', accelerator: 'Command+H' },
-  hideOthers: {
-    label: 'Hide Others',
-    accelerator: 'Command+Alt+H',
-  },
-  unhide: { label: 'Show All' },
-};
-
-/** Electron's defaults, minus the deferred items. */
-const MACRO_ROLE_SUBMENUS: Record<
-  MenuMacroRole,
-  { readonly label: string; readonly submenu: ReadonlyArray<MenuItemOptions> }
-> = {
-  editMenu: {
-    label: 'Edit',
-    submenu: [
-      { role: 'undo' },
-      { role: 'redo' },
-      { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'pasteAndMatchStyle' },
-      { role: 'delete' },
-      { role: 'selectAll' },
-    ],
-  },
-  windowMenu: {
-    label: 'Window',
-    submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'close' }],
-  },
-};
-
-const isMacroRole = (role: string): role is MenuMacroRole =>
-  Object.hasOwn(MACRO_ROLE_SUBMENUS, role);
-
-const isRole = (role: string): role is MenuRole => Object.hasOwn(ROLE_DEFAULTS, role);
-
-/** Electron matches roles case-insensitively. */
-const ROLE_NAMES = new Map(
-  [...Object.keys(ROLE_DEFAULTS), ...Object.keys(MACRO_ROLE_SUBMENUS)].map((r) => [
-    r.toLowerCase(),
-    r,
-  ]),
-);
 
 export class MenuItem {
   readonly label: string;
@@ -273,7 +122,7 @@ const activate = (item: MenuItem, siblings: readonly MenuItem[]): void => {
     }
   }
   // ponytail: Linux/Windows menu bars show the old check mark until the next setApplicationMenu; re-realize them here
-  item.click?.(item, windowResolver?.focusedWindow(), {});
+  item.click?.(item, currentWindowResolver()?.focusedWindow(), {});
 };
 
 const toSpecs = (items: readonly MenuItem[]): NativeMenuItemSpec[] =>
@@ -303,7 +152,7 @@ const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSp
   }
   // macOS routes terminate: through the app delegate; elsewhere the quit role has no native command.
   if (item.role === 'quit') {
-    return { ...base, onClick: () => quitHandler?.() };
+    return { ...base, onClick: quitApp };
   }
   // A role wins over a click: one native item cannot run both (D035).
   const checkable = item.type === 'checkbox' || item.type === 'radio';
@@ -314,73 +163,6 @@ const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSp
     return { ...base, onClick: () => activate(item, siblings) };
   }
   return base;
-};
-
-export type MenuPopupOptions = {
-  /** Defaults to the focused, else most-recent, window. */
-  readonly window?: BrowserWindow;
-  /** Content-relative; defaults to 0, not the mouse position (D040). */
-  readonly x?: number;
-  /** Content-relative; defaults to 0, not the mouse position (D040). */
-  readonly y?: number;
-};
-
-export type PopupTarget = {
-  popupMenu(menuHandle: bigint, x: number, y: number): void;
-  closePopupMenu(): void;
-};
-
-/** Installed by browser-window at load: a runtime import of it here would be a cycle. */
-export type WindowResolver = {
-  focused(): PopupTarget | undefined;
-  mostRecent(): PopupTarget | undefined;
-  /** `undefined` when `window` is not a known open window. */
-  resolve(window: unknown): PopupTarget | undefined;
-  /** The window handed to `MenuItem.click`. */
-  focusedWindow(): BrowserWindow | undefined;
-};
-
-let windowResolver: WindowResolver | undefined;
-
-let quitHandler: (() => void) | undefined;
-
-/** Called by `app` at load so the quit role can run `app.quit()` without an import cycle. @internal */
-export const installQuitHandler = (handler: () => void): void => {
-  quitHandler = handler;
-};
-
-let installedResolver: WindowResolver | undefined;
-
-/** Called once at load by the BrowserWindow module. */
-export const installWindowResolver = (resolver: WindowResolver): void => {
-  installedResolver = resolver;
-  windowResolver = resolver;
-};
-
-/** `undefined` restores the BrowserWindow module's resolver. @internal */
-export const setWindowResolverForTesting = (fake: WindowResolver | undefined): void => {
-  windowResolver = fake ?? installedResolver;
-};
-
-/** Explicit → focused → most-recent → throw. @internal */
-export const resolvePopupTarget = (
-  options: MenuPopupOptions | undefined,
-  resolver: WindowResolver,
-): PopupTarget => {
-  if (options?.window !== undefined) {
-    const target = resolver.resolve(options.window);
-    if (target === undefined) {
-      throw new InvalidArgumentError('Menu.popup: the given window is not an open BrowserWindow');
-    }
-    return target;
-  }
-  const target = resolver.focused() ?? resolver.mostRecent();
-  if (target === undefined) {
-    throw new InvalidArgumentError(
-      'Menu.popup: no window option and no open window to anchor the popup',
-    );
-  }
-  return target;
 };
 
 export class Menu extends EventEmitter {
@@ -431,6 +213,7 @@ export class Menu extends EventEmitter {
 
   /** Blocks on macOS and Windows (a native tracking loop, D040, D020-safe); returns at once on Linux. */
   popup(options?: MenuPopupOptions): void {
+    const windowResolver = currentWindowResolver();
     if (windowResolver === undefined) {
       throw new BunmaskaError('Menu.popup is unavailable: no window backend installed');
     }
@@ -441,6 +224,7 @@ export class Menu extends EventEmitter {
 
   /** Where `popup` blocks, only useful re-entrantly, e.g. from an item's own click. */
   closePopup(window?: BrowserWindow): void {
+    const windowResolver = currentWindowResolver();
     const target =
       window !== undefined
         ? windowResolver?.resolve(window)

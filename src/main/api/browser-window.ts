@@ -19,7 +19,8 @@ import {
   forwardWindowEvents,
   installWindowWiring,
 } from './browser-window-wiring';
-import type { Menu, PopupTarget } from './menu';
+import type { Menu } from './menu';
+import type { PopupTarget } from './menu-popup';
 import {
   type LoadFileOptions,
   markWebContentsDestroyed,

@@ -50,9 +50,11 @@ export {
   type MenuItemOptions,
   type MenuItemOptions as MenuItemConstructorOptions,
   type MenuItemType,
+} from './api/menu';
+export {
   type MenuPopupOptions,
   type MenuPopupOptions as PopupOptions,
-} from './api/menu';
+} from './api/menu-popup';
 export { NativeImage, nativeImage } from './api/native-image';
 export { nativeTheme, type NativeTheme } from './api/native-theme';
 export { Notification, type NotificationOptions } from './api/notification';

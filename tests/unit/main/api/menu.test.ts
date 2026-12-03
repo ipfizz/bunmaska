@@ -5,13 +5,15 @@ import {
   Menu,
   MenuItem,
   realizeMenu,
-  type PopupTarget,
   resetApplicationMenuForTesting,
-  resolvePopupTarget,
-  installQuitHandler,
   setMenuRealizerForTesting,
-  setWindowResolverForTesting,
 } from '../../../../src/main/api/menu';
+import {
+  type PopupTarget,
+  resolvePopupTarget,
+  setWindowResolverForTesting,
+} from '../../../../src/main/api/menu-popup';
+import { installQuitHandler } from '../../../../src/main/api/menu-roles';
 import type { MenuRealizer, NativeMenuItemSpec } from '../../../../src/main/platform/services';
 
 let realized: ReadonlyArray<NativeMenuItemSpec> | undefined;

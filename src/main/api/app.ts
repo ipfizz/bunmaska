@@ -9,7 +9,8 @@ import { localeCountryCode } from './app-locale';
 import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
 import { type Dock, displayBadgeCount, getDock } from './app-desktop';
-import { installQuitHandler, Menu } from './menu';
+import { Menu } from './menu';
+import { installQuitHandler } from './menu-roles';
 import { engineUserAgent, nativeApp } from '../native-app';
 import {
   exitAfterAppHandOff,
