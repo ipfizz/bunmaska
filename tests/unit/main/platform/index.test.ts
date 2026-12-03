@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,30 +35,22 @@ afterEach(() => {
 });
 
 describe('createNativeApplication dispatcher', () => {
-  it("routes 'linux' to the Linux backend without dlopen", () => {
-    setPlatform('linux');
+  // Members only one backend has, so a branch routed to the wrong backend fails here.
+  test.each([
+    ['darwin', { appKit: true, aboutPanel: true }],
+    ['linux', { appKit: false, aboutPanel: true }],
+    ['win32', { appKit: false, aboutPanel: false }],
+  ])("routes '%s' to its own backend without dlopen", (platform, expected) => {
+    setPlatform(platform);
     const app = createNativeApplication();
-    expect(app).toBeDefined();
-    expect(typeof app.start).toBe('function');
-    expect(typeof app.createWindow).toBe('function');
-    expect(typeof app.quit).toBe('function');
+    expect({
+      appKit: app.appKit !== undefined,
+      aboutPanel: typeof app.showAboutPanel === 'function',
+    }).toEqual(expected);
+    expect(app.setUserDataPath).toBeUndefined();
   });
 
-  it("routes 'darwin' to the macOS backend", () => {
-    setPlatform('darwin');
-    const app = createNativeApplication();
-    expect(app).toBeDefined();
-    expect(typeof app.createWindow).toBe('function');
-  });
-
-  it("routes 'win32' to the Windows backend without dlopen", () => {
-    setPlatform('win32');
-    const app = createNativeApplication();
-    expect(app).toBeDefined();
-    expect(typeof app.createWindow).toBe('function');
-  });
-
-  it('throws UnsupportedPlatformError for an unrecognised platform', () => {
+  test('throws UnsupportedPlatformError for an unrecognised platform', () => {
     setPlatform('freebsd');
     expect(() => createNativeApplication()).toThrow(UnsupportedPlatformError);
   });
