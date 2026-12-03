@@ -475,6 +475,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`ready-to-show` fires when the first page's document is ready**, not at its first paint, which a hidden WebKit page never does.
 - **A page's `window.close()` asks the window's `close` listeners first**; Electron closes without asking.
 - **A page without a `<title>` leaves the window's title as it was**; Electron names a `file:` page after its file.
+- **macOS: main-process timers and I/O pause while AppKit runs a loop of its own.** Bun's event loop and AppKit share one thread, so while the user holds a menu open, live-resizes a window, or a `Menu.popup` or a `dialog` is up, your `setTimeout`/`setInterval` callbacks, socket and child-process data wait until it closes. Native callbacks still run (a menu click, a message from the page), but whatever they `await` waits too. While nothing happens on screen, main-process timers fire with up to ~125 ms granularity (see the [changelog](/docs/changelog)). Electron keeps Node's loop running in both cases. Work that must not stall belongs in a Bun `Worker`.
 
 ## Accepted but ignored, or refused
 
