@@ -4,7 +4,11 @@ import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { fileURLToPath } from 'node:url';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
-import { decidePermissionRequest, session } from '../../../../src/main/api/session';
+import {
+  decidePermissionRequest,
+  resetSessionForTesting,
+  session,
+} from '../../../../src/main/api/session';
 import {
   markWebContentsDestroyed,
   resetWebContentsIdsForTesting,
@@ -367,8 +371,13 @@ describe('WebContents after destroy', () => {
 });
 
 describe('WebContents.setUserAgent / getUserAgent', () => {
-  test('defaults to an empty override', () => {
-    expect(new WebContents(makeFakeNative().native).getUserAgent()).toBe('');
+  test("is the session's until set", () => {
+    session.defaultSession.setUserAgent('Session/1.0');
+    try {
+      expect(new WebContents(makeFakeNative().native).getUserAgent()).toBe('Session/1.0');
+    } finally {
+      resetSessionForTesting(session.defaultSession);
+    }
   });
 
   test('setUserAgent applies natively and updates getUserAgent', () => {
