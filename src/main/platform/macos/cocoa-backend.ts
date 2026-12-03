@@ -1,4 +1,4 @@
-import { FFIType, ptr } from 'bun:ffi';
+import { FFIType } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { isDevRestart } from '../../dev-reload';
@@ -50,7 +50,6 @@ import {
   msgSendPtr3,
   msgSendPtr4,
   msgSendPtrI64U8Ptr,
-  msgSendPtrI64,
   msgSendPtrPtr,
   msgSendPtrReturnsU8,
   msgSendRectU8,
@@ -62,7 +61,7 @@ import {
 import { nsDataToBytes } from './cocoa-native-image';
 import { createNavigationDelegate } from './cocoa-navigation-delegate';
 import { createMacOSDrain } from './cocoa-run-loop';
-import { primaryDisplayHeight } from './cocoa-screen';
+import { primaryDisplayHeight, readBoxed } from './cocoa-screen';
 import { createScriptMessageHandler } from './cocoa-script-message-handler';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
@@ -626,24 +625,14 @@ class MacOSWindow implements NativeWindow {
   }
 
   /**
-   * The FRAME rect, top-left global. `-frame` returns a struct by value (D018), so
-   * it is read through KVC into an out buffer. Unlike the window-server list, this
-   * is current right after setFrame: and for a never-shown window.
+   * The FRAME rect, top-left global. Unlike the window-server list, this is current
+   * right after setFrame: and for a never-shown window.
    */
   #frame(): Rect {
     if (this.#tornDown) {
       return { x: 0, y: 0, width: 0, height: 0 };
     }
-    const rt = cocoa();
-    const value = msgSendPtr(this.#window, rt.selectors.get('valueForKey:'), nsString('frame'));
-    const out = new Float64Array(4);
-    msgSendPtrI64(
-      value,
-      rt.selectors.get('getValue:size:'),
-      BigInt(ptr(out)),
-      BigInt(out.byteLength),
-    );
-    const [x = 0, y = 0, width = 0, height = 0] = out;
+    const [x = 0, y = 0, width = 0, height = 0] = readBoxed(this.#window, 'frame', 4);
     return { x, y: primaryDisplayHeight() - y - height, width, height };
   }
 
@@ -678,7 +667,7 @@ class MacOSWindow implements NativeWindow {
 
   setMinimumSize(width: number, height: number): void {
     // NSSize shares the NSPoint/NSSize 2-double ABI used by msgSendSize.
-    msgSendSize(this.#window, cocoa().selectors.get('setContentMinSize:'), width, height);
+    msgSendSize(this.#window, cocoa().selectors.get('setMinSize:'), width, height);
   }
 
   center(): void {
@@ -999,6 +988,19 @@ const attachWebKitView = (
   };
 };
 
+/** The size of `window`'s content view: the frame less the title bar. */
+export const contentSize = (
+  window: Handle,
+): { readonly width: number; readonly height: number } => {
+  const rt = cocoa();
+  const [, , width = 0, height = 0] = readBoxed(
+    rt.msgSend(window, rt.selectors.get('contentView')),
+    'bounds',
+    4,
+  );
+  return { width, height };
+};
+
 /** An NSWindow (style, placement, delegate, close choreography) around the view `attach` builds. */
 export const createMacOSWindow = (
   options: NativeWindowOptions,
@@ -1007,14 +1009,19 @@ export const createMacOSWindow = (
   const rt = cocoa();
   const windowClass =
     options.frame === false ? ensureFramelessWindowClass() : rt.classes.get('NSWindow');
+  const size: readonly [number, number, number, number] = [0, 0, options.width, options.height];
   const window = msgSendInitWithContentRect(
     rt.msgSend(windowClass, rt.selectors.get('alloc')),
     rt.selectors.get('initWithContentRect:styleMask:backing:defer:'),
-    [0, 0, options.width, options.height],
+    size,
     BigInt(computeWindowStyleMask(styleFromOptions(options))),
     NS_BACKING_STORE_BUFFERED,
     false,
   );
+  // Electron's width and height are the frame's, title bar included, unless useContentSize.
+  if (options.frame !== false && options.useContentSize !== true) {
+    msgSendRectU8(window, rt.selectors.get('setFrame:display:'), size, false);
+  }
 
   // releasedWhenClosed:YES (the default) frees the window under our handle on
   // close; releaseNative balances our +1 instead.

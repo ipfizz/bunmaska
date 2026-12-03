@@ -28,8 +28,9 @@ Creates a new window. All options are optional; unspecified options fall back to
 
 The supported `options` are a deliberately small subset of Electron's `BrowserWindowConstructorOptions`:
 
-- `width` number - content width in pixels. Default `800`.
-- `height` number - content height in pixels. Default `600`.
+- `width` number - the window's outer width in pixels, frame included, as in Electron. Default `800`.
+- `height` number - the window's outer height in pixels, title bar included. Default `600`.
+- `useContentSize` boolean - _macOS:_ `width` and `height` size the web page instead of the window, as in Electron. A frameless window's page is the whole window either way. Linux always sizes the content area (GTK4 does not report the frame), and Windows always sizes the outer window. Default `false`.
 - `title` string - initial window title. Default: the app's name (`app.getName()`), as in Electron. A page's `<title>` replaces it, see [`page-title-updated`](#event-page-title-updated).
 - `show` boolean - show the window immediately on creation. Default `true`.
 - `resizable` boolean - whether the user can resize the window. Default `true`.
@@ -201,7 +202,7 @@ if (!win.isResizable()) { /* ... */ }
 
 `setMinimumSize(width: number, height: number): void`
 
-Constrains the window's minimum content size, on all three platforms (Windows enforces it through `WM_GETMINMAXINFO`).
+Constrains the window's minimum size, frame included, as in Electron (Windows enforces it through `WM_GETMINMAXINFO`). _Linux_ constrains the content size.
 
 ```ts
 win.setMinimumSize(400, 300);

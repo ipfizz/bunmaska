@@ -179,7 +179,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       });
       expect(win.isVisible()).toBe(true);
       expect(win.getTitle()).toBe('Bunmaska Test');
-      expect(win.getBounds().width).toBe(480);
+      expect(win.getBounds()).toMatchObject({ width: 480, height: 320 });
       win.destroy();
     } finally {
       app.quit();
@@ -215,17 +215,67 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       );
       const bounds = win.getBounds();
       expect(bounds.x).toBeGreaterThan(0);
-      expect(bounds.width).toBe(320);
-      expect(bounds.height).toBeGreaterThan(content.height);
+      expect([bounds.width, bounds.height]).toEqual([320, 240]);
+      expect(content.height).toBeLessThan(240);
       win.setPosition(100, 120);
       expect(win.getBounds()).toEqual({ ...bounds, x: 100, y: 120 });
       win.center();
       expect(win.getBounds()).toEqual(bounds);
-      expect(
-        kvcRect(
-          cocoa().msgSend(nsWindowTitled('hidden-frame'), cocoa().selectors.get('contentView')),
-        ).height,
-      ).toBe(240);
+      win.setSize(320, 240);
+      expect(win.getBounds()).toEqual(bounds);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
+  test('useContentSize sizes the page, and a frameless window is its content', () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const contentHeight = (title: string): number =>
+        kvcRect(cocoa().msgSend(nsWindowTitled(title), cocoa().selectors.get('contentView')))
+          .height;
+      const sized = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 'content-size',
+        show: false,
+        useContentSize: true,
+      });
+      expect(contentHeight('content-size')).toBe(240);
+      expect(sized.getBounds().height).toBeGreaterThan(240);
+      const frameless = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 'frameless-size',
+        show: false,
+        frame: false,
+      });
+      expect(contentHeight('frameless-size')).toBe(240);
+      expect(frameless.getBounds().height).toBe(240);
+      sized.destroy();
+      frameless.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
+  test('the minimum size bounds the frame, as Electron', () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({ width: 400, height: 300, title: 'min-size', show: false });
+      win.setMinimumSize(360, 280);
+      const rt = cocoa();
+      const value = msgSendPtr(
+        nsWindowTitled('min-size'),
+        rt.selectors.get('valueForKey:'),
+        nsString('minSize'),
+      );
+      const size = new Float64Array(2);
+      msgSendPtrI64(value, rt.selectors.get('getValue:size:'), BigInt(ptr(size)), 16n);
+      expect([...size]).toEqual([360, 280]);
       win.destroy();
     } finally {
       app.quit();

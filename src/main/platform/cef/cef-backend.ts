@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { currentPlatform } from '../../../common/platform';
-import { createMacOSApplication, createMacOSWindow } from '../macos/cocoa-backend';
+import { contentSize, createMacOSApplication, createMacOSWindow } from '../macos/cocoa-backend';
 import { withAutoreleasePool } from '../macos/cocoa-run-loop';
 import { cocoa } from '../macos/cocoa-runtime';
 import type { NativeAppKit, NativeApplication, NativeWindow, NativeWindowOptions } from '../native';
@@ -114,7 +114,8 @@ class CefApplication implements NativeApplication {
       createMacOSWindow(options, (window, _options, requestClose) => {
         const rt = cocoa();
         const contentView = rt.msgSend(window, rt.selectors.get('contentView'));
-        const browser = createCefBrowser(contentView, options.width, options.height);
+        const { width, height } = contentSize(window);
+        const browser = createCefBrowser(contentView, width, height);
         const contents = new CefWebContents(browser, options, requestClose);
         this.#live.add(contents);
         void contents.closed.then(() => this.#live.delete(contents));

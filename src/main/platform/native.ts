@@ -35,8 +35,11 @@ export type NativeProtocol = {
 };
 
 export type NativeWindowOptions = {
+  /** The window's outer (frame) size, as Electron's, unless {@link useContentSize}. */
   readonly width: number;
   readonly height: number;
+  /** `width` and `height` size the web page instead; default `false`. macOS only. */
+  readonly useContentSize?: boolean;
   readonly title: string;
   readonly show: boolean;
   /** Default `true`. */
@@ -221,7 +224,7 @@ export interface NativeWindow {
   setResizable(resizable: boolean): void;
   /** `[0, 1]`; `1` is fully opaque. */
   setOpacity(opacity: number): void;
-  /** Constrains the CONTENT size. */
+  /** Constrains the frame size; Linux the content size. */
   setMinimumSize(width: number, height: number): void;
   /** No-op on Linux. */
   center(): void;

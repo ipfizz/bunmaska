@@ -168,7 +168,7 @@ export class BrowserWindow extends EventEmitter {
     return this.#opacity;
   }
 
-  /** Constrains the CONTENT size, not the frame. */
+  /** Constrains the window's frame size (Linux: its content size). */
   setMinimumSize(width: number, height: number): void {
     this.#native.setMinimumSize(width, height);
     this.#minWidth = width;

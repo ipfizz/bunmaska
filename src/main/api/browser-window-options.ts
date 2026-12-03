@@ -62,8 +62,11 @@ type IgnoredWebPreferences = {
 };
 
 export type BrowserWindowOptions = {
+  /** The window's outer width, frame included, unless {@link useContentSize}. */
   readonly width?: number;
   readonly height?: number;
+  /** macOS: `width` and `height` size the web page, not the window. Defaults to `false`. */
+  readonly useContentSize?: boolean;
   readonly title?: string;
   /** Defaults to `true`. */
   readonly show?: boolean;
@@ -90,7 +93,6 @@ export type BrowserWindowOptions = {
 
 /** Electron's keys Bunmaska ignores, typed so Electron code compiles; the docs list each one. */
 type IgnoredWindowOptions = {
-  readonly useContentSize?: boolean;
   readonly maxWidth?: number;
   readonly maxHeight?: number;
   readonly movable?: boolean;
@@ -146,6 +148,7 @@ export const nativeWindowOptions = (options: BrowserWindowOptions): NativeWindow
     ...(options.resizable !== undefined ? { resizable: options.resizable } : {}),
     ...(options.frame !== undefined ? { frame: options.frame } : {}),
     ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
+    ...(options.useContentSize === true ? { useContentSize: true } : {}),
   };
 };
 

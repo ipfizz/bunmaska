@@ -92,7 +92,7 @@ const cgDisplays = (symbols: CGSymbols): RawDisplay[] => {
 };
 
 /** Copy `count` doubles out of the NSValue that `[object valueForKey:key]` boxes. */
-const readBoxed = (object: Handle, key: string, count: number): Float64Array => {
+export const readBoxed = (object: Handle, key: string, count: number): Float64Array => {
   const rt = cocoa();
   const value = msgSendPtr(object, rt.selectors.get('valueForKey:'), nsString(key));
   const out = new Float64Array(count);

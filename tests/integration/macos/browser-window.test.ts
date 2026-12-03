@@ -31,7 +31,7 @@ if (currentPlatform() === 'macos') {
       try {
         expect(win.isVisible()).toBe(true);
         expect(win.getTitle()).toBe('Integration');
-        expect(win.getBounds().width).toBe(520);
+        expect(win.getSize()).toEqual([520, 380]);
       } finally {
         win.close();
       }
