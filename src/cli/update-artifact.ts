@@ -12,6 +12,7 @@ import {
 } from '../common/manifest';
 import type { Arch } from '../common/platform';
 import { signArtifact } from '../common/signature';
+import { tarZstd } from './tar-zstd';
 
 export type UpdateArtifactSpec = {
   /** Path to the built bundle (the `.app` directory or the Linux AppDir). */
@@ -64,22 +65,10 @@ export type UpdateArtifactResult = {
   readonly manifestSigPath?: string;
 };
 
-const tarThenZstd = async (bundlePath: string, outPath: string): Promise<void> => {
-  // A relative entry from cwd, never an absolute path: GNU tar on Windows reads C:\... as a remote host.
-  const proc = Bun.spawn(['tar', '-cf', '-', basename(bundlePath)], {
-    cwd: dirname(bundlePath),
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const tarBytes = await new Response(proc.stdout).bytes();
-  const code = await proc.exited;
-  if (code !== 0) {
-    throw new Error(`update-artifact: tar exited with code ${code}`);
-  }
-  writeFileSync(outPath, Bun.zstdCompressSync(tarBytes));
-};
-
 const defaultDeps: UpdateArtifactDeps = {
-  tarZst: tarThenZstd,
+  tarZst: async (bundlePath, outPath) => {
+    writeFileSync(outPath, await tarZstd(dirname(bundlePath), basename(bundlePath)));
+  },
   readBytes: (path) => readFileSync(path),
   writeText: (path, text) => {
     writeFileSync(path, text);
