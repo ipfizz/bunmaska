@@ -82,7 +82,7 @@ Honest platform caveat:
 
 - _Linux_ - fully wired. The `NotifyNotification::closed` signal from the notification daemon is connected to this event, so `close` fires when the user (or the system) dismisses the notification.
 - _Windows_ - fires when the balloon is dismissed.
-- _macOS_ - never fires. The un-bundled `NSUserNotification` path has no delegate to report a real close, so the handle's `onClosed` is a no-op.
+- _macOS_ - never fires: `NSUserNotificationCenter`'s delegate has no callback for a dismissal.
 
 ```ts
 import { Notification } from 'bunmaska';
