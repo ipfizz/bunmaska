@@ -8,7 +8,7 @@ Process: Main
 
 `powerMonitor` lets the main process observe system power-state transitions - when the machine suspends or resumes, when the screen is locked or unlocked, and when the machine switches between AC and battery. It also answers idle-time and battery queries. In Bunmaska it is an `EventEmitter` that wires native observers on macOS (NSWorkspace sleep/wake plus the distributed screen-lock notifications, CoreGraphics idle time, IOKit power source), Linux (systemd-logind's `PrepareForSleep` and session `Lock`/`Unlock` D-Bus signals, sysfs battery), and Windows (`WM_POWERBROADCAST` for suspend/resume/power-source and `WM_WTSSESSION_CHANGE` for lock/unlock, `GetLastInputInfo` idle time).
 
-The observers attach once at startup. You import the singleton and listen - no construction, no `startObserving()` call from app code (the bootstrap does that for you).
+The observers attach once, when the app is ready. You import the singleton and listen: there is nothing to construct or start.
 
 ## Events
 
@@ -123,21 +123,6 @@ if (powerMonitor.isOnBatteryPower()) {
   console.log('on battery', powerMonitor.getSystemIdleTime());
 }
 ```
-
-Beyond those, the bootstrap-only method is:
-
-### `powerMonitor.startObserving([observe])`
-
-Begins emitting power events by attaching the native observers. This is idempotent - only the first call wires anything; later calls are a no-op. The bootstrap calls this once at startup, so application code normally does not need to. The optional `observe` argument is an injection seam for unit tests and is not part of normal usage.
-
-```ts
-import { powerMonitor } from 'bunmaska';
-
-// Normally unnecessary - the runtime calls this for you at startup.
-powerMonitor.startObserving();
-```
-
-> Note: there is also a `resetObservingForTesting()` method. As the name promises, it exists for tests only - do not rely on it in app code.
 
 ## Not in Bunmaska (yet)
 
