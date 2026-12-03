@@ -2,7 +2,7 @@ import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import type { NativeInputEvent, NativeNavigationEvent } from '../native';
 import { wkRelease, wkString, wkStringToJs, wkUrl, wkUrlToJs } from './webkit-string';
-import { loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
+import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
@@ -78,8 +78,9 @@ const failEvent = (errorRef: Pointer | null): NativeNavigationEvent => {
     return { type: 'did-fail-load', errorCode: -1, errorDescription: '', url: '' };
   }
   const wk = loadWebKit2().symbols;
-  const domain = takeWkString(wk.WKErrorCopyDomain(errorRef));
-  const urlRef = wk.WKErrorCopyFailingURL(errorRef);
+  const detail = loadOptionalWebKit2().errorDetail;
+  const domain = takeWkString(detail?.WKErrorCopyDomain(errorRef) ?? null);
+  const urlRef = detail?.WKErrorCopyFailingURL(errorRef) ?? null;
   const url = urlRef !== null ? wkUrlToJs(urlRef) : '';
   wkRelease(urlRef);
   return {
@@ -355,7 +356,11 @@ export class WindowsWebView {
 
   /** The URL of the page shown, `''` before the first commit; the active URL names a pending load. */
   getURL(): string {
-    const urlRef = loadWebKit2().symbols.WKPageCopyCommittedURL(this.#page);
+    const committed = loadOptionalWebKit2().committedUrl?.WKPageCopyCommittedURL;
+    const urlRef =
+      committed === undefined
+        ? loadWebKit2().symbols.WKPageCopyActiveURL(this.#page)
+        : committed(this.#page);
     if (urlRef === null) {
       return '';
     }

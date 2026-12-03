@@ -24,7 +24,7 @@ export const copyPageTitle = (page: Pointer): string => {
  * exports it; returns its trampolines for D043 retention (none without the client).
  */
 export const setupTitleClient = (page: Pointer, onTitle: (title: string) => void): JSCallback[] => {
-  const setClient = loadOptionalWebKit2()?.WKPageSetPageStateClient;
+  const setClient = loadOptionalWebKit2().pageState?.WKPageSetPageStateClient;
   if (setClient === undefined) {
     return [];
   }
@@ -53,5 +53,5 @@ export const setupTitleClient = (page: Pointer, onTitle: (title: string) => void
 
 /** Detaches the page state client; first in teardown, as the navigation client (D043). */
 export const clearTitleClient = (page: Pointer): void => {
-  loadOptionalWebKit2()?.WKPageSetPageStateClient(page, null);
+  loadOptionalWebKit2().pageState?.WKPageSetPageStateClient(page, null);
 };

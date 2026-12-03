@@ -1,4 +1,4 @@
-import { FFIType } from 'bun:ffi';
+import { type FFIFunction, FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -49,7 +49,6 @@ const WEBKIT2_SYMBOLS = {
   WKPageCanGoBack: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCanGoForward: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCopyActiveURL: { args: [FFIType.ptr], returns: FFIType.ptr },
-  WKPageCopyCommittedURL: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKPageCopyTitle: { args: [FFIType.ptr], returns: FFIType.ptr },
   // (page, script, void* context, completion): both NULL; executeJavaScript results
   // return out-of-band over a script message (D022b).
@@ -64,8 +63,6 @@ const WEBKIT2_SYMBOLS = {
 
   // ── Errors (for did-fail-load) ───────────────────────────────────────────
   WKErrorGetErrorCode: { args: [FFIType.ptr], returns: FFIType.i32 },
-  WKErrorCopyDomain: { args: [FFIType.ptr], returns: FFIType.ptr },
-  WKErrorCopyFailingURL: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKErrorCopyLocalizedDescription: { args: [FFIType.ptr], returns: FFIType.ptr },
 
   // ── User content: document-start injection + the renderer->main bridge ────
@@ -130,11 +127,6 @@ const WEBKIT2_SYMBOLS = {
   WKRelease: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
-const OPTIONAL_WEBKIT2_SYMBOLS = {
-  // (page, const WKPageStateClientBase*); NULL clears it.
-  WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
-} as const;
-
 /** `_WKUserScriptInjectionTime`: inject before the page's own scripts run. */
 export const WK_INJECT_AT_DOCUMENT_START = 0;
 
@@ -173,15 +165,29 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
 });
 
 /**
- * Symbols a WinCairo build may not export, bound apart: in {@link loadWebKit2}'s table a missing
- * symbol fails the whole engine, here only its feature (`null`). Unverified on Windows.
+ * Symbols added without a Windows machine to try them on, each group bound apart: in
+ * {@link loadWebKit2}'s table a symbol this build lacks fails the whole engine, here only its
+ * feature (`undefined`), which then keeps its earlier behaviour.
  */
 export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional)', () => {
   loadWebKit2();
-  try {
-    // The engine dir is on the DLL search path now, and WebKit2.dll is loaded from it.
-    return dlopen('WebKit2.dll', OPTIONAL_WEBKIT2_SYMBOLS).symbols;
-  } catch {
-    return null;
-  }
+  const path = `${resolveWindowsEngineDir()}\\WebKit2.dll`;
+  const bind = <Fns extends Record<string, FFIFunction>>(symbols: Fns) => {
+    try {
+      return dlopen(path, symbols).symbols;
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    committedUrl: bind({ WKPageCopyCommittedURL: { args: [FFIType.ptr], returns: FFIType.ptr } }),
+    errorDetail: bind({
+      WKErrorCopyDomain: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKErrorCopyFailingURL: { args: [FFIType.ptr], returns: FFIType.ptr },
+    }),
+    // (page, const WKPageStateClientBase*); NULL clears it.
+    pageState: bind({
+      WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+    }),
+  };
 });
