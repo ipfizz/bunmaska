@@ -64,7 +64,7 @@ describe('WindowsWebContents', () => {
 
   test('warns when protocol.handle schemes are registered, since none are served', () => {
     const warnings = collectWarnings();
-    createContents(undefined, { schemes: ['myapp'], dispatch: () => undefined });
+    createContents(undefined, { schemes: ['myapp'], dispatch: async () => undefined });
     expect(warnings).toEqual([expect.stringContaining('myapp')]);
   });
 

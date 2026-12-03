@@ -4,18 +4,7 @@ import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protoco
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 
-/**
- * End-to-end proof that a custom `app://` scheme serves content on a real
- * WKWebView.
- *
- * `protocol.handle('app', ...)` is registered BEFORE the window is created (the
- * scheme handler can only be set on the `WKWebViewConfiguration` before the view
- * exists). The view loads `app://host/index.html`; the `WKURLSchemeHandler` IMP
- * reads the request URL, dispatches it through the protocol registry, and serves
- * the bytes via NSData + NSURLResponse. We pump until did-finish-load, then read
- * the served DOM back with `executeJavaScript` — proving the bytes round-tripped
- * through the custom scheme into a live document.
- */
+// A real WKWebView loads app:// pages from protocol.handle, registered before the window.
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,11 +25,16 @@ if (currentPlatform() === 'macos') {
 
     beforeAll(async () => {
       // Register the scheme BEFORE the window/web view exists.
-      protocol.handle('app', (request) => {
-        if (request.url === 'app://host/index.html') {
-          return { data: SERVED_HTML, mimeType: 'text/html' };
+      // Electron's handler shape: async, answering with a web Response.
+      protocol.handle('app', async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === '/index.html') {
+          return new Response(SERVED_HTML, { headers: { 'content-type': 'text/html' } });
         }
-        return undefined;
+        if (pathname === '/legacy.txt') {
+          return { data: 'LEGACY', mimeType: 'text/plain' };
+        }
+        return new Response('nope', { status: 404 });
       });
 
       app = createMacOSApplication();
@@ -79,6 +73,13 @@ if (currentPlatform() === 'macos') {
     test('executeJavaScript reads the served DOM content', async () => {
       const text = await contents.executeJavaScript("document.getElementById('x').textContent");
       expect(text).toBe('HELLO');
+    });
+
+    test("the page's fetch sees a Response's status and a { data } answer's body", async () => {
+      const seen = await contents.executeJavaScript(
+        "Promise.all([fetch('app://host/missing').then((r) => r.status), fetch('app://host/legacy.txt').then((r) => r.text())])",
+      );
+      expect(seen).toEqual([404, 'LEGACY']);
     });
   });
 }

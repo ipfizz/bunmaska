@@ -122,7 +122,7 @@ export const settleReadStream = async <T>(args: SettleReadStreamArgs<T>): Promis
 };
 
 /** Takes a transfer-full `GInputStream*`; one fresh callback per chunk, never re-armed (D033). */
-const realAsyncStreamReader = (stream: Pointer): AsyncStreamReader => {
+export const realAsyncStreamReader = (stream: Pointer): AsyncStreamReader => {
   const gio = loadGioFFI();
   const glib = loadGlibFFI();
   let closed = false;

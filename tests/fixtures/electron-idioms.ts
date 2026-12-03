@@ -10,6 +10,7 @@ import electron, {
   Menu,
   type MenuItemConstructorOptions,
   type OpenDialogReturnValue,
+  protocol,
   type Rectangle,
   session,
   shell,
@@ -42,6 +43,14 @@ export const createWindow = (): BrowserWindow => {
 };
 
 ipcMain.handle('add', (_event, a: number, b: number) => a + b);
+
+protocol.handle(
+  'app',
+  async (request) =>
+    new Response(`<p>${new URL(request.url).pathname}</p>`, {
+      headers: { 'content-type': 'text/html' },
+    }),
+);
 ipcMain.on('rename', (event, name: string) => event.reply('renamed', name.toUpperCase()));
 
 const template: MenuItemConstructorOptions[] = [

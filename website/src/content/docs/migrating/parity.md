@@ -283,9 +283,9 @@ On every OS:
 
 - Custom schemes only. `handle` throws `InvalidArgumentError` for `http`, `https`, `file` and the other schemes WebKit serves itself. Electron can intercept those. WebKit can't.
 - Register the scheme before you create the window that uses it. A web view reads the list of schemes once, when it is created.
-- The handler receives only `{ url }`, with no method, headers or body. It must return synchronously: `{ data, mimeType }`, where `data` is a string or bytes and `mimeType` defaults to `text/html`. You can't set a status code or headers.
-- Return `undefined` and the request fails with a network error. There is no 404.
-- An Electron handler like `async (req) => new Response(...)` has to be rewritten, for example with `readFileSync`.
+- The handler works as in Electron: it gets the page's `Request` (method, headers, body) and returns a `Response` or a `Promise` of one, whose status, headers and body reach the page. There is no `net.fetch`: use Bun's `fetch` or `new Response(Bun.file(path))`.
+- A body is read whole before it is served, not streamed, so answer large media with ranges (`206`).
+- Return `undefined` or throw and the request fails with a network error.
 
 `registerSchemesAsPrivileged` is accepted, so startup code runs, but the privileges are not applied (it logs a warning). Per-session protocols are not implemented.
 
@@ -454,7 +454,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 
 - **IPC copies like structured clone, but without identity.** A value sent twice in one message arrives as two copies, and a circular structure is refused. `ipcRenderer.sendSync` throws. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
 - **`contextBridge` can't copy circular structures, symbols, DOM elements or `Blob`s**, and `ipcRenderer` exists only in the preload on macOS and Linux.
-- **`protocol.handle` serves custom schemes only**, and its handler returns `{ data, mimeType }` synchronously instead of a `Response`. Electron can intercept `http`, `https` and `file`.
+- **`protocol.handle` serves custom schemes only**, and reads a `Response` body whole instead of streaming it. Electron can intercept `http`, `https` and `file`.
 - **The default application menu exists on macOS only.** Linux and Windows get no menu bar until you set one.
 - **`app.quit()` runs no `beforeunload` handlers.** Only main-process listeners and window `close` listeners can cancel it.
 - **The `ready` event passes no arguments.**

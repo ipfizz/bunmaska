@@ -67,6 +67,7 @@ const i64Ptr = variant('msgSendI64Ptr', [u64, u64, i64, u64], u64);
 const returnsF64 = variant('msgSendReturnsF64', [u64, u64], f64);
 const ptrI64Ptr = variant('msgSendPtrI64Ptr', [u64, u64, u64, i64, u64], u64);
 const ptrPtrI64Ptr = variant('msgSendPtrPtrI64Ptr', [u64, u64, u64, u64, i64, u64], u64);
+const ptrI64PtrPtr = variant('msgSendPtrI64PtrPtr', [u64, u64, u64, i64, u64, u64], u64);
 
 /** Send `initWithContentRect:styleMask:backing:defer:`; the rect goes by value (D018). */
 export const msgSendInitWithContentRect = (
@@ -223,3 +224,12 @@ export const msgSendPtrPtrI64Ptr = (
   arg2: bigint,
   arg3: Handle,
 ): Handle => ptrPtrI64Ptr()(receiver, selector, arg0, arg1, arg2, arg3);
+
+export const msgSendPtrI64PtrPtr = (
+  receiver: Handle,
+  selector: Handle,
+  arg0: Handle,
+  arg1: bigint,
+  arg2: Handle,
+  arg3: Handle,
+): Handle => ptrI64PtrPtr()(receiver, selector, arg0, arg1, arg2, arg3);

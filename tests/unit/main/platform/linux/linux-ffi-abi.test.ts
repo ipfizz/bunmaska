@@ -30,6 +30,10 @@ import {
 import { loadLibsecretFFI } from '../../../../../src/main/platform/linux/libsecret-ffi';
 import { loadSoupFFI, SOUP_FFI_SYMBOLS } from '../../../../../src/main/platform/linux/soup-ffi';
 import {
+  loadWebKitUriSchemeFFI,
+  WEBKIT_URI_SCHEME_FFI_SYMBOLS,
+} from '../../../../../src/main/platform/linux/webkit-uri-scheme-ffi';
+import {
   loadWebKitGtkFFI,
   readGetUriResult,
   WEBKIT_LOAD_FINISHED,
@@ -67,6 +71,7 @@ const GBOOLEAN_RETURNS: ReadonlyArray<readonly [string, Sym]> = [
   ['notify_notification_close', LIBNOTIFY_FFI_SYMBOLS.notify_notification_close],
   ['soup_cookie_get_secure', SOUP_FFI_SYMBOLS.soup_cookie_get_secure],
   ['soup_cookie_get_http_only', SOUP_FFI_SYMBOLS.soup_cookie_get_http_only],
+  ['soup_message_headers_iter_next', SOUP_FFI_SYMBOLS.soup_message_headers_iter_next],
   [
     'webkit_cookie_manager_add_cookie_finish',
     WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_add_cookie_finish,
@@ -149,8 +154,9 @@ describe('width-sensitive scalars', () => {
     expect(GDBUS_FFI_SYMBOLS.g_dbus_connection_signal_subscribe.returns).toBe(T.u32);
   });
 
-  test('webkit_uri_scheme_request_finish takes a 64-bit stream length', () => {
-    expect(WEBKITGTK_FFI_SYMBOLS.webkit_uri_scheme_request_finish.args[2]).toBe(T.i64);
+  test('a URI-scheme response takes a 64-bit stream length and a guint status', () => {
+    expect(WEBKIT_URI_SCHEME_FFI_SYMBOLS.webkit_uri_scheme_response_new.args[1]).toBe(T.i64);
+    expect(WEBKIT_URI_SCHEME_FFI_SYMBOLS.webkit_uri_scheme_response_set_status.args[1]).toBe(T.u32);
   });
 
   test('g_date_time_to_unix returns gint64 (i32 truncates post-2038 expirations)', () => {
@@ -204,6 +210,7 @@ const LOADERS: ReadonlyArray<readonly [string, () => unknown]> = [
   ['loadLibnotifyFFI', loadLibnotifyFFI],
   ['loadLibsecretFFI', loadLibsecretFFI],
   ['loadWebKitGtkFFI', loadWebKitGtkFFI],
+  ['loadWebKitUriSchemeFFI', loadWebKitUriSchemeFFI],
   ['loadSoupFFI', loadSoupFFI],
   ['loadX11FFI', loadX11FFI],
 ];

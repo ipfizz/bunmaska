@@ -206,13 +206,14 @@ describe('BrowserWindow construction', () => {
     expect(created[0]).toMatchObject({ resizable: false, frame: false, fullscreen: true });
   });
 
-  test('hands the registered protocol schemes and their dispatcher to the backend', () => {
+  test('hands the registered protocol schemes and their dispatcher to the backend', async () => {
     protocol.handle('bmtest', () => ({ data: 'hi', mimeType: 'text/plain' }));
     try {
       new BrowserWindow();
       const served = created[0]?.protocol;
       expect(served?.schemes).toEqual(['bmtest']);
-      expect(served?.dispatch('bmtest://x')?.mimeType).toBe('text/plain');
+      const built = await served?.dispatch({ url: 'bmtest://x', method: 'GET', headers: {} });
+      expect(built?.mimeType).toBe('text/plain');
     } finally {
       protocol.unhandle('bmtest');
     }

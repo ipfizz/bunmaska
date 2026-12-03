@@ -9,16 +9,14 @@ import {
   type CustomScheme,
   dispatchProtocolRequest,
   normalizeScheme,
+  type ProtocolResponse,
   protocol,
   registerPrivilegedSchemes,
   schemeOfUrl,
 } from '../../../../src/main/api/protocol';
+import type { NativeProtocolRequest } from '../../../../src/main/platform/native';
 
-/**
- * Unit tests for the PURE core of the `protocol` module: the scheme registry,
- * the URL→scheme parser, the response-builder (string→utf8 bytes, default
- * mimeType, unknown/undefined handling). No FFI, no real web view.
- */
+const get = (url: string): NativeProtocolRequest => ({ url, method: 'GET', headers: {} });
 
 afterEach(() => {
   // Each test starts from a clean registry so order does not matter.
@@ -53,42 +51,69 @@ describe('schemeOfUrl', () => {
 });
 
 describe('buildProtocolResponse', () => {
-  const request = { url: 'app://host/' };
+  const request = new Request('app://host/');
 
-  test('utf8-encodes a string body and defaults the mimeType to text/html', () => {
-    const built = buildProtocolResponse(() => ({ data: 'hi' }), request);
-    expect(built).not.toBeUndefined();
-    if (built === undefined) {
-      throw new Error('expected a built response');
-    }
-    expect(Array.from(built.bytes)).toEqual([104, 105]);
-    expect(built.mimeType).toBe('text/html');
+  test('utf8-encodes a string body and defaults the mimeType to text/html', async () => {
+    const built = await buildProtocolResponse(() => ({ data: 'hi' }), request);
+    expect(built).toMatchObject({ status: 200, mimeType: 'text/html' });
+    expect(Array.from(built?.bytes ?? [])).toEqual([104, 105]);
+    expect(built?.headers['content-type']).toBe('text/html');
   });
 
-  test('passes Uint8Array bytes through unchanged and honours an explicit mimeType', () => {
+  test('passes Uint8Array bytes through unchanged and honours an explicit mimeType', async () => {
     const raw = new Uint8Array([1, 2, 3]);
-    const built = buildProtocolResponse(
+    const built = await buildProtocolResponse(
       () => ({ data: raw, mimeType: 'application/octet-stream' }),
       request,
     );
-    if (built === undefined) {
-      throw new Error('expected a built response');
-    }
-    expect(Array.from(built.bytes)).toEqual([1, 2, 3]);
-    expect(built.mimeType).toBe('application/octet-stream');
+    expect(Array.from(built?.bytes ?? [])).toEqual([1, 2, 3]);
+    expect(built?.mimeType).toBe('application/octet-stream');
   });
 
-  test('returns undefined when the handler returns undefined', () => {
-    expect(buildProtocolResponse(() => undefined, request)).toBeUndefined();
+  test('returns undefined when the handler returns undefined', async () => {
+    expect(await buildProtocolResponse(() => undefined, request)).toBeUndefined();
   });
 
-  test('utf8-encodes multibyte characters by length, not character count', () => {
-    const built = buildProtocolResponse(() => ({ data: '€' }), request);
-    if (built === undefined) {
-      throw new Error('expected a built response');
-    }
+  test('utf8-encodes multibyte characters by length, not character count', async () => {
+    const built = await buildProtocolResponse(() => ({ data: '€' }), request);
     // U+20AC is three UTF-8 bytes.
-    expect(built.bytes.length).toBe(3);
+    expect(built?.bytes.length).toBe(3);
+  });
+
+  test("serves Electron's Response with its status, headers and body", async () => {
+    const built = await buildProtocolResponse(
+      () =>
+        new Response('nope', {
+          status: 404,
+          headers: { 'content-type': 'text/plain', 'access-control-allow-origin': '*' },
+        }),
+      request,
+    );
+    expect(built).toMatchObject({ status: 404, mimeType: 'text/plain' });
+    expect(built?.headers['access-control-allow-origin']).toBe('*');
+    expect(new TextDecoder().decode(built?.bytes)).toBe('nope');
+  });
+
+  test('Response.error() fails the request with a network error', async () => {
+    expect(await buildProtocolResponse(() => Response.error(), request)).toBeUndefined();
+  });
+
+  test('awaits a handler that returns a Promise<Response>, as net.fetch handlers do', async () => {
+    const built = await buildProtocolResponse(async () => new Response('later'), request);
+    expect(new TextDecoder().decode(built?.bytes)).toBe('later');
+  });
+
+  test("a Response without a Content-Type takes its path's type, else text/html", async () => {
+    const bytes = () => new Response(new Uint8Array([1]));
+    const script = await buildProtocolResponse(bytes, new Request('app://host/assets/app.js'));
+    expect(script?.mimeType).toStartWith('text/javascript');
+    const route = await buildProtocolResponse(bytes, new Request('app://host/settings'));
+    expect(route?.mimeType).toBe('text/html');
+  });
+
+  test('anything else fails the request with an error that names the shapes it takes', async () => {
+    const wrong = () => ({ body: '<h1>hi</h1>' }) as unknown as ProtocolResponse;
+    await expect(buildProtocolResponse(wrong, request)).rejects.toThrow(/Response/);
   });
 });
 
@@ -137,23 +162,45 @@ describe('protocol registry', () => {
     expect(schemes).toContain('media');
   });
 
-  test('dispatch returns the built response for a registered url scheme', () => {
-    protocol.handle('app', (request) => ({ data: `served:${request.url}` }));
-    const built = dispatchProtocolRequest('app://host/index.html');
-    if (built === undefined) {
-      throw new Error('expected a dispatched response');
-    }
-    expect(new TextDecoder().decode(built.bytes)).toBe('served:app://host/index.html');
-    expect(built.mimeType).toBe('text/html');
+  test('dispatch hands the handler the URL, method, headers and body the page sent', async () => {
+    protocol.handle('app', async (request) => ({
+      data: `${request.method} ${request.url} ${request.headers.get('x-token')} ${await request.text()}`,
+    }));
+    const built = await dispatchProtocolRequest({
+      url: 'app://host/api',
+      method: 'POST',
+      headers: { 'x-token': 't1' },
+      body: new TextEncoder().encode('{"a":1}'),
+    });
+    expect(new TextDecoder().decode(built?.bytes)).toBe('POST app://host/api t1 {"a":1}');
   });
 
-  test('dispatch returns undefined for an unregistered scheme', () => {
-    expect(dispatchProtocolRequest('nope://host/x')).toBeUndefined();
+  test('dispatch returns undefined for an unregistered scheme', async () => {
+    expect(await dispatchProtocolRequest(get('nope://host/x'))).toBeUndefined();
   });
 
-  test('dispatch returns undefined when the handler returns undefined (404-ish)', () => {
+  test('dispatch returns undefined when the handler declines', async () => {
     protocol.handle('app', () => undefined);
-    expect(dispatchProtocolRequest('app://host/missing')).toBeUndefined();
+    expect(await dispatchProtocolRequest(get('app://host/missing'))).toBeUndefined();
+  });
+
+  test('a handler that throws or rejects fails the request, logged, never an unhandled rejection', async () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      protocol.handle('app', () => {
+        throw new Error('boom');
+      });
+      expect(await dispatchProtocolRequest(get('app://host/a'))).toBeUndefined();
+      protocol.handle('app', () => Promise.reject(new Error('late boom')));
+      expect(await dispatchProtocolRequest(get('app://host/b'))).toBeUndefined();
+    } finally {
+      resetLogger();
+    }
+    expect(records.map((record) => record.message)).toEqual([
+      "protocol.handle('app') failed for app://host/a",
+      "protocol.handle('app') failed for app://host/b",
+    ]);
   });
 });
 

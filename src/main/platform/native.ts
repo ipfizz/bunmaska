@@ -9,16 +9,29 @@ export type Rect = {
   readonly height: number;
 };
 
+/** A request to a `protocol.handle` scheme, as the engine sent it. */
+export type NativeProtocolRequest = {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  /** Absent when the request has none. */
+  readonly body?: Uint8Array;
+};
+
 export type BuiltProtocolResponse = {
+  readonly status: number;
+  /** Lowercase names; `content-type` always present. */
+  readonly headers: Readonly<Record<string, string>>;
   readonly bytes: Uint8Array;
+  /** The `content-type` value, for engines that take it apart from the headers. */
   readonly mimeType: string;
 };
 
 /** The `protocol.handle` schemes at window creation, served through `dispatch`. */
 export type NativeProtocol = {
   readonly schemes: readonly string[];
-  /** `undefined` fails the request with a network error. */
-  readonly dispatch: (url: string) => BuiltProtocolResponse | undefined;
+  /** Never rejects; `undefined` fails the request with a network error. A backend answers later. */
+  readonly dispatch: (request: NativeProtocolRequest) => Promise<BuiltProtocolResponse | undefined>;
 };
 
 export type NativeWindowOptions = {

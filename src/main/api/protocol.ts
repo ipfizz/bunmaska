@@ -1,20 +1,25 @@
+import { extname } from 'node:path';
 import { InvalidArgumentError } from '../../common/errors';
+import { createLogger } from '../../common/logger';
 import { warnInert } from '../member-shims';
-import type { BuiltProtocolResponse } from '../platform/native';
+import type { BuiltProtocolResponse, NativeProtocolRequest } from '../platform/native';
 import { type App, app } from './app';
 
-/** String `data` is UTF-8 encoded, bytes go out verbatim; `mimeType` defaults to `text/html`. */
+/** Bunmaska's own shape: string `data` is UTF-8 encoded, bytes go out verbatim; `mimeType` defaults to `text/html`. */
 export type ProtocolResponse = {
   readonly data: string | Uint8Array;
   readonly mimeType?: string;
 };
 
-export type ProtocolRequest = {
-  readonly url: string;
-};
+/** Electron's `GlobalRequest`: the page's URL, method, headers and body. */
+export type ProtocolRequest = Request;
 
-/** Returns `undefined` to decline: the backend fails the request with a network error. */
-export type ProtocolHandler = (request: ProtocolRequest) => ProtocolResponse | undefined;
+type ProtocolAnswer = Response | ProtocolResponse | undefined;
+
+/** Electron's handler returns a `Response` or a `Promise` of one; `undefined` declines with a network error. */
+export type ProtocolHandler = (
+  request: ProtocolRequest,
+) => ProtocolAnswer | Promise<ProtocolAnswer>;
 
 export const DEFAULT_MIME_TYPE = 'text/html';
 
@@ -31,23 +36,64 @@ export const schemeOfUrl = (url: string): string | undefined => {
   return match?.[1]?.toLowerCase();
 };
 
+const log = createLogger('protocol');
+
 const toBytes = (data: string | Uint8Array): Uint8Array =>
   typeof data === 'string' ? new TextEncoder().encode(data) : data;
 
-/** `undefined` when the handler declines. */
-export const buildProtocolResponse = (
+const isProtocolResponse = (value: unknown): value is ProtocolResponse => {
+  const data = (value as { data?: unknown } | null)?.data;
+  return typeof data === 'string' || data instanceof Uint8Array;
+};
+
+/** Chromium sniffs a response without a Content-Type; this takes the path's type, else `text/html`. */
+const typeForPath = (url: string): string => {
+  const path = URL.canParse(url) ? new URL(url).pathname : '';
+  return extname(path) === '' ? DEFAULT_MIME_TYPE : Bun.file(path).type;
+};
+
+/** The handler's answer as the engine takes it; `undefined` when the handler declines. */
+export const buildProtocolResponse = async (
   handler: ProtocolHandler,
   request: ProtocolRequest,
-): BuiltProtocolResponse | undefined => {
-  const response = handler(request);
-  if (response === undefined) {
+): Promise<BuiltProtocolResponse | undefined> => {
+  const answer = await handler(request);
+  if (answer === undefined) {
     return undefined;
   }
-  return {
-    bytes: toBytes(response.data),
-    mimeType: response.mimeType ?? DEFAULT_MIME_TYPE,
-  };
+  if (answer instanceof Response) {
+    if (answer.type === 'error') {
+      return undefined; // Response.error(): a network error, as in Electron
+    }
+    const headers = Object.fromEntries(answer.headers);
+    const mimeType = headers['content-type'] ?? typeForPath(request.url);
+    return {
+      status: answer.status,
+      headers: { ...headers, 'content-type': mimeType },
+      bytes: new Uint8Array(await answer.arrayBuffer()), // ponytail: buffered whole; stream large bodies
+      mimeType,
+    };
+  }
+  if (isProtocolResponse(answer)) {
+    const mimeType = answer.mimeType ?? DEFAULT_MIME_TYPE;
+    return {
+      status: 200,
+      headers: { 'content-type': mimeType },
+      bytes: toBytes(answer.data),
+      mimeType,
+    };
+  }
+  throw new InvalidArgumentError(
+    'protocol.handle: a handler must return a Response, { data, mimeType }, undefined, or a Promise of one',
+  );
 };
+
+const toRequest = ({ url, method, headers, body }: NativeProtocolRequest): Request =>
+  new Request(url, {
+    method,
+    headers,
+    ...(body !== undefined && method !== 'GET' && method !== 'HEAD' ? { body } : {}),
+  });
 
 const registry = new Map<string, ProtocolHandler>();
 
@@ -89,17 +135,21 @@ const isProtocolHandled = (scheme: string): boolean => registry.has(normalizeSch
 
 const getRegisteredSchemes = (): string[] => [...registry.keys()];
 
-/** The scheme handler's entry; `undefined` for an unregistered scheme, an unparseable URL, or a decline. */
-export const dispatchProtocolRequest = (url: string): BuiltProtocolResponse | undefined => {
-  const scheme = schemeOfUrl(url);
-  if (scheme === undefined) {
-    return undefined;
-  }
-  const handler = registry.get(scheme);
+/** The scheme handler's answer; `undefined` for an unregistered scheme, a decline, or a handler that failed. */
+export const dispatchProtocolRequest = async (
+  request: NativeProtocolRequest,
+): Promise<BuiltProtocolResponse | undefined> => {
+  const scheme = schemeOfUrl(request.url);
+  const handler = scheme === undefined ? undefined : registry.get(scheme);
   if (handler === undefined) {
     return undefined;
   }
-  return buildProtocolResponse(handler, { url });
+  try {
+    return await buildProtocolResponse(handler, toRequest(request));
+  } catch (error) {
+    log.warn(`protocol.handle('${scheme}') failed for ${request.url}`, error);
+    return undefined;
+  }
 };
 
 /** Electron's scheme privileges: accepted, while custom schemes keep WebKit's defaults. */

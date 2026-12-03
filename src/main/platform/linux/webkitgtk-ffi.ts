@@ -2,7 +2,7 @@ import { CString, FFIType, type Pointer } from 'bun:ffi';
 import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
-const LIBWEBKITGTK_PATH = 'libwebkitgtk-6.0.so.4';
+export const LIBWEBKITGTK_PATH = 'libwebkitgtk-6.0.so.4';
 
 /** `WebKitLoadEvent`: STARTED=0, REDIRECTED=1, COMMITTED=2, FINISHED=3. */
 export const WEBKIT_LOAD_STARTED = 0;
@@ -212,12 +212,6 @@ export const WEBKITGTK_FFI_SYMBOLS = {
   webkit_uri_scheme_request_get_uri: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
-  },
-  // (request, GInputStream*, stream_length:gint64, content_type:char* /*nullable*/) -> void.
-  // `finish` takes its own ref on the stream; -1 length = unknown.
-  webkit_uri_scheme_request_finish: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.i64, FFIType.pointer],
-    returns: FFIType.void,
   },
   // (request, GError*) -> void.
   webkit_uri_scheme_request_finish_error: {
