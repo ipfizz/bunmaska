@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { notifyIconIdentifier } from '../../../../../src/main/platform/windows/win32-shell-ffi';
 import {
   isTrayActivation,
   WM_TRAYICON,
@@ -32,5 +33,15 @@ describe('isTrayActivation', () => {
 
   test('an unrelated window message is ignored', () => {
     expect(isTrayActivation(0x0100, 1, WM_LBUTTONUP, 1)).toBe(false);
+  });
+});
+
+describe('notifyIconIdentifier', () => {
+  test('pads after the 4-byte cbSize, so hWnd sits at 8 and uID at 16', () => {
+    const id = new DataView(notifyIconIdentifier(0x1234n, 7).buffer);
+    expect(id.byteLength).toBe(40);
+    expect(id.getUint32(0, true)).toBe(40);
+    expect(id.getBigUint64(8, true)).toBe(0x1234n);
+    expect(id.getUint32(16, true)).toBe(7);
   });
 });

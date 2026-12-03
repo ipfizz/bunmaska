@@ -4,6 +4,7 @@ import { disposeMenu } from './cocoa-menu';
 import { msgSendF64, msgSendPtr, msgSendU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
+import { windowScreenFrame } from './cocoa-screen';
 import type { Handle } from './objc';
 
 /** `NSVariableStatusItemLength`. */
@@ -125,6 +126,11 @@ const create = (image: string, options?: TrayImageOptions): TrayInstance => {
       rt.msgSend(item, rt.selectors.get('release'));
       disposeMenu(contextMenu);
       contextMenu = 0n;
+    },
+    getBounds: () => {
+      const btn = button();
+      const window = btn === 0n ? 0n : rt.msgSend(btn, rt.selectors.get('window'));
+      return window === 0n ? { x: 0, y: 0, width: 0, height: 0 } : windowScreenFrame(window);
     },
     isDestroyed: () => destroyed,
   };

@@ -93,6 +93,10 @@ const menu = Menu.buildFromTemplate([
 tray.setContextMenu(menu);
 ```
 
+### `tray.getBounds()`
+
+Returns `Rectangle` - the icon's position and size in screen coordinates, measured from the top-left of the primary display, as in Electron. A menu bar app uses it to place its window under the icon. _Linux_ can't tell where the panel draws the icon, so there it returns all zeros, as Electron does; so does a destroyed tray. On _Windows_ the values are physical pixels, so they match the rest of the screen only at 100% display scaling.
+
 ### `tray.destroy()`
 
 Removes the status item. Idempotent - calling it more than once is safe, and every other method becomes a no-op afterward.
@@ -115,13 +119,13 @@ if (!tray.isDestroyed()) {
 
 ### Event: 'click'
 
-Emitted when the tray icon is activated. Unlike Electron, the listener receives **no arguments** - there is no `event`, `bounds`, or `position` payload.
+Emitted when the tray icon is activated, with Electron's `(event, bounds)`: `bounds` is what [`getBounds()`](#traygetbounds) returns. The `event` is an empty object (no modifier keys), and there is no third `position` argument.
 
 Platform nuance: on **macOS**, when a context menu is set, AppKit consumes the click to present the menu, so `click` fires only when no menu is set. On **Linux**, the host's `Activate` action drives `click` (and only when the live tray is enabled). On **Windows**, a left-click on the tray icon drives `click` (right-click and double-click are not surfaced).
 
 ```ts
-tray.on('click', () => {
-  console.log('tray activated');
+tray.on('click', (_event, bounds) => {
+  win.setPosition(bounds.x, bounds.y + bounds.height);
 });
 ```
 
@@ -130,14 +134,13 @@ tray.on('click', () => {
 Compared with Electron's `Tray`, the following are not implemented:
 
 - **`guid` constructor parameter** - no UUID-based icon identity / position persistence.
-- **`click` event payload** - Bunmaska's `click` carries no `event` / `bounds` / `position`. Electron's `bounds` and `position` data are unavailable.
+- **`click` event details** - the `event` carries no modifier keys and there is no `position` argument.
 - **`right-click` / `double-click` / `middle-click` events** - deferred until a real event source is wired.
 - **All mouse and drag events** - `mouse-up`, `mouse-down`, `mouse-enter`, `mouse-leave`, `mouse-move`, `drop`, `drop-files`, `drop-text`, `drag-enter`, `drag-leave`, `drag-end` are not emitted.
 - **`setPressedImage(image)`** _(macOS)_ - no pressed-state icon.
 - **`getTitle()`** - title is write-only; there is no getter.
 - **`setIgnoreDoubleClickEvents()` / `getIgnoreDoubleClickEvents()`** - not implemented.
 - **`popUpContextMenu()` / `closeContextMenu()`** - no programmatic menu pop-up/dismiss.
-- **`getBounds()`** - the icon's screen rectangle is not exposed.
 - **`getGUID()`** - no GUID support, so nothing to return.
 - **Linux dbusmenu** - the tray menu is a GTK popover, not `com.canonical.dbusmenu`, so hosts that only speak dbusmenu will not embed it in the panel.
 - **Windows balloon / focus members** - `displayBalloon`, `removeBalloon`, `focus`, `balloon-*` events, etc. are not implemented, even though the Windows tray icon itself (via `Shell_NotifyIcon`) is now supported.

@@ -188,6 +188,33 @@ describe('Tray click event', () => {
     created[0]?.click?.();
     expect(fired).toBe(1);
   });
+
+  test("click carries an event and the icon's bounds, for positioning a menubar window", () => {
+    const tray = new Tray('/tmp/icon.png');
+    const instance = created[0] as FakeInstance;
+    instance.getBounds = () => ({ x: 900, y: 0, width: 22, height: 24 });
+    const seen: unknown[][] = [];
+    tray.on('click', (...args: unknown[]) => seen.push(args));
+    instance.click?.();
+    expect(seen).toEqual([[{}, { x: 900, y: 0, width: 22, height: 24 }]]);
+  });
+});
+
+describe('Tray.getBounds', () => {
+  test("reads the backend's bounds while the icon lives", () => {
+    const tray = new Tray('/tmp/icon.png');
+    (created[0] as FakeInstance).getBounds = () => ({ x: 4, y: 5, width: 6, height: 7 });
+    expect(tray.getBounds()).toEqual({ x: 4, y: 5, width: 6, height: 7 });
+  });
+
+  test('is all zeros where the platform cannot tell (Linux) and after destroy', () => {
+    const linux = new Tray('/tmp/icon.png');
+    expect(linux.getBounds()).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    const gone = new Tray('/tmp/icon.png');
+    (created[1] as FakeInstance).getBounds = () => ({ x: 4, y: 5, width: 6, height: 7 });
+    gone.destroy();
+    expect(gone.getBounds()).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+  });
 });
 
 describe('Tray lifecycle', () => {

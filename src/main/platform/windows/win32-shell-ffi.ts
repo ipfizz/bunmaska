@@ -16,6 +16,8 @@ const SHELL32_SYMBOLS = {
   SHBrowseForFolderW: { args: [FFIType.ptr], returns: FFIType.u64 },
   // (PCIDLIST_ABSOLUTE pidl, LPWSTR path) -> BOOL
   SHGetPathFromIDListW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+  // (const NOTIFYICONIDENTIFIER*, RECT* out) -> HRESULT; the icon's rect in screen pixels
+  Shell_NotifyIconGetRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
 } as const;
 
 export const NIM_ADD = 0;
@@ -78,6 +80,16 @@ export const notifyIconData = (fields: NotifyIconFields): Uint8Array => {
     view.setUint32(NID_INFO_FLAGS_OFFSET, fields.info.flags, true);
   }
   return nid;
+};
+
+/** `NOTIFYICONIDENTIFIER` for icon `uid` of `hwnd`: hWnd sits at 8, not 4 (8-byte alignment). */
+export const notifyIconIdentifier = (hwnd: bigint, uid: number): Uint8Array => {
+  const id = new Uint8Array(40);
+  const view = new DataView(id.buffer);
+  view.setUint32(0, id.length, true); // cbSize
+  view.setBigUint64(8, hwnd, true);
+  view.setUint32(16, uid, true); // guidItem (20..35) stays zero: the icon is found by hWnd + uID
+  return id;
 };
 
 export const SW_SHOWNORMAL = 1;

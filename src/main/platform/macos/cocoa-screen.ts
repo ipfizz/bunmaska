@@ -165,6 +165,10 @@ export const getDisplays = (): readonly RawDisplay[] => {
   });
 };
 
+/** An NSWindow's `frame` in top-left global coordinates. */
+export const windowScreenFrame = (window: Handle): Rect =>
+  flipRect(readBoxed(window, 'frame', 4), primaryHeightOf(screens()));
+
 export const getCursorScreenPoint = (): Point => {
   const [x = 0, y = 0] = readBoxed(cocoa().classes.get('NSEvent'), 'mouseLocation', 2);
   return { x, y: primaryHeightOf(screens()) - y };

@@ -106,6 +106,25 @@ if (currentPlatform() === 'macos') {
       expect(clickRegistrySize()).toBe(registered);
     });
 
+    test('getBounds places the status item in the menu bar, top-left based', async () => {
+      const tray = new Tray('/tmp/icon.png');
+      try {
+        tray.setTitle('Bunmaska');
+        // AppKit places a new status item a few run-loop turns later.
+        const deadline = Date.now() + 3000;
+        while (tray.getBounds().y !== 0 && Date.now() < deadline) {
+          await Bun.sleep(20);
+        }
+        const bounds = tray.getBounds();
+        expect(bounds.y).toBe(0);
+        expect(bounds.x).toBeGreaterThan(0);
+        expect(bounds.width).toBeGreaterThan(0);
+        expect(bounds.height).toBeGreaterThan(0);
+      } finally {
+        tray.destroy();
+      }
+    });
+
     test('destroy is idempotent on the real backend', () => {
       const tray = new Tray('/tmp/icon.png');
       tray.destroy();

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { app } from './app';
 import { type Menu, realizeMenu } from './menu';
 import type { NativeImage } from './native-image';
+import type { Rect } from '../platform/native';
 import type { TrayImageOptions, TrayInstance } from '../platform/services';
 
 export type TrayImage = string | NativeImage;
@@ -17,6 +18,8 @@ export const setTrayBackendForTesting = setForTesting;
 
 const imageOptions = (image: TrayImage): TrayImageOptions =>
   typeof image === 'string' ? {} : { template: image.isTemplateImage() };
+
+const NO_BOUNDS: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 /**
  * `click` fires on macOS only while no context menu is set: AppKit consumes the click to show
@@ -35,8 +38,9 @@ export class Tray extends EventEmitter {
       imageOptions(image),
       app.getName(),
     );
+    // Electron's (event, bounds): menubar apps place their window under the icon. No modifier keys.
     this.#instance.onClick(() => {
-      this.emit('click');
+      this.emit('click', {}, this.getBounds());
     });
   }
 
@@ -78,6 +82,11 @@ export class Tray extends EventEmitter {
       return;
     }
     this.#instance.setContextMenu(menu === null ? null : { realize: () => realizeMenu(menu) });
+  }
+
+  /** Screen coordinates; all zeros where the platform cannot tell (Linux), as in Electron. */
+  getBounds(): Rect {
+    return this.#destroyed ? NO_BOUNDS : (this.#instance.getBounds?.() ?? NO_BOUNDS);
   }
 
   /** Idempotent. */

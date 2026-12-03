@@ -266,6 +266,8 @@ export type TrayInstance = {
   /** `null` clears the installed menu; a backend that shows none never calls `realize`. */
   setContextMenu(menu: { realize(): bigint } | null): void;
   onClick(callback: () => void): void;
+  /** The icon in screen coordinates. Optional: a backend that cannot tell (Linux) omits it. */
+  getBounds?(): Rect;
   /** Must be idempotent. */
   destroy(): void;
   isDestroyed(): boolean;

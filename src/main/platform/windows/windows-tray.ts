@@ -3,7 +3,14 @@ import type { TrayBackend, TrayInstance } from '../services';
 import { wstr } from './win32';
 import { loadUser32 } from './win32-ffi';
 import { GDIP_OK, loadGdiplus } from './win32-gdiplus-ffi';
-import { loadShell32, NIM_ADD, NIM_DELETE, NIM_MODIFY, notifyIconData } from './win32-shell-ffi';
+import {
+  loadShell32,
+  NIM_ADD,
+  NIM_DELETE,
+  NIM_MODIFY,
+  notifyIconData,
+  notifyIconIdentifier,
+} from './win32-shell-ffi';
 import { createMessageWindow } from './windows-message-window';
 import { windowsMenuRealizer } from './windows-menu';
 import { windowsNativeImageBackend } from './windows-native-image';
@@ -163,6 +170,14 @@ export const windowsTrayBackend: TrayBackend = {
       },
       onClick(callback: () => void): void {
         clickCallback = callback;
+      },
+      getBounds() {
+        const rect = new Int32Array(4); // RECT: left, top, right, bottom
+        if (shell32.Shell_NotifyIconGetRect(notifyIconIdentifier(window.hwnd, uid), rect) !== 0) {
+          return { x: 0, y: 0, width: 0, height: 0 };
+        }
+        const [left = 0, top = 0, right = 0, bottom = 0] = rect;
+        return { x: left, y: top, width: right - left, height: bottom - top };
       },
       destroy(): void {
         if (destroyed) {
