@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { isAbsolute, join } from 'node:path';
-import { makeCancelableEvent } from '../../common/cancelable-event';
+import { isAbsolute } from 'node:path';
 import { InvalidArgumentError } from '../../common/errors';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
 import { isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
@@ -10,8 +9,12 @@ import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
 import { type Dock, displayBadgeCount, getDock } from './app-desktop';
 import { installQuitHandler, Menu } from './menu';
 import { nativeApp } from '../native-app';
-import { createLockBackend } from './single-instance-backend';
-import { SingleInstanceManager } from './single-instance';
+import {
+  hasAppInstanceLock,
+  releaseAppInstanceLock,
+  requestAppInstanceLock,
+  setAppSingleInstanceForTesting,
+} from './app-instance-lock';
 
 /** The listeners a test reset drops; lifecycle ones stay, so the bootstrap wiring survives. */
 const RESET_EVENTS = [
@@ -27,7 +30,6 @@ const RESET_EVENTS = [
 
 type TestAccess = {
   readonly setEnvironment: (app: App, env: AppEnvironment) => void;
-  readonly setSingleInstance: (app: App, manager: SingleInstanceManager) => void;
   readonly reset: (app: App) => void;
 };
 
@@ -39,7 +41,6 @@ export class App extends EventEmitter {
   #badgeCount = 0;
   #env: AppEnvironment | undefined;
   #nameOverride: string | undefined;
-  #singleInstance: SingleInstanceManager | undefined;
   #userAgentFallback = '';
   readonly #pathOverrides = new Map<AppPathName, string>();
 
@@ -48,13 +49,10 @@ export class App extends EventEmitter {
       setEnvironment: (app, env) => {
         app.#env = env;
       },
-      setSingleInstance: (app, manager) => {
-        app.#singleInstance = manager;
-      },
       reset: (app) => {
         app.#env = undefined;
         app.#nameOverride = undefined;
-        app.#singleInstance = undefined;
+        setAppSingleInstanceForTesting(app, undefined);
         app.#userAgentFallback = '';
         app.#pathOverrides.clear();
         resetAppQuitting(app);
@@ -247,46 +245,20 @@ export class App extends EventEmitter {
     env.relaunch(execPath, options?.args ?? process.argv.slice(1));
   }
 
-  #singleInstanceManager(): SingleInstanceManager {
-    this.#singleInstance ??= new SingleInstanceManager(createLockBackend(), {
-      lockPath: join(this.getPath('userData'), 'SingletonLock'),
-      socketPath: join(this.getPath('userData'), 'SingletonSocket'),
-      pid: process.pid,
-    });
-    return this.#singleInstance;
-  }
-
   /** `false` when another instance holds the lock; it receives this argv/cwd asynchronously. */
   requestSingleInstanceLock(additionalData: unknown = undefined): boolean {
-    const payload = { argv: [...process.argv], cwd: process.cwd(), additionalData };
-    return this.#singleInstanceManager().request(payload, (p) => {
-      // Out of the socket handler, which swallows throws, and never before `ready` (Electron).
-      const emit = (): void => {
-        queueMicrotask(() => {
-          this.emit('second-instance', makeCancelableEvent(), p.argv, p.cwd, p.additionalData);
-        });
-      };
-      if (isAppReady(this)) {
-        emit();
-      } else {
-        this.once('ready', emit);
-      }
-    });
+    return requestAppInstanceLock(this, additionalData);
   }
 
   hasSingleInstanceLock(): boolean {
-    return this.#singleInstanceManager().has();
+    return hasAppInstanceLock(this);
   }
 
   releaseSingleInstanceLock(): void {
-    this.#singleInstanceManager().release();
+    releaseAppInstanceLock(this);
   }
 
-  /**
-   * Electron's quit: `before-quit`, then every window closes (any `close` veto
-   * cancels), then `will-quit`, `quit(event, exitCode)`, the native shutdown and
-   * the exit. A cancelled or throwing step leaves the app able to quit again.
-   */
+  /** Electron's quit sequence (app-lifecycle.ts): any of its events, or a window, can cancel it. */
   quit(exitCode = 0): void {
     quitApp(this, exitCode, (code) => this.#environment().exit(code));
   }
@@ -295,10 +267,6 @@ export class App extends EventEmitter {
 /** @internal */
 export const setAppEnvironmentForTesting = (target: App, env: AppEnvironment): void =>
   testAccess.setEnvironment(target, env);
-
-/** @internal */
-export const setAppSingleInstanceForTesting = (target: App, manager: SingleInstanceManager): void =>
-  testAccess.setSingleInstance(target, manager);
 
 /** @internal Keeps the lifecycle wiring: ready state, hooks and `ready`/quit listeners. */
 export const resetAppForTesting = (target: App): void => testAccess.reset(target);

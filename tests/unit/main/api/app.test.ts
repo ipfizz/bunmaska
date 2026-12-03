@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import {
-  App,
-  setAppEnvironmentForTesting,
-  setAppSingleInstanceForTesting,
-} from '../../../../src/main/api/app';
+import { App, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setAppSingleInstanceForTesting } from '../../../../src/main/api/app-instance-lock';
 import {
   markAppReady,
   setAppShutdownHook,
