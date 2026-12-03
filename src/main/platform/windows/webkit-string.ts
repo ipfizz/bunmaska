@@ -1,4 +1,4 @@
-import { type Pointer } from 'bun:ffi';
+import type { Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { loadWebKit2 } from './webkit2-ffi';
