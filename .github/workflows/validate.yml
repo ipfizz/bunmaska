@@ -16,9 +16,9 @@ jobs:
   validate:
     name: validate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Hard ceiling so a hung native/FFI call (e.g. a blocking GIO read deadlocking
-    # the GTK main loop) fails fast instead of burning hours up to GitHub's 6h cap.
-    timeout-minutes: 20
+    # The hang guard is each validate step's own 20 minutes (a hung native/FFI call, e.g. a
+    # blocking GIO read deadlocking the GTK main loop, fails fast); the job allows a slow apt mirror.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,7 @@ jobs:
       # the headless runner; disable them so the GTK/WebKitGTK tests can run.
       - name: Validate (Linux - under Xvfb for GTK tests)
         if: runner.os == 'Linux'
+        timeout-minutes: 20
         env:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
@@ -52,10 +53,12 @@ jobs:
 
       - name: Validate (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 20
         run: bun run validate
 
       # Scoped to the Windows tests under their own budget leg: the full suite is
       # not path-portable to Windows. No engine is provisioned, so engine-gated tests skip.
       - name: Validate (Windows - backend tests + lint + type-check)
         if: runner.os == 'Windows'
+        timeout-minutes: 20
         run: bun run validate:windows
