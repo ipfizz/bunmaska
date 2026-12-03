@@ -1,13 +1,52 @@
-import { makeCancelableEvent } from '../../common/cancelable-event';
+import { type CancelableEvent, makeCancelableEvent } from '../../common/cancelable-event';
+import { reportCallbackError } from '../../common/report-error';
 import type { NativeNavigationEvent } from '../platform/native';
 import type { WebContents } from './web-contents';
+import { isSameDocument } from './web-contents-load';
 
 /** Electron's routing id for the one frame Bunmaska models, the main frame. */
 export const MAIN_FRAME_ROUTING_ID = 1;
 
+/** Electron's navigation `details`: an Event that names the navigation, of the main frame. */
+const navigationDetails = (url: string): CancelableEvent =>
+  Object.assign(makeCancelableEvent(), {
+    url,
+    isSameDocument: false,
+    isMainFrame: true,
+    frame: null,
+    initiator: null,
+  });
+
+/**
+ * Electron's will-navigate for a main-frame navigation the page started; `false` when a listener
+ * prevented it. The page's own URL, or a fragment of it, is no new document and is not asked
+ * about. A throwing listener lets it go ahead and is reported, as in Electron.
+ */
+export const allowNavigation = (
+  contents: WebContents,
+  url: string,
+  report: (error: unknown) => void = reportCallbackError,
+): boolean => {
+  const current = contents.getURL();
+  if (url === current || isSameDocument(current, url)) {
+    return true;
+  }
+  const details = navigationDetails(url);
+  try {
+    contents.emit('will-navigate', details, url, false, true, contents.id, MAIN_FRAME_ROUTING_ID);
+  } catch (error) {
+    report(error);
+  }
+  return !details.defaultPrevented;
+};
+
 /** Re-emits a main-frame navigation event on `contents` with Electron's arguments. */
 export const emitNavigationEvent = (contents: WebContents, event: NativeNavigationEvent): void => {
-  if (event.type === 'did-navigate') {
+  if (event.type === 'did-start-navigation') {
+    const { url } = event;
+    const ids = [contents.id, MAIN_FRAME_ROUTING_ID] as const;
+    contents.emit('did-start-navigation', navigationDetails(url), url, false, true, ...ids);
+  } else if (event.type === 'did-navigate') {
     contents.emit('did-navigate', {}, contents.getURL());
   } else if (event.type === 'did-fail-load') {
     contents.emit(

@@ -44,12 +44,19 @@ if (currentPlatform() === 'macos') {
         `const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who') });`,
       );
+      writeFileSync(page('b.html'), '<!doctype html><title>B</title><body>b</body>');
       server = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
-        fetch: async () => {
-          await Bun.sleep(1500);
-          return new Response('<!doctype html><title>Slow</title><body>slow</body>', {
+        fetch: async (request) => {
+          const { pathname } = new URL(request.url);
+          if (pathname === '/redirect') {
+            return Response.redirect('/landing', 302);
+          }
+          if (pathname === '/slow') {
+            await Bun.sleep(1500);
+          }
+          return new Response(`<!doctype html><title>${pathname}</title><body>served</body>`, {
             headers: { 'content-type': 'text/html' },
           });
         },
@@ -155,6 +162,57 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
       void win.webContents.executeJavaScript('window.close()');
       await closed;
       expect(win.isDestroyed()).toBe(true);
+    }, 20000);
+
+    test("will-navigate vetoes a navigation the page starts, never the app's own loads", async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      const [aUrl, bUrl] = [pathToFileURL(page('a.html')).href, pathToFileURL(page('b.html')).href];
+      try {
+        const asked: string[] = [];
+        win.webContents.on('will-navigate', (event: { preventDefault(): void }, url: string) => {
+          asked.push(url);
+          if (url === bUrl) {
+            event.preventDefault();
+          }
+        });
+        await win.loadFile(page('a.html'));
+        // A link the user follows, as an untrusted one in a rendered message.
+        await win.webContents.executeJavaScript(
+          "const link = document.createElement('a'); link.href = 'b.html'; document.body.append(link); link.click();",
+        );
+        await Bun.sleep(400);
+        expect(win.webContents.getURL()).toBe(aUrl);
+        expect(await win.webContents.executeJavaScript('document.title')).toBe('A');
+        await win.webContents.executeJavaScript("location.hash = 'section'");
+        await win.loadFile(page('b.html'));
+        expect(win.webContents.getURL()).toBe(bUrl);
+        const started = next(win.webContents, 'did-start-navigation');
+        const navigated = next(win.webContents, 'did-navigate');
+        void win.webContents.executeJavaScript("location.href = 'a.html'");
+        expect((await started)[1]).toBe(aUrl);
+        await navigated;
+        expect(win.webContents.getURL()).toBe(aUrl);
+        expect(asked).toEqual([bUrl, aUrl]);
+      } finally {
+        win.close();
+      }
+    }, 20000);
+
+    test('a server redirect is not asked about again, for the app or the page', async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      const origin = `http://127.0.0.1:${server.port}`;
+      try {
+        const asked: string[] = [];
+        win.webContents.on('will-navigate', (_event: unknown, url: string) => asked.push(url));
+        await win.loadURL(`${origin}/redirect`);
+        expect(win.webContents.getURL()).toBe(`${origin}/landing`);
+        const navigated = next(win.webContents, 'did-finish-load');
+        void win.webContents.executeJavaScript("location.href = '/redirect?again'");
+        await navigated;
+        expect(asked).toEqual([`${origin}/redirect?again`]);
+      } finally {
+        win.close();
+      }
     }, 20000);
   });
 }

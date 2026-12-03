@@ -120,6 +120,7 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
     onNavigation: (cb) => {
       navigationCallbacks.push(cb);
     },
+    onWillNavigate: () => undefined,
     setWindowOpenHandler: () => undefined,
     sendInputEvent: () => undefined,
   };

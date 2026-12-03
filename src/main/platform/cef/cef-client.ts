@@ -5,11 +5,14 @@ import {
   BROWSER,
   CLIENT,
   callMethod,
+  cefLibrary,
   DEVTOOLS_OBSERVER,
   DISPLAY,
   FRAME,
   LIFE_SPAN,
   LOAD,
+  REQUEST,
+  REQUEST_HANDLER,
   readCefString,
   release,
   retainForever,
@@ -28,6 +31,13 @@ export type BrowserListener = {
   readonly onMainFrameLoadError: (code: number, text: string, url: string) => void;
   readonly onTitleChange: (title: string) => void;
   readonly onBeforePopup: (url: string) => void;
+  /** Before any navigation, redirects included; `false` cancels it. */
+  readonly onBeforeBrowse: (
+    url: string,
+    isMainFrame: boolean,
+    transition: number,
+    isRedirect: boolean,
+  ) => boolean;
   readonly onDevToolsMessage: (text: string) => void;
   /** The browser is ready to close: after our own close, or the page's `window.close()`. */
   readonly onDoClose: () => void;
@@ -172,6 +182,35 @@ const buildClient = (): Pointer => {
     ),
   );
 
+  const requests = handler(SIZE.requestHandler);
+  setPtr(
+    requests.buf,
+    REQUEST_HANDLER.onBeforeBrowse,
+    uiCallback(
+      'on_before_browse',
+      [P, P, P, P, FFIType.i32, FFIType.i32],
+      FFIType.i32,
+      (_self, browser, frame, request, _userGesture, isRedirect) => {
+        const main = isMainFrame(frame);
+        const url = toAddress(callMethod(request, REQUEST.getUrl, [], FFIType.ptr));
+        const text = readCefString(url);
+        if (url !== 0) {
+          cefLibrary().symbols.cef_string_userfree_utf16_free(url as Pointer);
+        }
+        const transition = Number(callMethod(request, REQUEST.getTransitionType, [], FFIType.i32));
+        release(request);
+        const allowed = listenerFor(browser)?.onBeforeBrowse(
+          text,
+          main,
+          transition,
+          isRedirect === 1,
+        );
+        // 1 cancels: CEF then reports the navigation as failed with ERR_ABORTED.
+        return allowed === false ? 1 : 0;
+      },
+    ),
+  );
+
   const display = handler(SIZE.displayHandler);
   setPtr(
     display.buf,
@@ -182,14 +221,16 @@ const buildClient = (): Pointer => {
     }),
   );
 
-  const client = allocImmortal(SIZE.client + 3 * 8);
+  const client = allocImmortal(SIZE.client + 4 * 8);
   glue.initBase(client.at, SIZE.client);
   setPtr(client.buf, CLIENT.getDisplayHandler, glue.slotGetter(0));
   setPtr(client.buf, CLIENT.getLifeSpanHandler, glue.slotGetter(1));
   setPtr(client.buf, CLIENT.getLoadHandler, glue.slotGetter(2));
+  setPtr(client.buf, CLIENT.getRequestHandler, glue.slotGetter(3));
   setPtr(client.buf, SIZE.client, display.at);
   setPtr(client.buf, SIZE.client + 8, lifeSpan.at);
   setPtr(client.buf, SIZE.client + 16, load.at);
+  setPtr(client.buf, SIZE.client + 24, requests.at);
   return client.at;
 };
 

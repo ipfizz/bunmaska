@@ -77,8 +77,8 @@ export const fileUrlFor = (
   return url.href;
 };
 
-/** WebKit reports no navigation for a fragment change, which Electron resolves at once. */
-const isSameDocument = (from: string, to: string): boolean => {
+/** A fragment change in the page shown: no new document, so no load or will-navigate. */
+export const isSameDocument = (from: string, to: string): boolean => {
   if (!URL.canParse(from) || !URL.canParse(to) || from === to) {
     return false;
   }

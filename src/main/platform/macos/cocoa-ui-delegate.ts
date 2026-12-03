@@ -1,14 +1,12 @@
-import { CFunction, FFIType, read } from 'bun:ffi';
+import { FFIType } from 'bun:ffi';
 import type { NativePermissionRequest } from '../native';
-import { dlopen } from '../dlopen';
-import { libraryAccessor } from '../library-accessor';
-import { makeOneShotBlock } from './cocoa-block';
+import { holdReply, makeOneShotBlock } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
 import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
-import { type Handle, ptrIn } from './objc';
+import type { Handle } from './objc';
 
 /**
  * Bridges `WKUIDelegate` to JS (D026): window.open and window.close, alert, confirm,
@@ -45,39 +43,6 @@ export type UIDelegateCallbacks = {
 const registry = new Map<Handle, UIDelegateCallbacks>();
 
 let delegateClass: Handle | undefined;
-
-const blockRuntime = libraryAccessor('macos', 'libSystem blocks', () =>
-  dlopen('/usr/lib/libSystem.B.dylib', {
-    _Block_copy: { args: [FFIType.u64], returns: FFIType.u64 },
-    _Block_release: { args: [FFIType.u64], returns: FFIType.void },
-  }),
-);
-
-/**
- * Copy WebKit's completion block and return a one-shot caller for it. WebKit raises an
- * uncatchable NSException if the block is freed uncalled, so every path must call the reply.
- */
-const holdReply = (
-  block: Handle,
-  argTypes: FFIType[],
-): ((...args: (number | bigint)[]) => void) => {
-  const blocks = blockRuntime().symbols;
-  const held = blocks._Block_copy(block);
-  return (...args) => {
-    // A Block's invoke pointer lives at offset 16 and takes the block itself first (D022b).
-    const invoke = CFunction({
-      ptr: read.u64(ptrIn(held), 16),
-      args: [FFIType.u64, ...argTypes],
-      returns: FFIType.void,
-    });
-    try {
-      invoke(held, ...args);
-    } finally {
-      invoke.close();
-      blocks._Block_release(held);
-    }
-  };
-};
 
 /** Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. */
 const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => void): void => {

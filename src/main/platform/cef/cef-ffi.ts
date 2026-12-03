@@ -20,6 +20,7 @@ export const SIZE = {
   lifeSpanHandler: 88,
   loadHandler: 72,
   displayHandler: 144,
+  requestHandler: 128,
   devToolsObserver: 80,
   mainArgs: 16,
 } as const;
@@ -52,10 +53,25 @@ export const BROWSER_PROCESS_HANDLER = {
   onAlreadyRunningAppRelaunch: 64,
   onScheduleMessagePumpWork: 72,
 };
-export const CLIENT = { getDisplayHandler: 72, getLifeSpanHandler: 144, getLoadHandler: 152 };
+export const CLIENT = {
+  getDisplayHandler: 72,
+  getLifeSpanHandler: 144,
+  getLoadHandler: 152,
+  getRequestHandler: 176,
+};
 export const LIFE_SPAN = { onBeforePopup: 40, onAfterCreated: 64, doClose: 72, onBeforeClose: 80 };
 export const LOAD = { onLoadingStateChange: 40, onLoadEnd: 56, onLoadError: 64 } as const;
 export const DISPLAY = { onAddressChange: 40, onTitleChange: 48 } as const;
+// Offsets from include/cef_request_handler.h and cef_request.h at branch 8037 (API 15400): the C
+// structs list the C++ virtual methods in order after the 40-byte base. Unverified at runtime.
+export const REQUEST_HANDLER = { onBeforeBrowse: 40 } as const;
+export const REQUEST = { getUrl: 48, getTransitionType: 200 } as const;
+/** `cef_transition_type_t`: the source in the low byte, qualifier flags above it. */
+export const TRANSITION = {
+  sourceMask: 0xff,
+  reload: 8,
+  forwardBackFlag: 0x01000000,
+} as const;
 export const DEVTOOLS_OBSERVER = { onDevToolsMessage: 40 } as const;
 export const BASE = { release: 16 } as const;
 export const BROWSER = {

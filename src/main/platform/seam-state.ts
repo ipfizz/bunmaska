@@ -87,3 +87,34 @@ export class RendererBridge {
     }
   }
 }
+
+/** Unclaimed loads kept: a same-document load never reaches a decision, so the list is capped. */
+const MAX_APP_NAVIGATIONS = 16;
+
+const canonicalUrl = (url: string): string => (URL.canParse(url) ? new URL(url).href : url);
+
+/**
+ * The loads the app started itself (loadURL, loadHTML), which Electron's will-navigate never asks
+ * about. Matched by URL, not by "the next navigation": a page navigating at the same moment, or a
+ * load that never reached the engine, must not slip past the app's will-navigate listener.
+ */
+export class AppNavigations {
+  readonly #urls: string[] = [];
+
+  expect(url: string): void {
+    this.#urls.push(canonicalUrl(url));
+    if (this.#urls.length > MAX_APP_NAVIGATIONS) {
+      this.#urls.shift();
+    }
+  }
+
+  /** Whether the navigation to `url` is one the app started; a match is used up. */
+  claim(url: string): boolean {
+    const index = this.#urls.indexOf(canonicalUrl(url));
+    if (index === -1) {
+      return false;
+    }
+    this.#urls.splice(index, 1);
+    return true;
+  }
+}

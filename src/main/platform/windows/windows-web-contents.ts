@@ -9,7 +9,7 @@ import type {
   NativeProtocol,
   NativeWebContents,
 } from '../native';
-import { Listeners, RendererBridge } from '../seam-state';
+import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   EXEC_HANDLER_NAME,
@@ -31,6 +31,8 @@ export class WindowsWebContents implements NativeWebContents {
   readonly #envelopeListeners = new Listeners<string>();
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #windowOpListeners = new Listeners<string>();
+  readonly #appNavigations = new AppNavigations();
+  #willNavigate: ((url: string) => boolean) | undefined;
 
   constructor(
     hwnd: bigint,
@@ -85,6 +87,19 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   #dispatchNavigation(event: NativeNavigationEvent): void {
+    if (event.type === 'did-start-loading') {
+      const url = this.#webView.activeURL();
+      // As on Linux: asked as the load starts (unverified on Windows); stopped, it never commits.
+      if (!this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
+        this.#webView.stop();
+        return;
+      }
+      this.#emitNavigation({ type: 'did-start-navigation', url });
+    }
+    this.#emitNavigation(event);
+  }
+
+  #emitNavigation(event: NativeNavigationEvent): void {
     this.#bridge.observe(event);
     if (event.type === 'did-navigate') {
       this.#exec.documentReplaced();
@@ -110,10 +125,12 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   loadURL(url: string): void {
+    this.#appNavigations.expect(url);
     this.#webView.loadURL(url);
   }
 
   loadHTML(html: string, baseUrl?: string): void {
+    this.#appNavigations.expect(baseUrl ?? 'about:blank');
     this.#webView.loadHTML(html, baseUrl);
   }
 
@@ -126,10 +143,12 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   reload(): void {
+    this.#appNavigations.expect(this.#webView.activeURL());
     this.#webView.reload();
   }
 
   reloadIgnoringCache(): void {
+    this.#appNavigations.expect(this.#webView.activeURL());
     this.#webView.reloadIgnoringCache();
   }
 
@@ -216,6 +235,10 @@ export class WindowsWebContents implements NativeWebContents {
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
     this.#navigationListeners.add(callback);
+  }
+
+  onWillNavigate(callback: (url: string) => boolean): void {
+    this.#willNavigate = callback;
   }
 
   setWindowOpenHandler(_callback: (url: string) => void): void {

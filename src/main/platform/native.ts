@@ -43,6 +43,8 @@ export type NativeWindowOptions = {
 
 /** Maps 1:1 to the Electron `webContents` event of the main frame. */
 export type NativeNavigationEvent =
+  /** A main-frame navigation starts, to `url`; right before its `did-start-loading`. */
+  | { readonly type: 'did-start-navigation'; readonly url: string }
   | { readonly type: 'did-start-loading' }
   | { readonly type: 'did-stop-loading' }
   | { readonly type: 'dom-ready' }
@@ -132,6 +134,14 @@ export interface NativeWebContents {
   sendEnvelopeToRenderer(envelopeJson: string): void;
   onRendererEnvelope(callback: (envelopeJson: string) => void): void;
   onNavigation(callback: (event: NativeNavigationEvent) => void): void;
+  /**
+   * Electron's will-navigate: asked about a main-frame navigation the page or the user starts (a
+   * link, a form, `location`), never about the app's own loads and reloads, redirects or iframes;
+   * `false` cancels it. One registration. macOS and Blink ask before the request; Linux and
+   * Windows as the load starts (the engine names no frame before), stopping it before it
+   * commits, so they also ask about history steps, the app's goBack and goForward included.
+   */
+  onWillNavigate(callback: (url: string) => boolean): void;
   /** Gets the URL of a `window.open`; the popup is always blocked. Windows never calls it. */
   setWindowOpenHandler(callback: (url: string) => void): void;
   /**

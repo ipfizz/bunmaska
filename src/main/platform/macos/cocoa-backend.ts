@@ -18,7 +18,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
-import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
+import { AppNavigations, Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   IPC_HANDLER_NAME,
@@ -229,6 +229,8 @@ class MacOSWebContents implements NativeWebContents {
   );
   readonly #envelopeListeners = new Listeners<string>();
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
+  readonly #appNavigations = new AppNavigations();
+  #willNavigate: ((url: string) => boolean) | undefined;
   #windowOpenCallback: ((url: string) => void) | undefined;
   #permissionCallback:
     | ((request: NativePermissionRequest, decide: (granted: boolean | undefined) => void) => void)
@@ -259,6 +261,11 @@ class MacOSWebContents implements NativeWebContents {
     this.#navigationListeners.emit(event);
   }
 
+  /** @internal The navigation delegate's question about a main-frame navigation the page started. */
+  allowsNavigation(url: string): boolean {
+    return this.#appNavigations.claim(url) || (this.#willNavigate?.(url) ?? true);
+  }
+
   /** @internal Called by the UI delegate when the page requests a new window. */
   deliverWindowOpen(url: string): void {
     this.#windowOpenCallback?.(url);
@@ -277,6 +284,7 @@ class MacOSWebContents implements NativeWebContents {
   }
 
   loadURL(url: string): void {
+    this.#appNavigations.expect(url);
     const rt = cocoa();
     const nsUrl = msgSendPtr(
       rt.classes.get('NSURL'),
@@ -292,6 +300,7 @@ class MacOSWebContents implements NativeWebContents {
   }
 
   loadHTML(html: string, baseUrl?: string): void {
+    this.#appNavigations.expect(baseUrl ?? 'about:blank');
     const rt = cocoa();
     const base =
       baseUrl === undefined
@@ -480,6 +489,10 @@ class MacOSWebContents implements NativeWebContents {
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
     this.#navigationListeners.add(callback);
+  }
+
+  onWillNavigate(callback: (url: string) => boolean): void {
+    this.#willNavigate = callback;
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {
@@ -884,8 +897,12 @@ const attachWebKitView: MacOSViewAttacher = (window, options, requestClose) => {
   rt.msgSend(configuration, rt.selectors.get('release'));
   contents = new MacOSWebContents(webview, isolatedWorld);
 
-  const navigationDelegate = createNavigationDelegate((event) =>
-    contents?.deliverNavigation(event),
+  const navigationDelegate = createNavigationDelegate(
+    (event) => contents?.deliverNavigation(event),
+    {
+      allows: (url) => contents?.allowsNavigation(url) ?? true,
+      servedSchemes: options.protocol?.schemes ?? [],
+    },
   );
   msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
   const titleObservation = observeKeyPath(webview, 'title', () =>

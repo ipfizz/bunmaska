@@ -15,7 +15,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
-import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
+import { AppNavigations, Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import { injectedScripts } from '../web-scripts';
 import { runExec } from '../../ipc/exec-wrapper';
 import { CommittedUri } from './committed-uri';
@@ -65,13 +65,12 @@ class LinuxWebContents implements NativeWebContents {
   readonly #registry: SignalRegistry;
   #destroyed = false;
   readonly #bridge = new RendererBridge((json) => sendToRenderer(this.#view, json));
-  readonly #committedUri = new CommittedUri(() => {
-    const webkit = this.#live();
-    return webkit === undefined ? '' : readGetUriResult(webkit.webkit_web_view_get_uri(this.#view));
-  });
+  readonly #committedUri = new CommittedUri(() => this.#activeUri());
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #envelopeListeners = new Listeners<string>();
   readonly #closeRequests = new Listeners<void>();
+  readonly #appNavigations = new AppNavigations();
+  #willNavigate: ((url: string) => boolean) | undefined;
   #windowOpenCallback: ((url: string) => void) | undefined;
 
   constructor(userPreloadSource?: string, frame?: boolean, protocol?: NativeProtocol) {
@@ -119,7 +118,24 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   #dispatchNavigation(event: NativeNavigationEvent): void {
+    // First, so getURL is the committed page while will-navigate is asked.
     this.#committedUri.observe(event);
+    if (event.type === 'did-start-loading') {
+      const url = this.#activeUri();
+      // WebKitGTK names no frame before a load starts; stopped now, the page never commits.
+      if (!this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
+        this.#live()?.webkit_web_view_stop_loading(this.#view);
+        return;
+      }
+      this.#emitNavigation({ type: 'did-start-navigation', url });
+    } else if (event.type === 'did-fail-load' && event.errorCode !== -3 && event.url !== '') {
+      // WebKitGTK's default handler then loads its error page for the failed URI.
+      this.#appNavigations.expect(event.url);
+    }
+    this.#emitNavigation(event);
+  }
+
+  #emitNavigation(event: NativeNavigationEvent): void {
     this.#bridge.observe(event);
     this.#navigationListeners.emit(event);
   }
@@ -132,6 +148,12 @@ class LinuxWebContents implements NativeWebContents {
   /** The underlying `WebKitWebView*` to embed as the window's child. */
   view(): Pointer {
     return this.#view;
+  }
+
+  /** WebKitGTK's active URI: a pending navigation's from its start (getURL is the committed one). */
+  #activeUri(): string {
+    const webkit = this.#live();
+    return webkit === undefined ? '' : readGetUriResult(webkit.webkit_web_view_get_uri(this.#view));
   }
 
   /** WebKit symbols while the view lives; `undefined` once the window closed and freed it. */
@@ -149,10 +171,12 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   loadURL(url: string): void {
+    this.#appNavigations.expect(url);
     this.#live()?.webkit_web_view_load_uri(this.#view, cstr(url));
   }
 
   loadHTML(html: string, baseUrl?: string): void {
+    this.#appNavigations.expect(baseUrl ?? 'about:blank');
     // base_uri is nullable and FFI cstring cannot encode NULL.
     const baseUri = baseUrl === undefined ? null : cstr(baseUrl);
     this.#live()?.webkit_web_view_load_html(this.#view, cstr(html), baseUri);
@@ -170,10 +194,12 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   reload(): void {
+    this.#appNavigations.expect(this.#activeUri());
     this.#live()?.webkit_web_view_reload(this.#view);
   }
 
   reloadIgnoringCache(): void {
+    this.#appNavigations.expect(this.#activeUri());
     this.#live()?.webkit_web_view_reload_bypass_cache(this.#view);
   }
 
@@ -269,6 +295,10 @@ class LinuxWebContents implements NativeWebContents {
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
     this.#navigationListeners.add(callback);
+  }
+
+  onWillNavigate(callback: (url: string) => boolean): void {
+    this.#willNavigate = callback;
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {

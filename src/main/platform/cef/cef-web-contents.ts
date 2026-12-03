@@ -6,7 +6,7 @@ import type {
   NativeWebContents,
   NativeWindowOptions,
 } from '../native';
-import { Listeners, RendererBridge } from '../seam-state';
+import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   IPC_HANDLER_NAME,
@@ -20,7 +20,7 @@ import {
   unregisterBrowser,
 } from './cef-client';
 import { type CdpParams, CdpSession } from './cef-devtools';
-import { BROWSER, callMethod, HOST, release, SIZE, setPtr, toAddress } from './cef-ffi';
+import { BROWSER, callMethod, HOST, release, SIZE, setPtr, TRANSITION, toAddress } from './cef-ffi';
 import { toCdpInput } from './cef-input';
 
 const log = createLogger('cef-web-contents');
@@ -73,6 +73,8 @@ export class CefWebContents implements NativeWebContents {
   );
   readonly #envelopeListeners = new Listeners<string>();
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
+  readonly #appNavigations = new AppNavigations();
+  #willNavigate: ((url: string) => boolean) | undefined;
   #mainFrameId = '';
   #mainIsolatedContext = 0;
   #title = '';
@@ -117,6 +119,8 @@ export class CefWebContents implements NativeWebContents {
         this.#emit({ type: 'page-title-updated', title });
       },
       onBeforePopup: (url) => this.#onWindowOpen?.(url),
+      onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
+        !isMainFrame || isRedirect || this.#allowsMainFrameNavigation(url, transition),
       onDevToolsMessage: (text) => this.#session.receive(text),
       onDoClose: () => {
         if (!this.#closing) {
@@ -223,6 +227,21 @@ export class CefWebContents implements NativeWebContents {
     });
   }
 
+  /** Will-navigate's say over a main-frame navigation; history steps and the app's loads go ahead. */
+  #allowsMainFrameNavigation(url: string, transition: number): boolean {
+    if (!this.#navigated) {
+      return true;
+    }
+    const history =
+      (transition & TRANSITION.forwardBackFlag) !== 0 ||
+      (transition & TRANSITION.sourceMask) === TRANSITION.reload;
+    if (!history && !this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
+      return false;
+    }
+    this.#emit({ type: 'did-start-navigation', url });
+    return true;
+  }
+
   /** Nothing before the app's first load (the internal about:blank) is reported. */
   #emit(event: NativeNavigationEvent): void {
     if (this.#navigated) {
@@ -239,6 +258,7 @@ export class CefWebContents implements NativeWebContents {
   }
 
   loadURL(url: string): void {
+    this.#appNavigations.expect(url);
     this.#navigated = true;
     this.#fireAndForget('Page.navigate', { url });
   }
@@ -390,6 +410,10 @@ export class CefWebContents implements NativeWebContents {
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
     this.#navigationListeners.add(callback);
+  }
+
+  onWillNavigate(callback: (url: string) => boolean): void {
+    this.#willNavigate = callback;
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {

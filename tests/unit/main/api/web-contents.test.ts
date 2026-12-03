@@ -14,6 +14,7 @@ import {
   resetWebContentsIdsForTesting,
   WebContents,
 } from '../../../../src/main/api/web-contents';
+import { allowNavigation } from '../../../../src/main/api/web-contents-events';
 import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
 import { decodeEnvelope, encodeEnvelope } from '../../../../src/main/ipc/ipc-protocol';
 import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
@@ -35,6 +36,7 @@ const makeFakeNative = (): {
   fireRenderer: (json: string) => void;
   fireNavigation: (event: NativeNavigationEvent) => void;
   fireWindowOpen: (url: string) => void;
+  askWillNavigate: (url: string) => boolean | undefined;
 } => {
   const sent: string[] = [];
   const execs: string[] = [];
@@ -45,6 +47,7 @@ const makeFakeNative = (): {
   let onEnvelope: ((json: string) => void) | undefined;
   let onNav: ((event: NativeNavigationEvent) => void) | undefined;
   let onWindowOpen: ((url: string) => void) | undefined;
+  let onWillNavigate: ((url: string) => boolean) | undefined;
   const native: NativeWebContents = {
     loadURL: (next) => loads.push(next),
     loadHTML: () => undefined,
@@ -77,6 +80,9 @@ const makeFakeNative = (): {
     setWindowOpenHandler: (cb) => {
       onWindowOpen = cb;
     },
+    onWillNavigate: (cb) => {
+      onWillNavigate = cb;
+    },
     sendInputEvent: () => undefined,
   };
   return {
@@ -92,6 +98,7 @@ const makeFakeNative = (): {
     fireRenderer: (json) => onEnvelope?.(json),
     fireNavigation: (event) => onNav?.(event),
     fireWindowOpen: (url) => onWindowOpen?.(url),
+    askWillNavigate: (url) => onWillNavigate?.(url),
   };
 };
 
@@ -645,6 +652,82 @@ describe('WebContents navigation events', () => {
   });
 });
 
+describe('WebContents will-navigate', () => {
+  test("a listener gets Electron's arguments, and preventDefault keeps the page", () => {
+    const { native, askWillNavigate } = makeFakeNative();
+    const wc = new WebContents(native);
+    type Details = { preventDefault(): void } & Record<string, unknown>;
+    let seen: unknown[] = [];
+    wc.on('will-navigate', (details: Details, ...rest: unknown[]) => {
+      const { url, isSameDocument, isMainFrame, frame, initiator } = details;
+      seen = [{ url, isSameDocument, isMainFrame, frame, initiator }, ...rest];
+      details.preventDefault();
+    });
+    expect(askWillNavigate('https://evil.test/')).toBe(false);
+    expect(seen).toEqual([
+      {
+        url: 'https://evil.test/',
+        isSameDocument: false,
+        isMainFrame: true,
+        frame: null,
+        initiator: null,
+      },
+      'https://evil.test/',
+      false,
+      true,
+      wc.id,
+      1,
+    ]);
+  });
+
+  test('a navigation no listener prevents goes ahead', () => {
+    const { native, askWillNavigate } = makeFakeNative();
+    const wc = new WebContents(native);
+    expect(askWillNavigate('https://elsewhere.test/')).toBe(true);
+    wc.on('will-navigate', () => undefined);
+    expect(askWillNavigate('https://elsewhere.test/')).toBe(true);
+  });
+
+  test("the current page's own URL, or a fragment of it, is not asked about", () => {
+    const { native, askWillNavigate } = makeFakeNative();
+    const wc = new WebContents(native);
+    let asked = 0;
+    wc.on('will-navigate', (event: { preventDefault(): void }) => {
+      asked += 1;
+      event.preventDefault();
+    });
+    expect([
+      askWillNavigate('https://app.test/'),
+      askWillNavigate('https://app.test/#top'),
+    ]).toEqual([true, true]);
+    expect(asked).toBe(0);
+  });
+
+  test('a throwing listener lets the navigation go ahead and is reported', () => {
+    const { native } = makeFakeNative();
+    const wc = new WebContents(native);
+    wc.on('will-navigate', () => {
+      throw new Error('listener bug');
+    });
+    const errors: unknown[] = [];
+    expect(allowNavigation(wc, 'https://elsewhere.test/', (error) => errors.push(error))).toBe(
+      true,
+    );
+    expect(errors).toMatchObject([{ message: 'listener bug' }]);
+  });
+
+  test("did-start-navigation names the URL with Electron's arguments", () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    let seen: unknown[] = [];
+    wc.on('did-start-navigation', (event: { url: string }, ...rest: unknown[]) => {
+      seen = [event.url, ...rest];
+    });
+    fireNavigation({ type: 'did-start-navigation', url: 'https://next.test/' });
+    expect(seen).toEqual(['https://next.test/', 'https://next.test/', false, true, wc.id, 1]);
+  });
+});
+
 describe('WebContents.setWindowOpenHandler', () => {
   test('invokes the handler with the requested url', () => {
     const { native, fireWindowOpen } = makeFakeNative();
@@ -922,6 +1005,7 @@ describe('WebContents navigation', () => {
       sendEnvelopeToRenderer: () => undefined,
       onRendererEnvelope: () => undefined,
       onNavigation: () => undefined,
+      onWillNavigate: () => undefined,
       setWindowOpenHandler: () => undefined,
       sendInputEvent: () => undefined,
     };

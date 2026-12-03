@@ -10,7 +10,7 @@ import { protocol } from './protocol';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
 import { buildInsertCssScript, buildRemoveCssScript } from './web-contents-css';
 import { assertValidInputEvent } from './web-contents-input';
-import { emitNavigationEvent } from './web-contents-events';
+import { allowNavigation, emitNavigationEvent } from './web-contents-events';
 import { routeRendererEnvelope } from './web-contents-ipc';
 import { fileUrlFor, type LoadFileOptions, LoadTracker } from './web-contents-load';
 import {
@@ -78,6 +78,7 @@ export class WebContents extends EventEmitter {
       this.#loads.observe(event);
       emitNavigationEvent(this, event);
     });
+    native.onWillNavigate((url) => this.#destroyed || allowNavigation(this, url));
   }
 
   /** Always `session.defaultSession`: there is one session. */

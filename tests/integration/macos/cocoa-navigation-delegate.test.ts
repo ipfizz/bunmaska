@@ -39,7 +39,10 @@ const nsError = (domain: string, code: bigint): Handle => {
 
 const failWith = (domain: string, code: bigint): NativeNavigationEvent[] => {
   const seen: NativeNavigationEvent[] = [];
-  const delegate = createNavigationDelegate((event) => seen.push(event));
+  const delegate = createNavigationDelegate((event) => seen.push(event), {
+    allows: () => true,
+    servedSchemes: [],
+  });
   const sel = cocoa().selectors.get('webView:didFailNavigation:withError:');
   msgSendPtr3(delegate.handle, sel, 0n, 0n, nsError(domain, code));
   delegate.destroy();

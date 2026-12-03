@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { NativeNavigationEvent } from '../../../../src/main/platform/native';
-import { Listeners, ReadyLatch, RendererBridge } from '../../../../src/main/platform/seam-state';
+import {
+  AppNavigations,
+  Listeners,
+  ReadyLatch,
+  RendererBridge,
+} from '../../../../src/main/platform/seam-state';
 
 const bridge = () => {
   const delivered: string[] = [];
@@ -13,6 +18,8 @@ const eventOf = (type: NativeNavigationEvent['type']): NativeNavigationEvent => 
       return { type, errorCode: -105, errorDescription: 'host not found', url: '' };
     case 'page-title-updated':
       return { type, title: 'Title' };
+    case 'did-start-navigation':
+      return { type, url: 'https://app.test/' };
     default:
       return { type };
   }
@@ -88,5 +95,21 @@ describe('ReadyLatch', () => {
     latch.markReady();
     latch.onReady(() => order.push('late'));
     expect(order).toEqual(['early', 'late']);
+  });
+});
+
+describe('AppNavigations', () => {
+  test('a load the app started is claimed once, by its URL as the engine spells it', () => {
+    const loads = new AppNavigations();
+    loads.expect('https://App.test');
+    expect(loads.claim('https://app.test/')).toBe(true);
+    expect(loads.claim('https://app.test/')).toBe(false);
+  });
+
+  test("a navigation to a URL the app did not load is the page's own", () => {
+    const loads = new AppNavigations();
+    loads.expect('https://app.test/');
+    expect(loads.claim('https://elsewhere.test/')).toBe(false);
+    expect(loads.claim('https://app.test/')).toBe(true);
   });
 });
