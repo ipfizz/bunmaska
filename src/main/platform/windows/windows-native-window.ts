@@ -6,6 +6,7 @@ import { cstr } from '../cstr';
 import type { Rect, WindowEventType } from '../native';
 import { readRect, registerWindowClass, WINDOW_COLOR_BRUSH, wstr } from './win32';
 import { loadKernel32, loadOle32, loadUser32 } from './win32-ffi';
+import { loadShell32 } from './win32-shell-ffi';
 import { monitorRectsForWindow } from './windows-screen';
 import { showStateEvents } from './windows-window-state';
 
@@ -84,6 +85,19 @@ const ensureNativeWindowClass = (): bigint => {
   return hInstance;
 };
 
+/**
+ * The executable's first icon group (`bunmaska build` embeds the app's), as Electron's windows
+ * show it; none leaves the system's generic icon. Kept for the process, as the class is.
+ */
+const executableIcons = (): { icon?: bigint; smallIcon?: bigint } => {
+  const large = new BigUint64Array(1);
+  const small = new BigUint64Array(1);
+  if (loadShell32().symbols.ExtractIconExW(wstr(process.execPath), 0, large, small, 1) === 0) {
+    return {};
+  }
+  return { icon: large[0] ?? 0n, smallIcon: small[0] ?? 0n };
+};
+
 let frameClassRegistered = false;
 // Retained for the process: the registered class calls this proc until exit.
 let frameWndProc: JSCallback | undefined;
@@ -118,6 +132,7 @@ const ensureFrameWindowClass = (): bigint => {
   registerWindowClass(user32.symbols, FRAME_WINDOW_CLASS_NAME, BigInt(frameWndProcPtr), hInstance, {
     cursor: user32.symbols.LoadCursorW(0n, BigInt(IDC_ARROW)),
     background: WINDOW_COLOR_BRUSH,
+    ...executableIcons(),
   });
   frameClassRegistered = true;
   return hInstance;

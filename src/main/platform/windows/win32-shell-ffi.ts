@@ -20,6 +20,12 @@ const SHELL32_SYMBOLS = {
   Shell_NotifyIconGetRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   // (PCWSTR appId) -> HRESULT; E_INVALIDARG past 128 characters or with spaces
   SetCurrentProcessExplicitAppUserModelID: { args: [FFIType.ptr], returns: FFIType.i32 },
+  // (LPCWSTR file, int index, HICON* large, HICON* small, UINT count) -> UINT icons extracted;
+  // the icons are the caller's to DestroyIcon.
+  ExtractIconExW: {
+    args: [FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.u32],
+    returns: FFIType.u32,
+  },
 } as const;
 
 export const NIM_ADD = 0;
