@@ -78,6 +78,7 @@ const OPEN = 'webView:runOpenPanelWithParameters:initiatedByFrame:completionHand
 const runPanel = (selector: string, webView: Handle, argTypes: FFIType[]): Promise<BlockArg> =>
   new Promise((resolve) => {
     const delegate = createUIDelegate({
+      onClose: () => undefined,
       onWindowOpen: () => undefined,
       onPermissionRequest: (_request, decide) => decide(undefined),
     });
@@ -171,6 +172,7 @@ if (currentPlatform() === 'macos') {
       });
       const asked: NativePermissionRequest[] = [];
       const delegate = createUIDelegate({
+        onClose: () => undefined,
         onWindowOpen: () => undefined,
         onPermissionRequest: (request, decide) => {
           asked.push(request);
@@ -210,6 +212,7 @@ if (currentPlatform() === 'macos') {
     test('window.open hands the target URL to the handler and creates no child view', () => {
       const seen: string[] = [];
       const delegate = createUIDelegate({
+        onClose: () => undefined,
         onWindowOpen: (url) => seen.push(url),
         onPermissionRequest: (_request, decide) => decide(undefined),
       });

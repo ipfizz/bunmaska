@@ -141,5 +141,20 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
         win.close();
       }
     }, 20000);
+
+    test("the page's window.close() closes its window, through a close listener's veto", async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      await win.loadFile(page('a.html'));
+      const vetoed = next(win, 'close');
+      win.once('close', (event: { preventDefault(): void }) => event.preventDefault());
+      void win.webContents.executeJavaScript('window.close()');
+      await vetoed;
+      await Bun.sleep(100);
+      expect(win.isDestroyed()).toBe(false);
+      const closed = next(win, 'closed');
+      void win.webContents.executeJavaScript('window.close()');
+      await closed;
+      expect(win.isDestroyed()).toBe(true);
+    }, 20000);
   });
 }

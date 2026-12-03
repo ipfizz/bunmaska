@@ -11,8 +11,8 @@ import { defineObjcClass } from './cocoa-runtime-class';
 import { type Handle, ptrIn } from './objc';
 
 /**
- * Bridges `WKUIDelegate` to JS (D026): window.open, alert, confirm, `<input type=file>` and the
- * camera/microphone permission. `prompt()` stays unimplemented, so WebKit returns null, matching
+ * Bridges `WKUIDelegate` to JS (D026): window.open and window.close, alert, confirm,
+ * `<input type=file>` and the camera/microphone permission. `prompt()` stays unimplemented, so WebKit returns null, matching
  * Electron's unsupported prompt.
  */
 
@@ -34,6 +34,8 @@ const MEDIA_TYPES: ReadonlyArray<ReadonlyArray<'video' | 'audio'>> = [
 
 export type UIDelegateCallbacks = {
   readonly onWindowOpen: (url: string) => void;
+  /** The page called `window.close()` and WebKit allowed it (a page opened by script, or one entry). */
+  readonly onClose: () => void;
   readonly onPermissionRequest: (
     request: NativePermissionRequest,
     decide: (granted: boolean | undefined) => void,
@@ -131,6 +133,12 @@ const ensureDelegateClass = (): Handle => {
         // nil: no child web view; an `allow` opens a sibling BrowserWindow from the handler.
         return 0n; // ponytail: window.open gets null and no opener; a child view gives both
       },
+    },
+    {
+      selector: 'webViewDidClose:',
+      typeEncoding: 'v@:@',
+      args: ['object'],
+      impl: (self) => registry.get(self)?.onClose(),
     },
     {
       selector: 'webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:',

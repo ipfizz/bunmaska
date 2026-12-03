@@ -111,11 +111,11 @@ class CefApplication implements NativeApplication {
       );
     }
     return withAutoreleasePool(() =>
-      createMacOSWindow(options, (window) => {
+      createMacOSWindow(options, (window, _options, requestClose) => {
         const rt = cocoa();
         const contentView = rt.msgSend(window, rt.selectors.get('contentView'));
         const browser = createCefBrowser(contentView, options.width, options.height);
-        const contents = new CefWebContents(browser, options);
+        const contents = new CefWebContents(browser, options, requestClose);
         this.#live.add(contents);
         void contents.closed.then(() => this.#live.delete(contents));
         // do_close returns 1: the browser is destroyed when CEF's host view deallocs with the

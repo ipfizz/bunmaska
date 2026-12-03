@@ -46,6 +46,8 @@ export const CREATE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'ptr' } as 
 export const SCRIPT_MESSAGE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
 /** `GObject::notify`: `(gobject, pspec, user_data) -> void`. */
 export const NOTIFY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
+/** `WebKitWebView::close` (the page's `window.close()`): `(self, user_data) -> void`. */
+export const WEB_VIEW_CLOSE_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
 
 /**
  * `close-request` returns an INVERTED gboolean: 1 (TRUE) vetoes (GTK's default
@@ -63,6 +65,15 @@ export const makeCloseRequestCallback = (onCloseRequest: () => boolean): JSCallb
       0,
     ),
     CLOSE_REQUEST_CB_DEF,
+  );
+
+/** `WebKitWebView::close`: the owner closes the window; WebKit only asks. */
+export const makeWebViewCloseCallback = (onClose: () => void): JSCallback =>
+  new JSCallback(
+    guarded((_self: Pointer, _userData: Pointer): void => {
+      onClose();
+    }, undefined),
+    WEB_VIEW_CLOSE_CB_DEF,
   );
 
 /** `notify::<prop>` handler; `onNotify` reads the new value through the widget's getter. */

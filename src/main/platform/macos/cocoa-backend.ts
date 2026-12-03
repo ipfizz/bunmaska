@@ -793,10 +793,14 @@ export type MacOSViewHost = {
   readonly release: () => void;
 };
 
-/** Builds the view inside a new NSWindow. */
-export type MacOSViewAttacher = (window: Handle, options: NativeWindowOptions) => MacOSViewHost;
+/** Builds the view inside a new NSWindow; `requestClose` is the page's `window.close()`. */
+export type MacOSViewAttacher = (
+  window: Handle,
+  options: NativeWindowOptions,
+  requestClose: () => void,
+) => MacOSViewHost;
 
-const attachWebKitView: MacOSViewAttacher = (window, options) => {
+const attachWebKitView: MacOSViewAttacher = (window, options, requestClose) => {
   const rt = cocoa();
   const frame: readonly [number, number, number, number] = [0, 0, options.width, options.height];
 
@@ -891,6 +895,7 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
   // window.open and target=_blank go to the JS handler; nil means no child view.
   const uiDelegate = createUIDelegate({
     onWindowOpen: (url) => contents?.deliverWindowOpen(url),
+    onClose: requestClose,
     onPermissionRequest: (request, decide) =>
       contents === undefined
         ? decide(undefined)
@@ -953,7 +958,9 @@ export const createMacOSWindow = (
   // Electron's default placement.
   rt.msgSend(window, rt.selectors.get('center'));
 
-  const view = attach(window, options);
+  // A request like the title-bar button's, a tick later: WebKit is still inside its delegate call.
+  let closeTarget: MacOSWindow | undefined;
+  const view = attach(window, options, () => setTimeout(() => closeTarget?.close(), 0));
   msgSendPtr(window, rt.selectors.get('setTitle:'), nsString(options.title));
 
   // Detach the delegate before releasing, so no late notification fires.
@@ -965,6 +972,7 @@ export const createMacOSWindow = (
   };
 
   const nativeWindow = new MacOSWindow(window, view.contents, view.teardown, releaseNative);
+  closeTarget = nativeWindow;
 
   const windowDelegate = createWindowDelegate({
     shouldClose: () => nativeWindow.shouldClose(),

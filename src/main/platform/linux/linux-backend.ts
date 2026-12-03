@@ -37,6 +37,7 @@ import {
   makeCreateCallback,
   makeLoadCallbacks,
   makeNotifyCallback,
+  makeWebViewCloseCallback,
   SignalRegistry,
 } from './gtk-signals';
 import {
@@ -70,6 +71,7 @@ class LinuxWebContents implements NativeWebContents {
   });
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #envelopeListeners = new Listeners<string>();
+  readonly #closeRequests = new Listeners<void>();
   #windowOpenCallback: ((url: string) => void) | undefined;
 
   constructor(userPreloadSource?: string, frame?: boolean, protocol?: NativeProtocol) {
@@ -104,6 +106,11 @@ class LinuxWebContents implements NativeWebContents {
     );
     this.#registry.connect(
       this.#view,
+      'close',
+      makeWebViewCloseCallback(() => this.#closeRequests.emit()),
+    );
+    this.#registry.connect(
+      this.#view,
       'notify::title',
       makeNotifyCallback(() =>
         this.#dispatchNavigation({ type: 'page-title-updated', title: this.getTitle() }),
@@ -115,6 +122,11 @@ class LinuxWebContents implements NativeWebContents {
     this.#committedUri.observe(event);
     this.#bridge.observe(event);
     this.#navigationListeners.emit(event);
+  }
+
+  /** @internal The page called `window.close()`. */
+  onCloseRequest(callback: () => void): void {
+    this.#closeRequests.add(callback);
   }
 
   /** The underlying `WebKitWebView*` to embed as the window's child. */
@@ -336,6 +348,8 @@ class LinuxWindow implements NativeWindow {
       'close-request',
       makeCloseRequestCallback(() => this.#requestClose()),
     );
+    // A request like the title bar's, a tick later: never destroy the view inside its own signal.
+    this.#webContents.onCloseRequest(() => setTimeout(() => this.close(), 0));
 
     this.#registry.connect(
       this.#window,

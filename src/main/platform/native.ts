@@ -195,7 +195,10 @@ export interface NativeWindow {
   isFullScreen(): boolean;
   /** No-op on Linux (GTK4 dropped keep-above). */
   setAlwaysOnTop(flag: boolean): void;
-  /** A close REQUEST: consults {@link onClose}, so it can be vetoed. Idempotent. */
+  /**
+   * A close REQUEST: consults {@link onClose}, so it can be vetoed. Idempotent. The page's
+   * `window.close()` arrives here too, a tick later (macOS, Linux, Blink; not Windows yet).
+   */
   close(): void;
   /** Closes without consulting {@link onClose}. */
   destroy(): void;

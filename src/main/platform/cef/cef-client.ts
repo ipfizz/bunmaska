@@ -29,6 +29,8 @@ export type BrowserListener = {
   readonly onTitleChange: (title: string) => void;
   readonly onBeforePopup: (url: string) => void;
   readonly onDevToolsMessage: (text: string) => void;
+  /** The browser is ready to close: after our own close, or the page's `window.close()`. */
+  readonly onDoClose: () => void;
   readonly onBeforeClose: () => void;
 };
 
@@ -108,7 +110,7 @@ const buildClient = (): Pointer => {
     lifeSpan.buf,
     LIFE_SPAN.doClose,
     uiCallback('do_close', [P, P], FFIType.i32, (_self, browser) => {
-      release(browser);
+      listenerFor(browser)?.onDoClose();
       return 1;
     }),
   );

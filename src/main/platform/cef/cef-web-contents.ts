@@ -82,7 +82,8 @@ export class CefWebContents implements NativeWebContents {
   #navigated = false;
   #onWindowOpen: ((url: string) => void) | undefined;
 
-  constructor(browser: number, options: NativeWindowOptions) {
+  /** `requestClose` closes the window for the page's `window.close()`. */
+  constructor(browser: number, options: NativeWindowOptions, requestClose: () => void) {
     this.#browser = browser;
     this.#host = toAddress(callMethod(browser, BROWSER.getHost, [], FFIType.ptr));
     this.#session = new CdpSession((json) => {
@@ -117,6 +118,11 @@ export class CefWebContents implements NativeWebContents {
       },
       onBeforePopup: (url) => this.#onWindowOpen?.(url),
       onDevToolsMessage: (text) => this.#session.receive(text),
+      onDoClose: () => {
+        if (!this.#closing) {
+          requestClose();
+        }
+      },
       onBeforeClose: () => {
         this.#alive = false;
         this.#session.close('the browser closed');
