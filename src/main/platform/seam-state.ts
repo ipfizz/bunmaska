@@ -1,4 +1,9 @@
-import type { NativeNavigationEvent } from './native';
+import type {
+  NativeNavigationEvent,
+  NativeWindow,
+  NativeWindowOpenRequest,
+  NativeWindowOptions,
+} from './native';
 
 // State every backend's side of the seam (native.ts) shares, kept once so the backends cannot drift.
 
@@ -130,3 +135,33 @@ export class AppNavigations {
     return true;
   }
 }
+
+/**
+ * Asks `callback` about a page's window.open. `build` makes the popup's window around the
+ * engine's view, at most once and only while the callback runs (the engine waits on the answer);
+ * returns that view, or `undefined` when the request is refused.
+ */
+export const askWindowOpen = <View>(
+  callback: ((request: NativeWindowOpenRequest) => void) | undefined,
+  request: Omit<NativeWindowOpenRequest, 'createWindow'>,
+  build: (options: NativeWindowOptions) => { readonly window: NativeWindow; readonly view: View },
+): View | undefined => {
+  let view: View | undefined;
+  let asking = true;
+  try {
+    callback?.({
+      ...request,
+      createWindow: (options) => {
+        if (!asking || view !== undefined) {
+          throw new Error('a popup is built once, while its window.open is being asked');
+        }
+        const built = build(options);
+        view = built.view;
+        return built.window;
+      },
+    });
+  } finally {
+    asking = false;
+  }
+  return view;
+};

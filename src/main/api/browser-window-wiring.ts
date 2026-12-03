@@ -153,7 +153,5 @@ export const installWindowWiring = (
     resolve: (window) => (window instanceof Window ? popupTarget(window) : undefined),
     focusedWindow: () => Window.getFocusedWindow() ?? undefined,
   });
-  installChildWindowOpener((url, options) => {
-    void new Window(options).loadURL(url);
-  });
+  installChildWindowOpener((options) => new Window(options));
 };

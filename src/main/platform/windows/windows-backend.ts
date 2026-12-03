@@ -1,4 +1,4 @@
-import { ptr, read } from 'bun:ffi';
+import { type Pointer, ptr, read } from 'bun:ffi';
 import { CooperativePump } from '../../run-loop';
 import type {
   NativeApplication,
@@ -58,7 +58,8 @@ class WindowsWindow implements NativeWindow {
   #savedStyle = 0n;
   #savedBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
-  constructor(options: NativeWindowOptions) {
+  /** `popupConfiguration` is the one WebKit passed for a window.open popup. */
+  constructor(options: NativeWindowOptions, popupConfiguration?: Pointer) {
     this.#title = options.title;
     this.#native = new NativeWin32Window({
       title: options.title,
@@ -80,8 +81,13 @@ class WindowsWindow implements NativeWindow {
       options.preloadScript,
       options.frame,
       options.protocol,
+      popupConfiguration,
     );
     this.#native.setResizeHook((width, height) => this.#webContents.resize(width, height));
+    this.#webContents.setPopupWindowFactory((popupOptions, configuration) => {
+      const popup = new WindowsWindow(popupOptions, configuration);
+      return { window: popup, contents: popup.#webContents };
+    });
     this.#appMenuTarget = {
       setMenuBar: (bar) => this.#native.setMenuBar(bar),
       performWindowAction: (action) => {

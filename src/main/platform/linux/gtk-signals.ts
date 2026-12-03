@@ -144,19 +144,14 @@ export const makeLoadCallbacks = (
   return { changed, failed: failedCallback };
 };
 
-/** `window.open` / `target=_blank`: report the URL and return NULL, so no child view is created. */
-export const makeCreateCallback = (onWindowOpen: (url: string) => void): JSCallback => {
+/** `window.open` / `target=_blank`: `onWindowOpen` returns the popup's related view, or NULL. */
+export const makeCreateCallback = (onWindowOpen: (url: string) => Pointer | null): JSCallback => {
   const webkit = loadWebKitGtkFFI();
   return new JSCallback(
     guarded((_webView: Pointer, navigationAction: Pointer, _userData: Pointer): Pointer | null => {
       const request = webkit.symbols.webkit_navigation_action_get_request(navigationAction);
-      if (request !== null) {
-        const uri = webkit.symbols.webkit_uri_request_get_uri(request);
-        if (uri !== null) {
-          onWindowOpen(new CString(uri).toString());
-        }
-      }
-      return null;
+      const uri = request === null ? null : webkit.symbols.webkit_uri_request_get_uri(request);
+      return uri === null ? null : onWindowOpen(new CString(uri).toString());
     }, null),
     CREATE_CB_DEF,
   );

@@ -1,11 +1,12 @@
 import { FFIType } from 'bun:ffi';
-import type { NativePermissionRequest } from '../native';
+import type { NativePermissionRequest, NativeWindowOpenRequest } from '../native';
 import { holdReply, makeOneShotBlock } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
 import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
+import { readWindowOpen } from './cocoa-window-open';
 import type { Handle } from './objc';
 
 /**
@@ -31,7 +32,11 @@ const MEDIA_TYPES: ReadonlyArray<ReadonlyArray<'video' | 'audio'>> = [
 ];
 
 export type UIDelegateCallbacks = {
-  readonly onWindowOpen: (url: string) => void;
+  /** The popup's web view, built from WebKit's `configuration` (it carries the opener), or nil. */
+  readonly onWindowOpen: (
+    request: Omit<NativeWindowOpenRequest, 'createWindow'>,
+    configuration: Handle,
+  ) => Handle;
   /** The page called `window.close()` and WebKit allowed it (a page opened by script, or one entry). */
   readonly onClose: () => void;
   readonly onPermissionRequest: (
@@ -85,18 +90,12 @@ const ensureDelegateClass = (): Handle => {
       typeEncoding: '@@:@@@@',
       args: ['object', 'object', 'object', 'object'],
       returns: 'object',
-      impl: (self, _cmd, _webView, _config, navigationAction) => {
+      impl: (self, _cmd, _webView, configuration, navigationAction, windowFeatures) => {
         const handler = registry.get(self)?.onWindowOpen;
-        if (handler !== undefined) {
-          const rt = cocoa();
-          const request = rt.msgSend(navigationAction, rt.selectors.get('request'));
-          const url = request === 0n ? 0n : rt.msgSend(request, rt.selectors.get('URL'));
-          handler(
-            url === 0n ? '' : nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))),
-          );
-        }
-        // nil: no child web view; an `allow` opens a sibling BrowserWindow from the handler.
-        return 0n; // ponytail: window.open gets null and no opener; a child view gives both
+        // WebKit raises if the view returned was not built from `configuration`.
+        return handler === undefined
+          ? 0n
+          : handler(readWindowOpen(navigationAction, windowFeatures), configuration);
       },
     },
     {

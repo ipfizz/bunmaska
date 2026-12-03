@@ -11,11 +11,18 @@ import type {
   NativeProtocol,
   NativeWebContents,
   NativeWindow,
+  NativeWindowOpenRequest,
   NativeWindowOptions,
   Rect,
   WindowEventType,
 } from '../native';
-import { AppNavigations, Listeners, ReadyLatch, RendererBridge } from '../seam-state';
+import {
+  AppNavigations,
+  askWindowOpen,
+  Listeners,
+  ReadyLatch,
+  RendererBridge,
+} from '../seam-state';
 import { injectedScripts } from '../web-scripts';
 import { runExec } from '../../ipc/exec-wrapper';
 import { CommittedUri } from './committed-uri';
@@ -71,9 +78,15 @@ class LinuxWebContents implements NativeWebContents {
   readonly #closeRequests = new Listeners<void>();
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
-  #windowOpenCallback: ((url: string) => void) | undefined;
+  #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
 
-  constructor(userPreloadSource?: string, frame?: boolean, protocol?: NativeProtocol) {
+  /** `relatedView` is the opener of a window.open popup. */
+  constructor(
+    userPreloadSource?: string,
+    frame?: boolean,
+    protocol?: NativeProtocol,
+    relatedView?: Pointer,
+  ) {
     const wired = createWebViewWithIpc({
       scripts: injectedScripts({
         preloadScript: userPreloadSource,
@@ -85,6 +98,7 @@ class LinuxWebContents implements NativeWebContents {
         this.#envelopeListeners.emit(json);
       },
       onDomReady: () => this.#dispatchNavigation({ type: 'dom-ready' }),
+      ...(relatedView === undefined ? {} : { relatedView }),
     });
     this.#view = wired.view;
     this.#ucm = wired.ucm;
@@ -101,7 +115,13 @@ class LinuxWebContents implements NativeWebContents {
     this.#registry.connect(
       this.#view,
       'create',
-      makeCreateCallback((url) => this.#windowOpenCallback?.(url)),
+      makeCreateCallback(
+        (url) =>
+          askWindowOpen(this.#windowOpenCallback, { url }, (options) => {
+            const window = new LinuxWindow(options, this.#view);
+            return { window, view: window.view() };
+          }) ?? null,
+      ),
     );
     this.#registry.connect(
       this.#view,
@@ -307,7 +327,7 @@ class LinuxWebContents implements NativeWebContents {
     this.#willNavigate = callback;
   }
 
-  setWindowOpenHandler(callback: (url: string) => void): void {
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
     this.#windowOpenCallback = callback;
   }
 }
@@ -338,7 +358,8 @@ class LinuxWindow implements NativeWindow {
     this.#eventHandlers.get(type)?.();
   }
 
-  constructor(options: NativeWindowOptions) {
+  /** `relatedView` is the opener of a window.open popup. */
+  constructor(options: NativeWindowOptions, relatedView?: Pointer) {
     const gtk = loadGtkFFI();
     this.#title = options.title;
     this.#defaultWidth = options.width;
@@ -364,6 +385,7 @@ class LinuxWindow implements NativeWindow {
       options.preloadScript,
       options.frame,
       options.protocol,
+      relatedView,
     );
     // Always a box, so a later setApplicationMenu can prepend a bar without reparenting the view.
     const menu = loadGtkMenuFFI().symbols;
@@ -439,6 +461,11 @@ class LinuxWindow implements NativeWindow {
 
   get webContents(): NativeWebContents {
     return this.#webContents;
+  }
+
+  /** @internal The `WebKitWebView*` this window hosts. */
+  view(): Pointer {
+    return this.#webContents.view();
   }
 
   /** Swap this window's bar for `appMenu`'s, realized per window so role items act here (D039). */

@@ -44,3 +44,22 @@ export const GOBJECT_FFI_SYMBOLS = {
 export const loadGObjectFFI = libraryAccessor('linux', 'loadGObjectFFI()', () =>
   dlopenLinux(LIBGOBJECT_PATH, GOBJECT_FFI_SYMBOLS),
 );
+
+/** `g_object_new` pinned to (type, name, value, name, value, NULL): two pointer-valued properties. */
+export const GOBJECT_NEW_PAIR_SYMBOLS = {
+  g_object_new: {
+    args: [
+      FFIType.u64,
+      FFIType.cstring,
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.pointer,
+      FFIType.pointer,
+    ],
+    returns: FFIType.pointer,
+  },
+} as const;
+
+export const loadGObjectNewPair = libraryAccessor('linux', 'loadGObjectNewPair()', () =>
+  dlopenLinux(LIBGOBJECT_PATH, GOBJECT_NEW_PAIR_SYMBOLS),
+);

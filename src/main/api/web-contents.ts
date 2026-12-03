@@ -13,11 +13,7 @@ import { assertValidInputEvent } from './web-contents-input';
 import { allowNavigation, emitNavigationEvent } from './web-contents-events';
 import { routeRendererEnvelope } from './web-contents-ipc';
 import { fileUrlFor, type LoadFileOptions, LoadTracker } from './web-contents-load';
-import {
-  type HandlerDetails,
-  type WindowOpenHandlerResult,
-  windowOpenCallback,
-} from './window-open';
+import { type WindowOpenHandler, windowOpenCallback } from './window-open';
 
 export type { LoadFileOptions } from './web-contents-load';
 
@@ -48,6 +44,7 @@ export class WebContents extends EventEmitter {
   readonly #loads = new LoadTracker();
   #devToolsOpen = false;
   #destroyed = false;
+  #windowOpenHandler: WindowOpenHandler | undefined;
 
   static {
     markDestroyed = (contents) => {
@@ -79,6 +76,7 @@ export class WebContents extends EventEmitter {
       emitNavigationEvent(this, event);
     });
     native.onWillNavigate((url) => this.#destroyed || allowNavigation(this, url));
+    native.onWindowOpen(windowOpenCallback(this, () => this.#windowOpenHandler));
   }
 
   /** Always `session.defaultSession`: there is one session. */
@@ -251,12 +249,9 @@ export class WebContents extends EventEmitter {
     this.#native.sendInputEvent(event);
   }
 
-  /**
-   * `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view)
-   * and loads `url`. Windows still never calls the handler (no WKPageUIClient yet).
-   */
-  setWindowOpenHandler(handler: (details: HandlerDetails) => WindowOpenHandlerResult): void {
-    this.#native.setWindowOpenHandler(windowOpenCallback(handler));
+  /** Decides each window the page opens; with none set every one opens, as in Electron. */
+  setWindowOpenHandler(handler: WindowOpenHandler): void {
+    this.#windowOpenHandler = handler;
   }
 
   /** Best-effort. */

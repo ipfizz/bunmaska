@@ -4,6 +4,7 @@ import type {
   NativeInputEvent,
   NativeNavigationEvent,
   NativeWebContents,
+  NativeWindowOpenRequest,
   NativeWindowOptions,
 } from '../native';
 import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
@@ -82,7 +83,7 @@ export class CefWebContents implements NativeWebContents {
   #alive = true;
   #closing = false;
   #navigated = false;
-  #onWindowOpen: ((url: string) => void) | undefined;
+  #onWindowOpen: ((request: NativeWindowOpenRequest) => void) | undefined;
 
   /** `requestClose` closes the window for the page's `window.close()`. */
   constructor(browser: number, options: NativeWindowOptions, requestClose: () => void) {
@@ -118,7 +119,8 @@ export class CefWebContents implements NativeWebContents {
         this.#title = title;
         this.#emit({ type: 'page-title-updated', title });
       },
-      onBeforePopup: (url) => this.#onWindowOpen?.(url),
+      // ponytail: every popup refused; hosting one means filling on_before_popup's windowInfo.
+      onBeforePopup: (url) => this.#onWindowOpen?.({ url }),
       onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
         !isMainFrame || isRedirect || this.#allowsMainFrameNavigation(url, transition),
       onDevToolsMessage: (text) => this.#session.receive(text),
@@ -416,7 +418,7 @@ export class CefWebContents implements NativeWebContents {
     this.#willNavigate = callback;
   }
 
-  setWindowOpenHandler(callback: (url: string) => void): void {
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
     this.#onWindowOpen = callback;
   }
 

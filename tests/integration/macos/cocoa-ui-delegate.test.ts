@@ -21,11 +21,12 @@ import { type Handle, LIBOBJC_PATH } from '../../../src/main/platform/macos/objc
 let request: Handle = 0n;
 let actionClass: Handle | undefined;
 
-/** A stand-in `WKNavigationAction` whose `-request` targets `url`. */
+/** A stand-in `WKNavigationAction` whose `-request` targets `url`, with no modifier keys. */
 const navigationAction = (url: string): Handle => {
   const rt = cocoa();
   actionClass ??= defineObjcClass('BunmaskaTestNavigationAction', 'NSObject', [
     { selector: 'request', typeEncoding: '@@:', args: [], returns: 'object', impl: () => request },
+    { selector: 'modifierFlags', typeEncoding: 'Q@:', args: [], returns: 'object', impl: () => 0n },
   ]);
   const nsUrl = msgSendPtr(
     rt.classes.get('NSURL'),
@@ -79,7 +80,7 @@ const runPanel = (selector: string, webView: Handle, argTypes: FFIType[]): Promi
   new Promise((resolve) => {
     const delegate = createUIDelegate({
       onClose: () => undefined,
-      onWindowOpen: () => undefined,
+      onWindowOpen: () => 0n,
       onPermissionRequest: (_request, decide) => decide(undefined),
     });
     const done = makeOneShotBlock((arg = null) => resolve(arg), argTypes);
@@ -173,7 +174,7 @@ if (currentPlatform() === 'macos') {
       const asked: NativePermissionRequest[] = [];
       const delegate = createUIDelegate({
         onClose: () => undefined,
-        onWindowOpen: () => undefined,
+        onWindowOpen: () => 0n,
         onPermissionRequest: (request, decide) => {
           asked.push(request);
           decide(false);
@@ -209,25 +210,32 @@ if (currentPlatform() === 'macos') {
       }
     });
 
-    test('window.open hands the target URL to the handler and creates no child view', () => {
-      const seen: string[] = [];
+    test("window.open hands the request and WebKit's configuration over, returning its view", () => {
+      const seen: unknown[] = [];
       const delegate = createUIDelegate({
         onClose: () => undefined,
-        onWindowOpen: (url) => seen.push(url),
+        onWindowOpen: (openRequest, configuration) => {
+          seen.push(openRequest, configuration);
+          return 0n;
+        },
         onPermissionRequest: (_request, decide) => decide(undefined),
       });
+      const configuration = nsString('a stand-in configuration');
       const created = msgSendPtr4(
         delegate.handle,
         cocoa().selectors.get(
           'webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:',
         ),
         0n,
-        0n,
+        configuration,
         navigationAction('https://example.com/popup'),
         0n,
       );
       expect(created).toBe(0n);
-      expect(seen).toEqual(['https://example.com/popup']);
+      expect(seen).toEqual([
+        { url: 'https://example.com/popup', features: '', disposition: 'foreground-tab' },
+        configuration,
+      ]);
       delegate.destroy();
     });
   });

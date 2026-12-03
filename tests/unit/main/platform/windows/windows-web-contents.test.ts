@@ -1,22 +1,24 @@
+import type { Pointer } from 'bun:ffi';
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { type LogRecord, resetLogger, setLogSink } from '../../../../../src/common/logger';
-import type { NativeProtocol } from '../../../../../src/main/platform/native';
+import type { NativeProtocol, NativeWindow } from '../../../../../src/main/platform/native';
 import { WindowsWebContents } from '../../../../../src/main/platform/windows/windows-web-contents';
 import { WindowsWebView } from '../../../../../src/main/platform/windows/windows-webkit-view';
 
 /** A WindowsWebContents over a stub view (the real one needs WinCairo). */
 const createContents = (frame?: boolean, protocol?: NativeProtocol) => {
   const evaluated: string[] = [];
-  const stubView = { evaluateJavaScript: (code: string) => evaluated.push(code) };
+  const page = 0x5000 as unknown as Pointer;
+  const stubView = { evaluateJavaScript: (code: string) => evaluated.push(code), page: () => page };
   const create = spyOn(WindowsWebView, 'create').mockImplementation(
     () => stubView as unknown as WindowsWebView,
   );
   const contents = new WindowsWebContents(0n, 800, 600, undefined, frame, protocol);
-  const options = create.mock.calls[0]?.[0];
+  const options = create.mock.calls.at(-1)?.[0];
   if (options === undefined) {
     throw new Error('WindowsWebView.create was not called');
   }
-  return { contents, options, evaluated };
+  return { contents, options, evaluated, page };
 };
 
 const collectWarnings = (): string[] => {
@@ -35,11 +37,22 @@ afterEach(() => {
 });
 
 describe('WindowsWebContents', () => {
-  test('setWindowOpenHandler warns that the handler is never called', () => {
-    const warnings = collectWarnings();
-    const { contents } = createContents();
-    contents.setWindowOpenHandler(() => undefined);
-    expect(warnings).toEqual([expect.stringContaining('setWindowOpenHandler')]);
+  test("window.open builds its popup from WebKit's configuration and hands back that page", () => {
+    const { contents, options } = createContents();
+    const popup = createContents();
+    const configurations: Pointer[] = [];
+    contents.setPopupWindowFactory((_options, configuration) => {
+      configurations.push(configuration);
+      return { window: {} as NativeWindow, contents: popup.contents };
+    });
+    const configuration = 0x1000 as unknown as Pointer;
+    contents.onWindowOpen((request) =>
+      request.createWindow?.({ width: 400, height: 300, title: '', show: false }),
+    );
+    expect(options.onCreateNewPage?.(configuration, 'https://popup.test/')).toBe(popup.page);
+    expect(configurations).toEqual([configuration]);
+    contents.onWindowOpen(() => undefined);
+    expect(options.onCreateNewPage?.(configuration, 'https://popup.test/')).toBeNull();
   });
 
   test('openDevTools warns that no inspector opens', () => {

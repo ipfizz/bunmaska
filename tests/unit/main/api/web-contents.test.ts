@@ -15,13 +15,13 @@ import {
   WebContents,
 } from '../../../../src/main/api/web-contents';
 import { allowNavigation } from '../../../../src/main/api/web-contents-events';
-import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
 import { decodeEnvelope, encodeEnvelope } from '../../../../src/main/ipc/ipc-protocol';
 import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
 import type {
   NativeNavigationEvent,
   NativePermissionRequest,
   NativeWebContents,
+  NativeWindowOpenRequest,
 } from '../../../../src/main/platform/native';
 import { appEnvironmentAt } from '../../../helpers/app-env';
 
@@ -46,7 +46,7 @@ const makeFakeNative = (): {
   let url = 'https://app.test/';
   let onEnvelope: ((json: string) => void) | undefined;
   let onNav: ((event: NativeNavigationEvent) => void) | undefined;
-  let onWindowOpen: ((url: string) => void) | undefined;
+  let onWindowOpen: ((request: NativeWindowOpenRequest) => void) | undefined;
   let onWillNavigate: ((url: string) => boolean) | undefined;
   const native: NativeWebContents = {
     loadURL: (next) => loads.push(next),
@@ -77,7 +77,7 @@ const makeFakeNative = (): {
     onNavigation: (cb) => {
       onNav = cb;
     },
-    setWindowOpenHandler: (cb) => {
+    onWindowOpen: (cb) => {
       onWindowOpen = cb;
     },
     onWillNavigate: (cb) => {
@@ -97,7 +97,7 @@ const makeFakeNative = (): {
     },
     fireRenderer: (json) => onEnvelope?.(json),
     fireNavigation: (event) => onNav?.(event),
-    fireWindowOpen: (url) => onWindowOpen?.(url),
+    fireWindowOpen: (url) => onWindowOpen?.({ url }),
     askWillNavigate: (url) => onWillNavigate?.(url),
   };
 };
@@ -740,25 +740,6 @@ describe('WebContents.setWindowOpenHandler', () => {
     fireWindowOpen('https://popup.test/path');
     expect(seen).toBe('https://popup.test/path');
   });
-
-  test('allow opens a child window through the installed opener', () => {
-    const { native, fireWindowOpen } = makeFakeNative();
-    const wc = new WebContents(native);
-    const opened: Array<{ url: string; width?: number }> = [];
-    setChildWindowOpenerForTesting((url, options) => {
-      opened.push(options?.width === undefined ? { url } : { url, width: options.width });
-    });
-    try {
-      wc.setWindowOpenHandler(() => ({
-        action: 'allow',
-        overrideBrowserWindowOptions: { width: 640 },
-      }));
-      fireWindowOpen('https://child.test/');
-      expect(opened).toEqual([{ url: 'https://child.test/', width: 640 }]);
-    } finally {
-      setChildWindowOpenerForTesting(undefined);
-    }
-  });
 });
 
 describe('WebContents.openDevTools', () => {
@@ -1006,7 +987,7 @@ describe('WebContents navigation', () => {
       onRendererEnvelope: () => undefined,
       onNavigation: () => undefined,
       onWillNavigate: () => undefined,
-      setWindowOpenHandler: () => undefined,
+      onWindowOpen: () => undefined,
       sendInputEvent: () => undefined,
     };
     const wc = new WebContents(native);

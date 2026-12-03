@@ -8,6 +8,7 @@ import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
 import { netErrorOf } from '../webkit-net-errors';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
+import { clearUIClient, setupUIClient, type UIClientSinks } from './windows-ui-client';
 
 // D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
 // kills a JSCallback WndProc. The C API has no named content world, so every injected script
@@ -198,12 +199,17 @@ export interface WebViewOptions {
   readonly messageHandlers: readonly ScriptMessageHandler[];
   /** Navigation lifecycle sink (did-start/commit/finish/fail). */
   readonly onNavigationEvent?: (event: NativeNavigationEvent) => void;
+  /** The page's `window.open` (see {@link UIClientSinks}). */
+  readonly onCreateNewPage?: (configuration: Pointer, url: string) => Pointer | null;
+  /** A popup's configuration from createNewPage: it carries the opener, so the view uses it. */
+  readonly configuration?: Pointer;
 }
 
 /** What the process-lifetime trampolines call; dispose empties it so they pin no closed window. */
 type TrampolineSinks = {
   readonly messages: Map<string, (body: string) => void>;
   navigation: ((event: NativeNavigationEvent) => void) | undefined;
+  readonly ui: UIClientSinks;
 };
 
 /** A live WebKit view + its retained FFI resources. */
@@ -249,6 +255,7 @@ export class WindowsWebView {
     const sinks: TrampolineSinks = {
       messages: new Map(options.messageHandlers.map(({ name, onMessage }) => [name, onMessage])),
       navigation: options.onNavigationEvent,
+      ui: { createNewPage: options.onCreateNewPage },
     };
     const callbacks: JSCallback[] = [];
     for (const { name } of options.messageHandlers) {
@@ -278,7 +285,7 @@ export class WindowsWebView {
       }
     }
 
-    const pageConfig = s.WKPageConfigurationCreate();
+    const pageConfig = options.configuration ?? s.WKPageConfigurationCreate();
     if (pageConfig === null) {
       throw new FFIError('WKPageConfigurationCreate returned NULL');
     }
@@ -297,7 +304,9 @@ export class WindowsWebView {
     // RECT{left,top,right,bottom}, passed by hidden pointer (see WKViewCreate in webkit2-ffi.ts).
     const rect = new Int32Array([0, 0, options.width, options.height]);
     const view = s.WKViewCreate(ptr(rect), pageConfig, hostWindow);
-    wkRelease(pageConfig);
+    if (options.configuration === undefined) {
+      wkRelease(pageConfig);
+    }
     if (view === null) {
       throw new FFIError('WKViewCreate returned NULL');
     }
@@ -307,6 +316,7 @@ export class WindowsWebView {
       throw new FFIError('WKViewGetPage returned NULL');
     }
 
+    callbacks.push(...setupUIClient(page, sinks.ui));
     if (options.onNavigationEvent !== undefined) {
       callbacks.push(...setupNavigationClient(page, (event) => sinks.navigation?.(event)));
       callbacks.push(
@@ -317,6 +327,11 @@ export class WindowsWebView {
     }
 
     return new WindowsWebView(view, page, hostWindow, controller, callbacks, sinks);
+  }
+
+  /** @internal The page this view shows, borrowed. */
+  page(): Pointer {
+    return this.#page;
   }
 
   /** Navigate to a URL (http/https/file/about). */
@@ -445,6 +460,7 @@ export class WindowsWebView {
     // nav callback into a trampoline mid-teardown and crashes bun:ffi.
     wk.WKPageSetPageNavigationClient(this.#page, null);
     clearTitleClient(this.#page);
+    clearUIClient(this.#page);
     wk.WKUserContentControllerRemoveAllUserMessageHandlers(this.#retainedController);
     // So the blank page runs no preload.
     wk.WKUserContentControllerRemoveAllUserScripts(this.#retainedController);
@@ -452,6 +468,7 @@ export class WindowsWebView {
     wkRelease(this.#retainedController);
     this.#sinks.messages.clear();
     this.#sinks.navigation = undefined;
+    this.#sinks.ui.createNewPage = undefined;
     retainTrampolines(this.#callbacks);
   }
 }

@@ -14,11 +14,18 @@ import type {
   NativeProtocol,
   NativeWebContents,
   NativeWindow,
+  NativeWindowOpenRequest,
   NativeWindowOptions,
   Rect,
   WindowEventType,
 } from '../native';
-import { AppNavigations, Listeners, ReadyLatch, RendererBridge } from '../seam-state';
+import {
+  AppNavigations,
+  askWindowOpen,
+  Listeners,
+  ReadyLatch,
+  RendererBridge,
+} from '../seam-state';
 import {
   dispatchScript,
   IPC_HANDLER_NAME,
@@ -154,6 +161,15 @@ const registerCustomSchemes = (
   const rt = cocoa();
   const schemeHandler = createUrlSchemeHandler(protocol.dispatch).handle;
   for (const scheme of protocol.schemes) {
+    // A popup's configuration already serves its opener's; a second handler raises too.
+    const served = msgSendPtr(
+      configuration,
+      rt.selectors.get('urlSchemeHandlerForURLScheme:'),
+      nsString(scheme),
+    );
+    if (served !== 0n) {
+      continue;
+    }
     const unsupported =
       msgSendPtrReturnsU8(
         rt.classes.get('WKWebView'),
@@ -231,7 +247,7 @@ class MacOSWebContents implements NativeWebContents {
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
-  #windowOpenCallback: ((url: string) => void) | undefined;
+  #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
   #permissionCallback:
     | ((request: NativePermissionRequest, decide: (granted: boolean | undefined) => void) => void)
     | undefined;
@@ -266,9 +282,21 @@ class MacOSWebContents implements NativeWebContents {
     return this.#appNavigations.claim(url) || (this.#willNavigate?.(url) ?? true);
   }
 
-  /** @internal Called by the UI delegate when the page requests a new window. */
-  deliverWindowOpen(url: string): void {
-    this.#windowOpenCallback?.(url);
+  /** @internal The UI delegate's window.open: the popup's web view, or nil to refuse it. */
+  deliverWindowOpen(
+    request: Omit<NativeWindowOpenRequest, 'createWindow'>,
+    configuration: Handle,
+  ): Handle {
+    const popup = askWindowOpen(this.#windowOpenCallback, request, (options) => {
+      let view: Handle = 0n;
+      const window = createMacOSWindow(options, (host, viewOptions, requestClose) => {
+        const attached = attachWebKitView(host, viewOptions, requestClose, configuration);
+        view = attached.webView;
+        return attached;
+      });
+      return { window, view };
+    });
+    return popup ?? 0n;
   }
 
   /** @internal Called by the UI delegate; WebKit decides when nothing listens. */
@@ -495,7 +523,7 @@ class MacOSWebContents implements NativeWebContents {
     this.#willNavigate = callback;
   }
 
-  setWindowOpenHandler(callback: (url: string) => void): void {
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
     this.#windowOpenCallback = callback;
   }
 
@@ -813,14 +841,32 @@ export type MacOSViewAttacher = (
   requestClose: () => void,
 ) => MacOSViewHost;
 
-const attachWebKitView: MacOSViewAttacher = (window, options, requestClose) => {
+/** `popup` is the configuration WebKit passed for a window.open; the view must be built from it. */
+const attachWebKitView = (
+  window: Handle,
+  options: NativeWindowOptions,
+  requestClose: () => void,
+  popup?: Handle,
+): MacOSViewHost & { readonly webView: Handle } => {
   const rt = cocoa();
   const frame: readonly [number, number, number, number] = [0, 0, options.width, options.height];
 
-  const configuration = rt.msgSend(
-    rt.msgSend(rt.classes.get('WKWebViewConfiguration'), rt.selectors.get('alloc')),
-    rt.selectors.get('init'),
-  );
+  const configuration =
+    popup === undefined
+      ? rt.msgSend(
+          rt.msgSend(rt.classes.get('WKWebViewConfiguration'), rt.selectors.get('alloc')),
+          rt.selectors.get('init'),
+        )
+      : rt.msgSend(popup, rt.selectors.get('retain'));
+  if (popup !== undefined) {
+    // The opener's controller would hand the popup's page the opener's preload and bridge.
+    const controller = rt.msgSend(
+      rt.msgSend(rt.classes.get('WKUserContentController'), rt.selectors.get('alloc')),
+      rt.selectors.get('init'),
+    );
+    msgSendPtr(configuration, rt.selectors.get('setUserContentController:'), controller);
+    rt.msgSend(controller, rt.selectors.get('release'));
+  }
 
   const preferences = rt.msgSend(configuration, rt.selectors.get('preferences'));
   enableDeveloperExtras(preferences);
@@ -909,9 +955,9 @@ const attachWebKitView: MacOSViewAttacher = (window, options, requestClose) => {
     contents?.deliverNavigation({ type: 'page-title-updated', title: contents.getTitle() }),
   );
 
-  // window.open and target=_blank go to the JS handler; nil means no child view.
   const uiDelegate = createUIDelegate({
-    onWindowOpen: (url) => contents?.deliverWindowOpen(url),
+    onWindowOpen: (request, popupConfiguration) =>
+      contents?.deliverWindowOpen(request, popupConfiguration) ?? 0n,
     onClose: requestClose,
     onPermissionRequest: (request, decide) =>
       contents === undefined
@@ -943,6 +989,7 @@ const attachWebKitView: MacOSViewAttacher = (window, options, requestClose) => {
 
   return {
     contents,
+    webView: webview,
     teardown,
     release: () => {
       navigationDelegate.destroy();

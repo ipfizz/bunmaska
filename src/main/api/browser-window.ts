@@ -2,7 +2,6 @@ import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
 import { ensureNativeStarted } from '../bootstrap';
 import { warnInert } from '../member-shims';
-import { nativeApp } from '../native-app';
 import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
 import { installDevReload, placeDevWindow, restoredDevBounds } from './browser-window-dev';
@@ -29,6 +28,7 @@ import {
 } from './web-contents';
 import type { NativeImage } from './native-image';
 import { WindowMenuBar } from './window-menu-bar';
+import { createNativeWindow } from './window-open';
 
 const registry = new Map<number, BrowserWindow>();
 const popupTargets = new WeakMap<BrowserWindow, PopupTarget>();
@@ -66,7 +66,7 @@ export class BrowserWindow extends EventEmitter {
     const devBounds = restoredDevBounds(this.id);
     const size =
       devBounds === undefined ? {} : { width: devBounds.width, height: devBounds.height };
-    this.#window = nativeApp().createWindow(nativeWindowOptions({ ...options, ...size }));
+    this.#window = createNativeWindow(this, nativeWindowOptions({ ...options, ...size }));
     this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
     // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
     forwardPageEvents(this.#window, this);

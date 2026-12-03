@@ -3,6 +3,7 @@ import type {
   NativeNavigationEvent,
   NativeWebContents,
   NativeWindow,
+  NativeWindowOpenRequest,
   NativeWindowOptions,
   Rect,
   WindowEventType,
@@ -14,6 +15,8 @@ export type FakeWindow = NativeWindow & {
   fireEvent: (type: WindowEventType) => void;
   /** Fire a navigation event at every listener on the window's web contents. */
   fireNavigation: (event: NativeNavigationEvent) => void;
+  /** Ask the api layer about a page's window.open, as the engine would. */
+  fireWindowOpen: (request: NativeWindowOpenRequest) => void;
   /**
    * Simulate a native close attempt: run the registered close callback. Returns
    * whether the close was vetoed (callback returned true). When not vetoed, the
@@ -53,6 +56,7 @@ export const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
   let tornDown = false;
   const eventCallbacks = new Map<WindowEventType, () => void>();
   const navigationCallbacks: Array<(event: NativeNavigationEvent) => void> = [];
+  let windowOpen: ((request: NativeWindowOpenRequest) => void) | undefined;
   const teardown = (): void => {
     if (tornDown) {
       return;
@@ -94,7 +98,9 @@ export const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
       navigationCallbacks.push(cb);
     },
     onWillNavigate: () => undefined,
-    setWindowOpenHandler: () => undefined,
+    onWindowOpen: (cb) => {
+      windowOpen = cb;
+    },
     sendInputEvent: () => undefined,
   };
   return {
@@ -185,6 +191,7 @@ export const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
     closePopupMenu: () => undefined,
     fireClosed: () => onClosed?.(),
     fireEvent: (type) => eventCallbacks.get(type)?.(),
+    fireWindowOpen: (request) => windowOpen?.(request),
     fireNavigation: (event) => {
       for (const cb of navigationCallbacks) {
         cb(event);

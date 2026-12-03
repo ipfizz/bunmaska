@@ -61,6 +61,29 @@ export type NativeNavigationEvent =
   /** The page's `<title>` or `document.title` changed; `''` when it has none. */
   | { readonly type: 'page-title-updated'; readonly title: string };
 
+/** Electron's `disposition`: how the page asked for a new window. */
+export type WindowOpenDisposition =
+  | 'default'
+  | 'foreground-tab'
+  | 'background-tab'
+  | 'new-window'
+  | 'other';
+
+/** A page's `window.open`, `target=_blank` link or form, asked before anything opens. */
+export type NativeWindowOpenRequest = {
+  readonly url: string;
+  /** Rebuilt from the engine's parse: `left`, `top`, `width` and `height` only. */
+  readonly features?: string;
+  readonly disposition?: WindowOpenDisposition;
+  /**
+   * Builds the popup's window from the engine's own configuration, at most once and only while
+   * the callback runs: the engine then loads `url` there itself and the page's WindowProxy and
+   * `window.opener` work. Not called, the page's request is refused. Absent where the engine
+   * cannot host a popup (Blink), which refuses every one.
+   */
+  readonly createWindow?: (options: NativeWindowOptions) => NativeWindow;
+};
+
 /** A page asking for something the engine gates, in Electron's permission names. */
 export type NativePermissionRequest = {
   readonly permission: 'media';
@@ -142,8 +165,8 @@ export interface NativeWebContents {
    * commits, so they also ask about history steps, the app's goBack and goForward included.
    */
   onWillNavigate(callback: (url: string) => boolean): void;
-  /** Gets the URL of a `window.open`; the popup is always blocked. Windows never calls it. */
-  setWindowOpenHandler(callback: (url: string) => void): void;
+  /** Asked about every window the page asks for, synchronously; one registration. */
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void;
   /**
    * The engine asks before granting a page a permission; `decide` runs once, and `undefined`
    * keeps the engine's own answer. Optional: macOS asks for the camera and microphone only.

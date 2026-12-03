@@ -16,6 +16,7 @@ import { GIO_FFI_SYMBOLS, loadGioFFI } from '../../../../../src/main/platform/li
 import { GLIB_FFI_SYMBOLS, loadGlibFFI } from '../../../../../src/main/platform/linux/glib-ffi';
 import {
   GOBJECT_FFI_SYMBOLS,
+  GOBJECT_NEW_PAIR_SYMBOLS,
   loadGObjectFFI,
 } from '../../../../../src/main/platform/linux/gobject-ffi';
 import { loadGtkDialogFFI } from '../../../../../src/main/platform/linux/gtk-dialog-ffi';
@@ -113,6 +114,7 @@ describe('string getters return a guardable pointer, not cstring', () => {
  */
 const PINNED_ARITY: ReadonlyArray<readonly [string, Sym, number]> = [
   ['g_object_new (gobject-ffi, property form)', GOBJECT_FFI_SYMBOLS.g_object_new, 4],
+  ['g_object_new (two properties)', GOBJECT_NEW_PAIR_SYMBOLS.g_object_new, 6],
   [
     'webkit_web_view_evaluate_javascript (WK6.0)',
     WEBKITGTK_FFI_SYMBOLS.webkit_web_view_evaluate_javascript,

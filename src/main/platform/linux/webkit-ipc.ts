@@ -5,7 +5,7 @@ import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import { dispatchScript, IPC_HANDLER_NAME, PRELOAD_WORLD_NAME } from '../web-scripts';
 import { runAsyncReady } from './gasync';
 import { loadGlibFFI } from './glib-ffi';
-import { loadGObjectFFI } from './gobject-ffi';
+import { loadGObjectFFI, loadGObjectNewPair } from './gobject-ffi';
 import { makeScriptMessageCallback, SignalRegistry } from './gtk-signals';
 import { loadJscFFI } from './jsc-ffi';
 import {
@@ -28,6 +28,8 @@ export type WebViewIpcOptions = {
   readonly scripts: { readonly isolated: readonly string[]; readonly page: readonly string[] };
   readonly onMessage: (json: string) => void;
   readonly onDomReady: () => void;
+  /** The opener of a window.open popup: WebKit requires the new view to be related to it. */
+  readonly relatedView?: Pointer;
 };
 
 const requirePointer = (ptr: Pointer | null, what: string): Pointer => {
@@ -116,13 +118,18 @@ export const createWebViewWithIpc = (options: WebViewIpcOptions): WiredWebView =
     addPageWorldScript(ucm, source);
   }
 
+  const type = webkit.symbols.webkit_web_view_get_type();
   const view = requirePointer(
-    gobject.symbols.g_object_new(
-      webkit.symbols.webkit_web_view_get_type(),
-      cstr('user-content-manager'),
-      ucm,
-      null,
-    ),
+    options.relatedView === undefined
+      ? gobject.symbols.g_object_new(type, cstr('user-content-manager'), ucm, null)
+      : loadGObjectNewPair().symbols.g_object_new(
+          type,
+          cstr('user-content-manager'),
+          ucm,
+          cstr('related-view'),
+          options.relatedView,
+          null,
+        ),
     'web_view',
   );
 

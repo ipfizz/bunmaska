@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { NativeNavigationEvent } from '../../../../src/main/platform/native';
+import type {
+  NativeNavigationEvent,
+  NativeWindow,
+  NativeWindowOptions,
+} from '../../../../src/main/platform/native';
 import {
   AppNavigations,
+  askWindowOpen,
   Listeners,
   ReadyLatch,
   RendererBridge,
@@ -111,5 +116,39 @@ describe('AppNavigations', () => {
     loads.expect('https://app.test/');
     expect(loads.claim('https://elsewhere.test/')).toBe(false);
     expect(loads.claim('https://app.test/')).toBe(true);
+  });
+});
+
+describe('askWindowOpen', () => {
+  const options: NativeWindowOptions = { width: 400, height: 300, title: 'popup', show: false };
+  const build = () => ({ window: {} as NativeWindow, view: 'the engine view' });
+  const url = 'https://popup.test/';
+
+  test("returns the popup's view only when the callback built its window", () => {
+    expect(askWindowOpen((request) => request.createWindow?.(options), { url }, build)).toBe(
+      'the engine view',
+    );
+    expect(askWindowOpen(() => undefined, { url }, build)).toBeUndefined();
+    expect(askWindowOpen(undefined, { url }, build)).toBeUndefined();
+  });
+
+  test('builds the popup once, and never after the callback returned', () => {
+    let later: ((options: NativeWindowOptions) => NativeWindow) | undefined;
+    let builds = 0;
+    const view = askWindowOpen(
+      (request) => {
+        request.createWindow?.(options);
+        expect(() => request.createWindow?.(options)).toThrow();
+        later = request.createWindow;
+      },
+      { url },
+      () => {
+        builds += 1;
+        return build();
+      },
+    );
+    expect(view).toBe('the engine view');
+    expect(() => later?.(options)).toThrow();
+    expect(builds).toBe(1);
   });
 });

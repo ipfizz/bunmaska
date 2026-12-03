@@ -1,3 +1,4 @@
+import type { Pointer } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
@@ -8,8 +9,11 @@ import type {
   NativeNavigationEvent,
   NativeProtocol,
   NativeWebContents,
+  NativeWindow,
+  NativeWindowOpenRequest,
+  NativeWindowOptions,
 } from '../native';
-import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
+import { AppNavigations, askWindowOpen, Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   EXEC_HANDLER_NAME,
@@ -20,6 +24,12 @@ import { WINDOW_HANDLER_NAME } from '../window-controls';
 import { WindowsWebView } from './windows-webkit-view';
 
 const log = createLogger('windows-web-contents');
+
+/** Builds a popup's window around a view from WebKit's `configuration` (windows-backend.ts). */
+export type PopupWindowFactory = (
+  options: NativeWindowOptions,
+  configuration: Pointer,
+) => { readonly window: NativeWindow; readonly contents: WindowsWebContents };
 
 /** Windows {@link NativeWebContents}: a WinCairo `WKView` wired for IPC + JS eval. */
 export class WindowsWebContents implements NativeWebContents {
@@ -33,7 +43,10 @@ export class WindowsWebContents implements NativeWebContents {
   readonly #windowOpListeners = new Listeners<string>();
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
+  #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
+  #popupWindow: PopupWindowFactory | undefined;
 
+  /** `popupConfiguration` is the one createNewPage passed for a window.open popup. */
   constructor(
     hwnd: bigint,
     width: number,
@@ -41,6 +54,7 @@ export class WindowsWebContents implements NativeWebContents {
     preloadScript?: string,
     frame?: boolean,
     protocol?: NativeProtocol,
+    popupConfiguration?: Pointer,
   ) {
     const schemes = protocol?.schemes ?? [];
     if (schemes.length > 0) {
@@ -82,6 +96,15 @@ export class WindowsWebContents implements NativeWebContents {
         },
       ],
       onNavigationEvent: (event) => this.#dispatchNavigation(event),
+      onCreateNewPage: (configuration, url) =>
+        askWindowOpen(this.#windowOpenCallback, { url }, (options) => {
+          const popup = this.#popupWindow?.(options, configuration);
+          if (popup === undefined) {
+            throw new Error('this window cannot build popups');
+          }
+          return { window: popup.window, view: popup.contents.#webView.page() };
+        }) ?? null,
+      ...(popupConfiguration === undefined ? {} : { configuration: popupConfiguration }),
     });
     this.#exec = new ExecResultChannel((wrapped) => this.#webView.evaluateJavaScript(wrapped));
   }
@@ -108,6 +131,11 @@ export class WindowsWebContents implements NativeWebContents {
       this.#exec.documentReplaced();
     }
     this.#navigationListeners.emit(event);
+  }
+
+  /** @internal How this view's popups get their window; set by the window that hosts it. */
+  setPopupWindowFactory(factory: PopupWindowFactory): void {
+    this.#popupWindow = factory;
   }
 
   /** Register a handler for window ops a custom title bar triggers (drag, minimize, ...). */
@@ -246,9 +274,8 @@ export class WindowsWebContents implements NativeWebContents {
     this.#willNavigate = callback;
   }
 
-  setWindowOpenHandler(_callback: (url: string) => void): void {
-    // ponytail: URL dropped (popup still blocked); forward it via WKPageUIClient createNewPage.
-    log.warn('setWindowOpenHandler is not supported on Windows yet: the handler is never called');
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
+    this.#windowOpenCallback = callback;
   }
 
   /** @internal Reject pending execs and blank the view. Called on window close. */
