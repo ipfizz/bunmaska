@@ -3,7 +3,6 @@ import { loadUser32 } from './win32-ffi';
 
 // Win32 messages to the WKView's HWND become engine-level events with `isTrusted === true`,
 // which a script-dispatched `element.click()` cannot produce.
-// ponytail: coordinates are client px, equal to logical px only while bun.exe is DPI-unaware.
 
 const WM_MOUSEMOVE = 0x0200;
 const WM_LBUTTONDOWN = 0x0201;
@@ -152,20 +151,28 @@ const typedUnits = (keyCode: string): number[] => {
 /**
  * Map a synthesized {@link NativeInputEvent} to the Win32 window messages that deliver it, none
  * for a key we do not map (a lenient no-op, matching Electron). `held` is the MK_* set down
- * before the event. Pure.
+ * before the event; `scale` turns the page's DIP coordinates into client pixels. Pure.
  */
-export const inputEventToMessages = (event: NativeInputEvent, held = 0): WindowMessage[] => {
+export const inputEventToMessages = (
+  event: NativeInputEvent,
+  held = 0,
+  scale = 1,
+): WindowMessage[] => {
   switch (event.type) {
     case 'mouseMove':
       return [
-        { message: WM_MOUSEMOVE, wParam: BigInt(held), lParam: mouseLParam(event.x, event.y) },
+        {
+          message: WM_MOUSEMOVE,
+          wParam: BigInt(held),
+          lParam: mouseLParam(event.x * scale, event.y * scale),
+        },
       ];
     case 'mouseDown':
       return [
         {
           message: buttonDown(event.button ?? 'left').message,
           wParam: BigInt(heldButtonsAfter(event, held)),
-          lParam: mouseLParam(event.x, event.y),
+          lParam: mouseLParam(event.x * scale, event.y * scale),
         },
       ];
     case 'mouseUp':
@@ -173,7 +180,7 @@ export const inputEventToMessages = (event: NativeInputEvent, held = 0): WindowM
         {
           message: buttonUp(event.button ?? 'left'),
           wParam: BigInt(heldButtonsAfter(event, held)),
-          lParam: mouseLParam(event.x, event.y),
+          lParam: mouseLParam(event.x * scale, event.y * scale),
         },
       ];
     case 'char': {
@@ -204,15 +211,20 @@ export const inputEventToMessages = (event: NativeInputEvent, held = 0): WindowM
 const KEYBOARD_MESSAGES = new Set<number>([WM_KEYDOWN, WM_KEYUP, WM_CHAR]);
 
 /**
- * Deliver a synthesized event to a WKView's `hwnd` as a trusted DOM event; `held` is the
- * MK_* set down before it. Keyboard messages must be SENT, never POSTed: the pump's
+ * Deliver a synthesized event to a WKView's `hwnd` as a trusted DOM event; `held` and `scale`
+ * as {@link inputEventToMessages}. Keyboard messages must be SENT, never POSTed: the pump's
  * `TranslateMessage` would synthesize a second WM_CHAR from the real keyboard state,
  * doubling the typed text. Modifier state comes from the physical keyboard, and a
  * synthesized hover ends at once while the real cursor is outside the view (TME_LEAVE).
  */
-export const deliverWindowsInputEvent = (hwnd: bigint, event: NativeInputEvent, held = 0): void => {
+export const deliverWindowsInputEvent = (
+  hwnd: bigint,
+  event: NativeInputEvent,
+  held: number,
+  scale: number,
+): void => {
   const user32 = loadUser32().symbols;
-  for (const msg of inputEventToMessages(event, held)) {
+  for (const msg of inputEventToMessages(event, held, scale)) {
     if (KEYBOARD_MESSAGES.has(msg.message)) {
       user32.SendMessageW(hwnd, msg.message, msg.wParam, msg.lParam);
     } else {

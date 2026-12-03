@@ -7,6 +7,7 @@ import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from '.
 import { loadUser32 } from './win32-ffi';
 import { deliverWindowsInputEvent, heldButtonsAfter } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
+import { windowScale } from './windows-screen';
 import { netErrorOf } from '../webkit-net-errors';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
 import { clearUIClient, setupUIClient, type UIClientSinks } from './windows-ui-client';
@@ -424,6 +425,13 @@ export class WindowsWebView {
     }
   }
 
+  /** Render at the window's monitor scale (WinCairo's own may not follow a monitor change). */
+  setDeviceScale(scale: number): void {
+    if (!this.#disposed) {
+      loadOptionalWebKit2().backingScale?.WKPageSetCustomBackingScaleFactor(this.#page, scale);
+    }
+  }
+
   setZoomFactor(factor: number): void {
     loadWebKit2().symbols.WKPageSetPageZoomFactor(this.#page, factor);
   }
@@ -438,7 +446,7 @@ export class WindowsWebView {
   sendInputEvent(event: NativeInputEvent): void {
     const hwnd = loadWebKit2().symbols.WKViewGetWindow(this.#view);
     if (hwnd !== 0n) {
-      deliverWindowsInputEvent(hwnd, event, this.#heldButtons);
+      deliverWindowsInputEvent(hwnd, event, this.#heldButtons, windowScale(hwnd));
     }
     this.#heldButtons = heldButtonsAfter(event, this.#heldButtons);
   }

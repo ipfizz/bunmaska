@@ -254,6 +254,11 @@ export class WindowsWebContents implements NativeWebContents {
     return this.#webView.viewWindow();
   }
 
+  /** @internal The page's device pixel ratio: the scale of the window's monitor. */
+  setDeviceScale(scale: number): void {
+    this.#webView.setDeviceScale(scale);
+  }
+
   /** @internal Resize the hosted view to fill the window's new client area. */
   resize(width: number, height: number): void {
     this.#webView.resize(width, height);

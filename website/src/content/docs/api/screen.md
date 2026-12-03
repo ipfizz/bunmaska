@@ -8,7 +8,7 @@ Retrieve information about connected displays and their geometry. `screen` is th
 
 Process: Main
 
-`screen` is an `EventEmitter`. Display geometry comes from AppKit's `NSScreen` (plus CoreGraphics for rotation and the built-in flag) on macOS, GTK4's `GdkMonitor` model on Linux, and `EnumDisplayMonitors` + `GetMonitorInfoW` + `GetDpiForMonitor` on Windows (displays, bounds, work area, and scale factor). Hot-plug and metrics changes emit `display-added`, `display-removed` and `display-metrics-changed`.
+`screen` is an `EventEmitter`. Display geometry comes from AppKit's `NSScreen` (plus CoreGraphics for rotation and the built-in flag) on macOS, GTK4's `GdkMonitor` model on Linux, and `EnumDisplayMonitors` + `GetMonitorInfoW` + `GetDpiForMonitor` on Windows (displays, bounds, work area, and scale factor). Every OS reports bounds in DIPs, as Electron does; on Windows, with displays at different scales, each display's top-left keeps its pixel position (see the [parity page](/docs/migrating/parity#screen)). Hot-plug and metrics changes emit `display-added`, `display-removed` and `display-metrics-changed`.
 
 ```ts
 import { app, BrowserWindow, screen } from 'bunmaska';

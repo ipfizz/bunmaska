@@ -2,7 +2,8 @@ import { FFIType, JSCallback, ptr, read } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
 import { readRect } from './win32';
-import { loadUser32 } from './win32-ffi';
+import { loadUser32, loadUser32Dpi } from './win32-ffi';
+import { dpiScale, monitorAt, rectToDip, rectToPhysical, type ScaledMonitor } from './windows-dpi';
 import { loadShcore, MDT_EFFECTIVE_DPI } from './win32-shcore-ffi';
 import { createMessageWindow } from './windows-message-window';
 
@@ -12,20 +13,15 @@ const RC_MONITOR_OFFSET = 4;
 const RC_WORK_OFFSET = 20;
 const DW_FLAGS_OFFSET = 36;
 const MONITORINFOF_PRIMARY = 0x1;
-const DEFAULT_DPI = 96;
 const MONITOR_DEFAULTTONEAREST = 2;
 
 /** The device-pixel scale of a monitor (`dpi / 96`); best-effort, defaults to 1. */
 const monitorScaleFactor = (hMonitor: bigint): number => {
   try {
-    const dpiX = new Uint8Array(4);
-    const dpiY = new Uint8Array(4);
-    const dpiXPtr = ptr(dpiX);
-    if (
-      loadShcore().symbols.GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, dpiXPtr, ptr(dpiY)) === 0
-    ) {
-      const dpi = read.u32(dpiXPtr, 0);
-      return dpi > 0 ? dpi / DEFAULT_DPI : 1;
+    const dpiX = new Uint32Array(1);
+    const dpiY = new Uint32Array(1);
+    if (loadShcore().symbols.GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, dpiX, dpiY) === 0) {
+      return dpiScale(dpiX[0] ?? 0);
     }
   } catch {
     // shcore.dll absent (pre-Windows 8.1): fall back to a 1.0 scale.
@@ -76,14 +72,52 @@ export const centerIn = (area: Rect, width: number, height: number): { x: number
   y: area.y + Math.max(0, Math.floor((area.height - height) / 2)),
 });
 
-const describeMonitor = (hMonitor: bigint): RawDisplay => ({
-  // A stable per-session id derived from the monitor handle.
-  id: Number(hMonitor & 0x7fffffffn),
-  ...readMonitorInfo(hMonitor),
-  scaleFactor: monitorScaleFactor(hMonitor),
-  rotation: 0, // ponytail: not derived; EnumDisplaySettingsW dmDisplayOrientation has it
-  internal: false, // ponytail: not derived; needs the monitor's output technology
+/** Every monitor, in pixels, with its scale. */
+export const scaledMonitors = (): ScaledMonitor[] =>
+  enumerateMonitors().map((hMonitor) => ({
+    ...readMonitorInfo(hMonitor),
+    scale: monitorScaleFactor(hMonitor),
+  }));
+
+/** The scale `hwnd` is drawn at: its monitor's under per-monitor awareness, else 1. */
+export const windowScale = (hwnd: bigint): number =>
+  dpiScale(loadUser32Dpi().symbols?.GetDpiForWindow(hwnd) ?? 0);
+
+const centerOf = (rect: Rect): Point => ({
+  x: rect.x + rect.width / 2,
+  y: rect.y + rect.height / 2,
 });
+
+/** A pixel rect in DIPs, by the monitor its centre is on. */
+export const dipRectOf = (rect: Rect): Rect => {
+  const monitor = monitorAt(scaledMonitors(), centerOf(rect), 'physical');
+  return monitor === undefined ? rect : rectToDip(rect, monitor);
+};
+
+/** A DIP rect in pixels, by the monitor its centre lands on. */
+export const physicalRectOf = (rect: Rect): Rect => {
+  const monitor = monitorAt(scaledMonitors(), centerOf(rect), 'dip');
+  return monitor === undefined ? rect : rectToPhysical(rect, monitor);
+};
+
+/** The scale of the monitor a pixel rect's centre is on; 1 with none. */
+export const scaleAt = (rect: Rect): number =>
+  monitorAt(scaledMonitors(), centerOf(rect), 'physical')?.scale ?? 1;
+
+const describeMonitor = (hMonitor: bigint): RawDisplay => {
+  const info = readMonitorInfo(hMonitor);
+  const monitor = { ...info, scale: monitorScaleFactor(hMonitor) };
+  return {
+    // A stable per-session id derived from the monitor handle.
+    id: Number(hMonitor & 0x7fffffffn),
+    bounds: rectToDip(info.bounds, monitor),
+    workArea: rectToDip(info.workArea, monitor),
+    primary: info.primary,
+    scaleFactor: monitor.scale,
+    rotation: 0, // ponytail: not derived; EnumDisplaySettingsW dmDisplayOrientation has it
+    internal: false, // ponytail: not derived; needs the monitor's output technology
+  };
+};
 
 /** WM_DISPLAYCHANGE: a monitor was added, removed or its mode changed. */
 export const WM_DISPLAYCHANGE = 0x007e;
@@ -94,10 +128,10 @@ export const windowsScreenBackend: ScreenBackend = {
   },
 
   getCursorScreenPoint(): Point {
-    const point = new Uint8Array(8);
-    const pointPtr = ptr(point);
-    loadUser32().symbols.GetCursorPos(pointPtr);
-    return { x: read.i32(pointPtr, 0), y: read.i32(pointPtr, 4) };
+    const point = new Int32Array(2);
+    loadUser32().symbols.GetCursorPos(point);
+    const { x, y } = dipRectOf({ x: point[0] ?? 0, y: point[1] ?? 0, width: 0, height: 0 });
+    return { x, y };
   },
 
   observe(onChange) {

@@ -263,10 +263,32 @@ const OLE32_SYMBOLS = {
   GetHGlobalFromStream: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
 } as const;
 
+/** `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, `(DPI_AWARENESS_CONTEXT)-4`. */
+const PER_MONITOR_AWARE_V2 = 0xfffffffffffffffcn;
+
+/** user32's per-monitor DPI calls (Windows 10 1703), bound apart: a system without them stays unaware. */
+export const loadUser32Dpi = libraryAccessor('windows', 'user32 (DPI)', () => {
+  try {
+    const { symbols } = dlopen('user32.dll', {
+      // (DPI_AWARENESS_CONTEXT) -> BOOL; FALSE once a manifest or an earlier call set it.
+      SetProcessDpiAwarenessContext: { args: [FFIType.u64], returns: FFIType.i32 },
+      // (HWND) -> UINT, the DPI the window is scaled for (96 while it is unaware).
+      GetDpiForWindow: { args: [FFIType.u64], returns: FFIType.u32 },
+    });
+    return { symbols };
+  } catch {
+    return { symbols: undefined };
+  }
+});
+
 /** Open user32.dll and return its window + message-pump symbol table. Memoised. */
-export const loadUser32 = libraryAccessor('windows', 'user32', () =>
-  dlopen('user32.dll', USER32_SYMBOLS),
-);
+export const loadUser32 = libraryAccessor('windows', 'user32', () => {
+  const library = dlopen('user32.dll', USER32_SYMBOLS);
+  // Before this process's first window, which keeps the awareness it is created with: an unaware
+  // window is bitmap-stretched, blurry, on any display above 100% (S09-05).
+  loadUser32Dpi().symbols?.SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+  return library;
+});
 
 /** Open kernel32.dll and return its symbol table. Memoised. */
 export const loadKernel32 = libraryAccessor('windows', 'kernel32', () =>

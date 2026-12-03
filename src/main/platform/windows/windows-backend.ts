@@ -1,4 +1,4 @@
-import { type Pointer, ptr, read } from 'bun:ffi';
+import type { Pointer } from 'bun:ffi';
 import { CooperativePump } from '../../run-loop';
 import type {
   NativeApplication,
@@ -14,7 +14,14 @@ import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
 import { ensureOleInitialized, NativeWin32Window, pollWindows } from './windows-native-window';
 import { windowOpFor } from './windows-frameless';
 import { createWindowsDrain } from './windows-run-loop';
-import { centerIn, monitorRectsForWindow } from './windows-screen';
+import {
+  centerIn,
+  dipRectOf,
+  monitorRectsForWindow,
+  physicalRectOf,
+  scaleAt,
+  windowScale,
+} from './windows-screen';
 import { setAppUserModelId } from './windows-shell';
 import { WindowsWebContents } from './windows-web-contents';
 
@@ -65,10 +72,13 @@ class WindowsWindow implements NativeWindow {
   /** `popupConfiguration` is the one WebKit passed for a window.open popup. */
   constructor(options: NativeWindowOptions, popupConfiguration?: Pointer) {
     this.#title = options.title;
+    // Sizes cross the seam in DIPs (Electron's unit) and are pixels below it. A new window opens
+    // on the primary monitor, whose top-left is (0, 0).
+    const scale = scaleAt({ x: 0, y: 0, width: 0, height: 0 });
     this.#native = new NativeWin32Window({
       title: options.title,
-      width: options.width,
-      height: options.height,
+      width: Math.round(options.width * scale),
+      height: Math.round(options.height * scale),
       show: false,
       // A WebKit host hides on close, never destroys (D043).
       destroyOnClose: false,
@@ -89,6 +99,12 @@ class WindowsWindow implements NativeWindow {
     );
     this.#native.setResizeHook((width, height) => this.#webContents.resize(width, height));
     this.#native.setFocusTarget(() => this.#webContents.viewWindow());
+    const followScale = (): void => this.#webContents.setDeviceScale(windowScale(this.#hwnd()));
+    this.#native.onDpiChanged(followScale);
+    followScale();
+    if (windowScale(this.#hwnd()) !== scale) {
+      this.setSize(options.width, options.height); // it opened on a monitor of another scale
+    }
     this.#webContents.setPopupWindowFactory((popupOptions, configuration) => {
       const popup = new WindowsWindow(popupOptions, configuration);
       return { window: popup, contents: popup.#webContents };
@@ -149,23 +165,22 @@ class WindowsWindow implements NativeWindow {
   }
 
   setSize(width: number, height: number): void {
-    loadUser32().symbols.SetWindowPos(
-      this.#hwnd(),
-      0n,
-      0,
-      0,
-      width,
-      height,
+    const scale = scaleAt(this.#native.getBounds());
+    this.#native.setWindowRect(
+      { x: 0, y: 0, width: Math.round(width * scale), height: Math.round(height * scale) },
       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
     );
   }
 
+  /** A move to a monitor of another scale takes the size Windows suggests, keeping its DIP size. */
   setPosition(x: number, y: number): void {
+    const { width, height } = this.getBounds();
+    const { x: left, y: top } = physicalRectOf({ x, y, width, height });
     loadUser32().symbols.SetWindowPos(
       this.#hwnd(),
       0n,
-      x,
-      y,
+      left,
+      top,
       0,
       0,
       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
@@ -173,19 +188,11 @@ class WindowsWindow implements NativeWindow {
   }
 
   setBounds(bounds: Rect): void {
-    loadUser32().symbols.SetWindowPos(
-      this.#hwnd(),
-      0n,
-      bounds.x,
-      bounds.y,
-      bounds.width,
-      bounds.height,
-      SWP_NOZORDER | SWP_NOACTIVATE,
-    );
+    this.#native.setWindowRect(physicalRectOf(bounds), SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
   getBounds(): Rect {
-    return this.#native.getBounds();
+    return dipRectOf(this.#native.getBounds());
   }
 
   setResizable(resizable: boolean): void {
@@ -219,7 +226,7 @@ class WindowsWindow implements NativeWindow {
   }
 
   center(): void {
-    const { width, height } = this.getBounds();
+    const { width, height } = this.#native.getBounds();
     const { x, y } = centerIn(monitorRectsForWindow(this.#hwnd()).workArea, width, height);
     const flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
     loadUser32().symbols.SetWindowPos(this.#hwnd(), 0n, x, y, 0, 0, flags);
@@ -278,7 +285,7 @@ class WindowsWindow implements NativeWindow {
     if (flag && !this.#fullscreen) {
       this.#fullscreen = true;
       this.#savedStyle = user32.GetWindowLongPtrW(hwnd, GWL_STYLE);
-      this.#savedBounds = this.getBounds();
+      this.#savedBounds = this.#native.getBounds();
       const m = monitorRectsForWindow(hwnd).bounds;
       const fullscreenStyle = BigInt((WS_POPUP | WS_CLIPCHILDREN) >>> 0);
       user32.SetWindowLongPtrW(hwnd, GWL_STYLE, keepVisibility(fullscreenStyle, this.#savedStyle));
@@ -373,20 +380,17 @@ class WindowsWindow implements NativeWindow {
   popupMenu(menuHandle: bigint, x: number, y: number): void {
     const user32 = loadUser32().symbols;
     const hwnd = this.#hwnd();
-    // Convert the content-relative point to screen coordinates (in/out POINT).
-    const point = new Uint8Array(8);
-    const dv = new DataView(point.buffer);
-    dv.setInt32(0, x, true);
-    dv.setInt32(4, y, true);
-    const pointPtr = ptr(point);
-    user32.ClientToScreen(hwnd, pointPtr);
+    // The content-relative DIP point, in client pixels, to screen pixels (in/out POINT).
+    const scale = windowScale(hwnd);
+    const point = new Int32Array([Math.round(x * scale), Math.round(y * scale)]);
+    user32.ClientToScreen(hwnd, point);
     // Modal: Bun stalls until the menu closes. Returns the command id (0 = dismissed);
     // the realized HMENU is ours to destroy.
     const command = user32.TrackPopupMenu(
       menuHandle,
       TPM_RETURNCMD | TPM_RIGHTBUTTON,
-      read.i32(pointPtr, 0),
-      read.i32(pointPtr, 4),
+      point[0] ?? 0,
+      point[1] ?? 0,
       0,
       hwnd,
       null,

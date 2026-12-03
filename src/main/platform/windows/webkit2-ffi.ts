@@ -198,6 +198,13 @@ export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional
     pageState: bind({
       WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
     }),
+    // (page, double): the page's device pixel ratio, which follows the window's monitor.
+    backingScale: bind({
+      WKPageSetCustomBackingScaleFactor: {
+        args: [FFIType.ptr, FFIType.f64],
+        returns: FFIType.void,
+      },
+    }),
     // (page, const WKPageUIClientBase*), NULL clears it; the rest read a window.open's URL.
     uiClient: bind({
       WKPageSetPageUIClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },

@@ -7,7 +7,7 @@ import type { Rect, WindowEventType } from '../native';
 import { readRect, registerWindowClass, WINDOW_COLOR_BRUSH, wstr } from './win32';
 import { loadKernel32, loadOle32, loadUser32 } from './win32-ffi';
 import { loadShell32 } from './win32-shell-ffi';
-import { monitorRectsForWindow } from './windows-screen';
+import { monitorRectsForWindow, windowScale } from './windows-screen';
 import { showStateEvents } from './windows-window-state';
 
 // The WKView's direct host must keep the native DefWindowProcW: WebKit's re-entrant
@@ -46,6 +46,9 @@ const SW_SHOW = 5;
 
 const WM_NCLBUTTONDOWN = 0x00a1;
 const WM_NCCALCSIZE = 0x0083;
+const WM_DPICHANGED = 0x02e0;
+/** SWP_NOZORDER | SWP_NOACTIVATE. */
+const SWP_PLACE = 0x0004 | 0x0010;
 const HTCAPTION = 2;
 /** NCCALCSIZE_PARAMS.rgrc[0]: the proposed window rect in, the client rect out. */
 const RECT_SIZE = 16;
@@ -182,9 +185,13 @@ interface NativeWindowHandlers {
   /** The client size the view was last fitted to. */
   viewWidth: number;
   viewHeight: number;
-  /** Minimum outer size in pixels; 0 leaves the system default. */
+  /** Minimum outer size in DIPs; 0 leaves the system default. */
   minWidth: number;
   minHeight: number;
+  /** setWindowRect is moving the window at a size it computed for the target monitor. */
+  placing: boolean;
+  /** The window's scale changed (WM_DPICHANGED), after it took its new size. */
+  dpiChanged?: () => void;
   /** Menu-bar command sink: fired by the frame proc with the chosen `WM_COMMAND` id. */
   menuCommand?: (commandId: number) => void;
   /** The child that takes the frame's keyboard focus (the WKView's HWND); 0 for none. */
@@ -211,6 +218,7 @@ const newHandlers = (destroyOnClose: boolean): NativeWindowHandlers => ({
   frameless: false,
   minWidth: 0,
   minHeight: 0,
+  placing: false,
   viewWidth: 0,
   viewHeight: 0,
   x: 0,
@@ -261,6 +269,18 @@ const handleFrameMessage = (
     }
     return true;
   }
+  // The window crossed to a monitor of another scale: take the size Windows suggests, which keeps
+  // its DIP size, unless setWindowRect is placing it at a size already computed for that scale.
+  if (message === WM_DPICHANGED && handlers !== undefined) {
+    if (!handlers.placing) {
+      const [left = 0, top = 0, right = 0, bottom = 0] = new Int32Array(
+        toArrayBuffer(Number(lParam) as Pointer, 0, RECT_SIZE),
+      );
+      loadUser32().symbols.SetWindowPos(hwnd, 0n, left, top, right - left, bottom - top, SWP_PLACE);
+    }
+    handlers.dpiChanged?.();
+    return true;
+  }
   // Inside a modal size loop too, where the pump's poll cannot run: the view follows the drag.
   if (message === WM_SIZE && wParam !== SIZE_MINIMIZED && handlers !== undefined) {
     refitView(handlers, Number(lParam & 0xffffn), Number((lParam >> 16n) & 0xffffn));
@@ -277,11 +297,13 @@ const handleFrameMessage = (
   }
   if (message === WM_GETMINMAXINFO && handlers !== undefined) {
     const info = new Int32Array(toArrayBuffer(Number(lParam) as Pointer, 0, MINMAXINFO_SIZE));
+    // At the window's current scale, so the minimum follows it from monitor to monitor.
+    const scale = windowScale(hwnd);
     if (handlers.minWidth > 0) {
-      info[6] = handlers.minWidth;
+      info[6] = Math.round(handlers.minWidth * scale);
     }
     if (handlers.minHeight > 0) {
-      info[7] = handlers.minHeight;
+      info[7] = Math.round(handlers.minHeight * scale);
     }
     return false;
   }
@@ -489,10 +511,33 @@ export class NativeWin32Window {
     this.#handlers.events.get(type)?.();
   }
 
-  /** Enforced through `WM_GETMINMAXINFO`; 0 leaves that dimension unconstrained. */
+  /** In DIPs, enforced through `WM_GETMINMAXINFO`; 0 leaves that dimension unconstrained. */
   setMinimumSize(width: number, height: number): void {
     this.#handlers.minWidth = width;
     this.#handlers.minHeight = height;
+  }
+
+  /** Move or size the window in pixels (SetWindowPos `flags`), keeping that size across a DPI change. */
+  setWindowRect(rect: Rect, flags: number): void {
+    this.#handlers.placing = true;
+    try {
+      loadUser32().symbols.SetWindowPos(
+        this.#hwnd,
+        0n,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        flags,
+      );
+    } finally {
+      this.#handlers.placing = false;
+    }
+  }
+
+  /** Called after the window moved to a monitor of another scale and took its new size. */
+  onDpiChanged(callback: () => void): void {
+    this.#handlers.dpiChanged = callback;
   }
 
   setResizeHook(hook: (width: number, height: number) => void): void {

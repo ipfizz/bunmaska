@@ -29,6 +29,10 @@ describe('inputEventToMessages', () => {
     });
   });
 
+  test("scales the page's DIP coordinates to the view's client pixels", () => {
+    expect(message({ type: 'mouseDown', x: 10, y: 21 }, 0, 1.5)?.lParam).toBe((32n << 16n) | 15n);
+  });
+
   test('rounds and masks coordinates to 16-bit words', () => {
     expect(message({ type: 'mouseMove', x: 12.7, y: 8.2 })?.lParam).toBe((8n << 16n) | 13n);
   });

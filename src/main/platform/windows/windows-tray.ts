@@ -12,6 +12,7 @@ import {
   notifyIconIdentifier,
 } from './win32-shell-ffi';
 import { createMessageWindow } from './windows-message-window';
+import { dipRectOf } from './windows-screen';
 import { windowsMenuRealizer } from './windows-menu';
 import { windowsNativeImageBackend } from './windows-native-image';
 
@@ -177,7 +178,7 @@ export const windowsTrayBackend: TrayBackend = {
           return { x: 0, y: 0, width: 0, height: 0 };
         }
         const [left = 0, top = 0, right = 0, bottom = 0] = rect;
-        return { x: left, y: top, width: right - left, height: bottom - top };
+        return dipRectOf({ x: left, y: top, width: right - left, height: bottom - top });
       },
       destroy(): void {
         if (destroyed) {

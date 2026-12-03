@@ -127,10 +127,9 @@ Sends a real mouse or keyboard event into the page. The page sees `isTrusted ===
 Limits on Windows:
 
 - There are no modifier keys. A `modifiers` array is ignored (TypeScript flags it). Shift, Ctrl and Alt come from the physical keyboard, so you can't send Ctrl+A.
-- `keyDown` and `keyUp` know letters, digits and these named keys: Enter, Tab, Escape, Backspace, Space, Delete, the arrows, Home, End, PageUp and PageDown. Any other key, F1-F24 included, silently does nothing. `char` types any single character.
+- `keyDown` and `keyUp` know letters, digits and these named keys, in any case: Enter (or Return), Tab, Escape (or Esc), Backspace, Space, Delete, the arrows, Home, End, PageUp and PageDown. Any other key, F1-F24 included, silently does nothing. `char` types any single character, an emoji included.
 - For the keys it knows, the event carries the key's US-layout scan code, the same layout Electron uses for `KeyboardEvent.code`.
 - A synthesized hover ends at once while the real mouse pointer is outside the window, so hover menus close immediately.
-- Coordinates are only guaranteed at 100% display scaling. Support for scaled displays is still to come.
 
 ### `ipcMain` and `ipcRenderer`
 
@@ -291,7 +290,7 @@ Listing displays with their bounds, scale factor and multi-monitor positions wor
 `screen` is an `EventEmitter`. `display-added`, `display-removed` and `display-metrics-changed` fire when the backend notices a change (AppKit screen-parameter notifications, GTK's monitor `items-changed`, Win32 display-change). On Linux, a resolution or scale change fires `display-metrics-changed` too.
 
 - **macOS:** `getCursorScreenPoint()` and `workArea` (the screen minus the menu bar and Dock) are real, and so are `rotation` and `internal`.
-- **Windows:** `getCursorScreenPoint()` and `workArea` (the screen minus the taskbar) are real. `rotation` is always `0` and `internal` is always `false`.
+- **Windows:** `getCursorScreenPoint()` and `workArea` (the screen minus the taskbar) are real, and every window and display coordinate is in DIPs, as in Electron, with each display's own `scaleFactor`. With displays at different scales, a display's top-left keeps its pixel position, where Electron lines displays up edge to edge in DIPs, so positions on a display other than the primary can differ from Electron's. `rotation` is always `0` and `internal` is always `false`.
 - **Linux:**
   - `getCursorScreenPoint()` always returns `{ x: 0, y: 0 }`.
   - `workArea` equals `bounds`, so desktop panels are not subtracted.
@@ -447,7 +446,7 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 - An isolated world for the preload (engine-blocked: WinCairo has no content-world API).
 - JPEG quality in `nativeImage`.
 - Rich notifications.
-- Modifier keys, more keys and scaled displays in `sendInputEvent`.
+- Modifier keys and more keys in `sendInputEvent`.
 - A test of the single-instance lock.
 - Continuous `move` and `resize` events while the user drags.
 
