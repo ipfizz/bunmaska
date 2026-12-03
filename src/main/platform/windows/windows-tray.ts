@@ -1,4 +1,3 @@
-import { ptr, read } from 'bun:ffi';
 import type { TrayBackend, TrayInstance } from '../services';
 import { wstr } from './win32';
 import { loadUser32 } from './win32-ffi';
@@ -77,26 +76,17 @@ type TrayIcon = { readonly handle: bigint; readonly owned: boolean };
 /** Load `path` as the tray icon: `.ico` natively, PNG and friends via GDI+, else the default. */
 export const loadTrayIcon = (path: string): TrayIcon => {
   const user32 = loadUser32().symbols;
-  const nameBuf = wstr(path);
-  const ico = user32.LoadImageW(
-    0n,
-    ptr(nameBuf),
-    IMAGE_ICON,
-    0,
-    0,
-    LR_LOADFROMFILE | LR_DEFAULTSIZE,
-  );
+  const ico = user32.LoadImageW(0n, wstr(path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
   if (ico !== 0n) {
     return { handle: ico, owned: true };
   }
   const image = windowsNativeImageBackend.decode(path);
   if (!image.empty) {
     const gdip = loadGdiplus().symbols;
-    const out = new Uint8Array(8);
-    const outPtr = ptr(out);
-    const status = gdip.GdipCreateHICONFromBitmap(image.handle, outPtr);
+    const out = new BigUint64Array(1);
+    const status = gdip.GdipCreateHICONFromBitmap(image.handle, out);
     gdip.GdipDisposeImage(image.handle);
-    const hIcon = status === GDIP_OK ? read.u64(outPtr, 0) : 0n;
+    const hIcon = status === GDIP_OK ? (out[0] ?? 0n) : 0n;
     if (hIcon !== 0n) {
       return { handle: hIcon, owned: true };
     }
