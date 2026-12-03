@@ -1,6 +1,6 @@
-// Frameless title bars (D045): mirrors `--app-region` onto `-webkit-app-region`, which only
-// macOS WKWebView drags off. The mirror never observes the `style` attribute it writes, so it
-// cannot loop. ponytail: no Linux drag yet, wire gdk_toplevel_begin_move via the isolated bridge.
+// Frameless title bars (D045): mirrors `--app-region` onto `-webkit-app-region`, only in an engine
+// that parses it (CSS.supports; this macOS 26 WKWebView does not). The mirror never observes the
+// `style` attribute it writes, so it cannot loop. ponytail: no Linux drag yet (gdk_toplevel_begin_move).
 export const WINDOW_HANDLER_NAME = 'bunmaskaWindow';
 
 /**
@@ -35,20 +35,56 @@ export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}
 `
     : '';
   return `(function(){
-${ops}  var mirrored = new WeakSet();
+${ops}  if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('-webkit-app-region', 'drag')) return;
+  var mirrored = [];
+  var fingerprint = '';
+  var selector = null;
+  // Selectors of the rules declaring --app-region, so only those elements pay for getComputedStyle;
+  // null (scan everything) when a cross-origin sheet hides its rules.
+  var declared = function(){
+    var slice = Array.prototype.slice;
+    var sheets = slice.call(document.styleSheets || []).concat(slice.call(document.adoptedStyleSheets || []));
+    var key = [];
+    try {
+      for (var i = 0; i < sheets.length; i++) key.push(sheets[i].cssRules.length);
+    } catch (e) {
+      return null;
+    }
+    if (key.join() === fingerprint && selector !== null) return selector;
+    var found = ['[style*="--app-region"]'];
+    var visit = function(rules){
+      for (var j = 0; j < rules.length; j++) {
+        var rule = rules[j];
+        if (rule.styleSheet) visit(rule.styleSheet.cssRules);
+        if (rule.cssRules) visit(rule.cssRules);
+        if (rule.selectorText && rule.style && rule.style.getPropertyValue('--app-region')) found.push(rule.selectorText);
+      }
+    };
+    try {
+      for (var k = 0; k < sheets.length; k++) visit(sheets[k].cssRules);
+    } catch (e) {
+      return null;
+    }
+    fingerprint = key.join();
+    selector = found.join(',');
+    return selector;
+  };
   var mirror = function(){
     try {
-      var els = document.querySelectorAll('*');
+      var query = declared();
+      var els = document.querySelectorAll(query === null ? '*' : query);
+      var next = [];
       for (var i = 0; i < els.length; i++) {
         var v = getComputedStyle(els[i]).getPropertyValue('--app-region').trim();
         if (v === 'drag' || v === 'no-drag') {
           els[i].style.setProperty('-webkit-app-region', v);
-          mirrored.add(els[i]);
-        } else if (mirrored.has(els[i])) {
-          els[i].style.removeProperty('-webkit-app-region');
-          mirrored.delete(els[i]);
+          next.push(els[i]);
         }
       }
+      for (var j = 0; j < mirrored.length; j++) {
+        if (next.indexOf(mirrored[j]) === -1) mirrored[j].style.removeProperty('-webkit-app-region');
+      }
+      mirrored = next;
     } catch (e) {}
   };
   var pending = false;
@@ -59,6 +95,8 @@ ${ops}  var mirrored = new WeakSet();
   };
   if (document.readyState !== 'loading') schedule();
   document.addEventListener('DOMContentLoaded', schedule);
+  // A stylesheet that loads late changes the rules without a DOM mutation (load does not bubble).
+  document.addEventListener('load', schedule, true);
   try {
     new MutationObserver(schedule).observe(document.documentElement, {
       childList: true,

@@ -34,26 +34,60 @@ describe('windowControlsScript', () => {
   });
 });
 
-type FakeElement = { appRegion: string; style: Map<string, string> };
+type FakeElement = {
+  appRegion: string;
+  /** The selectors this element matches. */
+  matches: string[];
+  style: Map<string, string>;
+};
 
-/** Run the mirror against fake elements; `mutate()` fires the MutationObserver. */
-const runMirror = (elements: FakeElement[]) => {
+type FakeRule = { selectorText: string; region: string };
+
+/** Run the mirror against fake elements and style rules; `mutate()` fires the MutationObserver. */
+const runMirror = (
+  elements: FakeElement[],
+  rules: FakeRule[] = [],
+  readable = true,
+  engineParsesAppRegion = true,
+) => {
   let onMutation: () => void = () => undefined;
   let observed: unknown;
-  const style = (el: FakeElement) => ({
-    setProperty: (name: string, value: string) => el.style.set(name, value),
-    removeProperty: (name: string) => el.style.delete(name),
-  });
-  const nodes = elements.map((el) => ({ el, style: style(el) }));
+  const styled: FakeElement[] = [];
+  const nodes = elements.map((el) => ({
+    el,
+    style: {
+      setProperty: (name: string, value: string) => el.style.set(name, value),
+      removeProperty: (name: string) => el.style.delete(name),
+    },
+  }));
+  const cssRules = rules.map((rule) => ({
+    selectorText: rule.selectorText,
+    style: { getPropertyValue: (name: string) => (name === '--app-region' ? rule.region : '') },
+  }));
+  const sheet = {
+    get cssRules() {
+      if (!readable) {
+        throw new Error('SecurityError: cross-origin stylesheet');
+      }
+      return cssRules;
+    },
+  };
   const document = {
     readyState: 'complete',
     documentElement: {},
+    styleSheets: [sheet],
     addEventListener: () => undefined,
-    querySelectorAll: () => nodes,
+    querySelectorAll: (selector: string) => {
+      const wanted = selector.split(',');
+      return selector === '*'
+        ? nodes
+        : nodes.filter((n) => n.el.matches.some((m) => wanted.includes(m)));
+    },
   };
-  const getComputedStyle = ({ el }: { el: FakeElement }) => ({
-    getPropertyValue: () => el.appRegion,
-  });
+  const getComputedStyle = ({ el }: { el: FakeElement }) => {
+    styled.push(el);
+    return { getPropertyValue: () => el.appRegion };
+  };
   class MutationObserver {
     constructor(callback: () => void) {
       onMutation = callback;
@@ -63,29 +97,72 @@ const runMirror = (elements: FakeElement[]) => {
     }
   }
   const raf = (callback: () => void) => callback();
+  const css = { supports: () => engineParsesAppRegion };
   new Function(
     'document',
     'getComputedStyle',
     'requestAnimationFrame',
     'MutationObserver',
+    'CSS',
     windowControlsScript(),
-  )(document, getComputedStyle, raf, MutationObserver);
-  return { mutate: () => onMutation(), observed: () => observed };
+  )(document, getComputedStyle, raf, MutationObserver, css);
+  return { mutate: () => onMutation(), observed: () => observed, styled };
 };
 
+const element = (appRegion: string, matches: string[] = []): FakeElement => ({
+  appRegion,
+  matches,
+  style: new Map(),
+});
+
 describe('the --app-region mirror', () => {
-  test('clears the region it mirrored once --app-region no longer applies', () => {
-    const bar: FakeElement = { appRegion: 'drag', style: new Map() };
-    const page = runMirror([bar]);
+  test('reads computed style only for elements a rule declares --app-region on', () => {
+    const bar = element('drag', ['.bar']);
+    const button = element('no-drag', ['.bar button']);
+    // Custom properties inherit, so a full scan would mirror this child of .bar too.
+    const title = element('drag');
+    const page = runMirror(
+      [bar, button, title],
+      [
+        { selectorText: '.bar', region: 'drag' },
+        { selectorText: '.bar button', region: 'no-drag' },
+      ],
+    );
     expect(bar.style.get('-webkit-app-region')).toBe('drag');
-    bar.appRegion = '';
+    expect(button.style.get('-webkit-app-region')).toBe('no-drag');
+    expect(title.style.has('-webkit-app-region')).toBe(false);
+    expect(page.styled).toEqual([bar, button]);
+  });
+
+  test('costs nothing in an engine that cannot parse -webkit-app-region', () => {
+    const bar = element('drag', ['.bar']);
+    const page = runMirror([bar], [{ selectorText: '.bar', region: 'drag' }], true, false);
+    expect(page.styled).toEqual([]);
+    expect(page.observed()).toBeUndefined();
+  });
+
+  test('scans every element when a stylesheet cannot be read', () => {
+    const bar = element('drag');
+    runMirror([bar], [], false);
+    expect(bar.style.get('-webkit-app-region')).toBe('drag');
+  });
+
+  test('clears the region it mirrored once --app-region no longer applies', () => {
+    const bar = element('drag', ['.bar']);
+    const page = runMirror([bar], [{ selectorText: '.bar', region: 'drag' }]);
+    expect(bar.style.get('-webkit-app-region')).toBe('drag');
+    bar.matches = [];
     page.mutate();
     expect(bar.style.has('-webkit-app-region')).toBe(false);
   });
 
   test('leaves an author-set -webkit-app-region alone', () => {
-    const bar: FakeElement = { appRegion: '', style: new Map([['-webkit-app-region', 'drag']]) };
-    runMirror([bar]).mutate();
+    const bar: FakeElement = {
+      appRegion: '',
+      matches: ['.bar'],
+      style: new Map([['-webkit-app-region', 'drag']]),
+    };
+    runMirror([bar], [{ selectorText: '.bar', region: '' }]).mutate();
     expect(bar.style.get('-webkit-app-region')).toBe('drag');
   });
 
