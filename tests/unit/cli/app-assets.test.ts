@@ -139,8 +139,10 @@ describe('copyAppAssets', () => {
   test("ships only the target's own native libraries", () => {
     const root = project(['main.ts', 'native/a.dylib', 'native/a.so', 'native/a.dll']);
     const destination = join(root, 'out');
-    copyAppAssets(join(root, 'main.ts'), destination, { target: 'linux' });
+    const report = copyAppAssets(join(root, 'main.ts'), destination, { target: 'linux' });
     expect(shipped(destination)).toEqual(['native/a.so']);
+    // Left out by design, so not listed with the include advice.
+    expect(report.leftOut).toEqual([]);
   });
 
   test('withholds data files named like credentials, unless the config includes them', () => {

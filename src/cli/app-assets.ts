@@ -121,7 +121,8 @@ export const copyAppAssets = (
       }
       const listed = include.some((g) => g.match(projectPath));
       if (!listed && !shipsByType(item.name, rules.target)) {
-        if (!SOURCE_FILE.test(item.name)) {
+        // Another OS's native library stays out by design; an unknown type may be one the app reads.
+        if (!isRuntimeAsset(item.name) && !SOURCE_FILE.test(item.name)) {
           report.leftOut.push(path);
         }
       } else if (!listed && CREDENTIAL_NAME.test(item.name)) {
