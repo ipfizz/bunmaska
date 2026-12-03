@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pointer } from 'bun:ffi';
-import { idleStateFrom } from '../idle-state';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
 import { readBoolean, readChild } from './gvariant';
 import { getSystemBus, type SignalEvent, type SignalMatch, subscribeSignal } from './linux-dbus';
@@ -141,10 +140,12 @@ export const readSysfsOnBattery = (dir: string = POWER_SUPPLY_DIR): boolean => {
   return !sawAcOnline && sawBatteryDischarging;
 };
 
+// ponytail: idle time is unmeasured; XScreenSaverQueryInfo (X11) or Mutter's IdleMonitor (GNOME).
 export const linuxGetSystemIdleTime = (): number => 0;
 
-export const linuxGetSystemIdleState = (idleThreshold: number): SystemIdleState =>
-  idleStateFrom(linuxGetSystemIdleTime(), idleThreshold, locked);
+/** Electron's 'unknown' while the idle time cannot be measured; 'locked' still comes from logind. */
+export const linuxGetSystemIdleState = (_idleThreshold: number): SystemIdleState =>
+  locked ? 'locked' : 'unknown';
 
 export const linuxPowerMonitorBackend: PowerMonitorBackend = {
   observe: observePowerEvents,

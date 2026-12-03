@@ -100,13 +100,13 @@ Returns `number` - seconds since the last user input. `0` if the backend cannot 
 
 - **macOS:** `CGEventSourceSecondsSinceLastEventType`.
 - **Windows:** `GetLastInputInfo` against `GetTickCount`.
-- **Linux:** always `0`. There is no portable HID idle source Bunmaska can read without extra desktop services. `getSystemIdleState` still reports `'locked'` while the session is locked through logind.
+- **Linux:** always `0`. There is no portable HID idle source Bunmaska can read without extra desktop services, so `getSystemIdleState` answers `'unknown'` there, or `'locked'` while logind says the session is locked.
 
 ### `powerMonitor.getSystemIdleState(idleThreshold)`
 
 * `idleThreshold` number - seconds. A non-finite or negative value returns `'unknown'`.
 
-Returns `'active' | 'idle' | 'locked' | 'unknown'`. Lock wins; otherwise idle time is compared to the threshold, as in Electron. On macOS a running screensaver also counts as locked, as in Electron.
+Returns `'active' | 'idle' | 'locked' | 'unknown'`. Lock wins; otherwise idle time is compared to the threshold, as in Electron. On macOS a running screensaver also counts as locked, as in Electron. On Linux, where idle time is unmeasured, the answer is `'unknown'` unless the session is locked.
 
 ### `powerMonitor.isOnBatteryPower()`
 
@@ -114,7 +114,7 @@ Returns `boolean` - whether the machine is on battery. Also available as the `on
 
 - **macOS:** IOKit `IOPSDrawingUnlimitedPower` (a battery or a UPS counts as battery power).
 - **Windows:** `GetSystemPowerStatus` (`ACLineStatus === 0`).
-- **Linux:** sysfs `/sys/class/power_supply` (AC/USB offline and a battery discharging). No switch required.
+- **Linux:** sysfs `/sys/class/power_supply` (no AC/USB online and a system battery discharging; mouse and game pad batteries don't count). No switch required.
 
 ```ts
 import { powerMonitor } from 'bunmaska';
@@ -128,7 +128,7 @@ if (powerMonitor.isOnBatteryPower()) {
 
 Bunmaska's `powerMonitor` covers sleep/wake, lock/unlock, idle queries, and AC/battery. Still missing from Electron's surface:
 
-- **`getSystemIdleTime()` on Linux** - always `0` (no portable HID idle source). `getSystemIdleState` still reports `'locked'`.
+- **`getSystemIdleTime()` on Linux** - always `0` (no portable HID idle source), so `getSystemIdleState` reports `'unknown'` or `'locked'`.
 - **`getCurrentThermalState()` and the `'thermal-state-change'` event** (macOS) - thermal management state. Not implemented.
 - **`'speed-limit-change'` event** - OS-advertised CPU speed limit. Not implemented.
 - **`'shutdown'` event** (Linux/macOS) - system reboot/shutdown with `preventDefault()` to delay it. Not implemented.

@@ -2,6 +2,7 @@ import type { Pointer } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import {
   decodePrepareForSleep,
+  linuxGetSystemIdleState,
   observePowerEvents,
   type PowerDbusDeps,
 } from '../../../../../src/main/platform/linux/linux-power-monitor';
@@ -27,6 +28,12 @@ describe('decodePrepareForSleep', () => {
     decodePrepareForSleep(true, handlers);
     decodePrepareForSleep(false, handlers);
     expect(fired).toEqual(['suspend', 'resume']);
+  });
+});
+
+describe('linuxGetSystemIdleState', () => {
+  test("is 'unknown', not 'active', while the idle time cannot be measured", () => {
+    expect(linuxGetSystemIdleState(60)).toBe('unknown');
   });
 });
 
