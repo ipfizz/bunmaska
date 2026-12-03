@@ -44,6 +44,10 @@ const KEYSYM_NAMES: ReadonlyMap<string, string> = new Map([
   ['PAGEDOWN', 'Next'],
   ['PLUS', 'plus'],
   ['INSERT', 'Insert'],
+  ['PRINTSCREEN', 'Print'],
+  ['CAPSLOCK', 'Caps_Lock'],
+  ['NUMLOCK', 'Num_Lock'],
+  ['SCROLLLOCK', 'Scroll_Lock'],
   ['NUMDEC', 'KP_Decimal'],
   ['NUMMULT', 'KP_Multiply'],
   ['NUMADD', 'KP_Add'],
@@ -93,3 +97,13 @@ export const x11ModifierMask = (parsed: ParsedAccelerator): number => {
   }
   return mask;
 };
+
+/**
+ * `modifiers` plus Shift when `keysym` sits on its key's shifted level (`levels` is the key's
+ * [unshifted, shifted] keysyms): '!' is Shift+1, and an X grab matches modifiers exactly.
+ */
+export const withShiftLevel = (
+  modifiers: number,
+  keysym: number,
+  levels: readonly [number, number],
+): number => (keysym !== levels[0] && keysym === levels[1] ? modifiers | SHIFT_MASK : modifiers);

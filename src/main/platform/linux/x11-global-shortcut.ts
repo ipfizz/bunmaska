@@ -12,6 +12,7 @@ import {
   XEVENT_TYPE_OFFSET,
   XKEY_KEYCODE_OFFSET,
   GRAB_VARIANTS,
+  withShiftLevel,
   x11StateMatches,
   XKEY_STATE_OFFSET,
 } from './x11-keymap';
@@ -95,10 +96,18 @@ const resolveGrab = (accelerator: string, dpy: Pointer): Grab | undefined => {
   if (parsed === undefined || keysymName === undefined) {
     return undefined;
   }
-  const x11 = loadX11FFI();
-  const keysym = x11.symbols.XStringToKeysym(cstr(keysymName));
-  const keycode = keysym === 0n ? 0 : x11.symbols.XKeysymToKeycode(dpy, keysym);
-  return keycode === 0 ? undefined : { keycode, modifiers: x11ModifierMask(parsed) };
+  const x11 = loadX11FFI().symbols;
+  const keysym = x11.XStringToKeysym(cstr(keysymName));
+  const keycode = keysym === 0n ? 0 : x11.XKeysymToKeycode(dpy, keysym);
+  if (keycode === 0) {
+    return undefined;
+  }
+  const levels = [0, 1].map((level) => Number(x11.XkbKeycodeToKeysym(dpy, keycode, 0, level)));
+  const modifiers = withShiftLevel(x11ModifierMask(parsed), Number(keysym), [
+    levels[0] ?? 0,
+    levels[1] ?? 0,
+  ]);
+  return { keycode, modifiers };
 };
 
 const findRegistration = (grab: Grab): number =>

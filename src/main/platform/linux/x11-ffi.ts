@@ -15,6 +15,11 @@ export const X11_FFI_SYMBOLS = {
   XKeysymToKeycode: { args: [FFIType.pointer, FFIType.u64], returns: FFIType.u8 },
   // (const char *string) -> KeySym (unsigned long)
   XStringToKeysym: { args: [FFIType.cstring], returns: FFIType.u64 },
+  // (Display*, KeyCode, int group, int level) -> KeySym; level 1 is the Shift level.
+  XkbKeycodeToKeysym: {
+    args: [FFIType.pointer, FFIType.u8, FFIType.i32, FFIType.i32],
+    returns: FFIType.u64,
+  },
   // (Display*, int keycode, unsigned int modifiers, Window grab_window,
   //  Bool owner_events, int pointer_mode, int keyboard_mode) -> int
   XGrabKey: {
