@@ -1,3 +1,4 @@
+import { unsupportedMember } from '../member-shims';
 import type { Point } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
 import type { NativeImage } from './native-image';
@@ -66,6 +67,16 @@ export type BrowserWindowOptions = {
   readonly frame?: boolean;
   /** Defaults to `false`. */
   readonly fullscreen?: boolean;
+  /** With `y`, the top-left corner in screen pixels; Linux ignores it (GTK 4). */
+  readonly x?: number;
+  readonly y?: number;
+  /** Without `x` and `y`. */
+  readonly center?: boolean;
+  readonly minWidth?: number;
+  readonly minHeight?: number;
+  readonly alwaysOnTop?: boolean;
+  /** `[0, 1]`. */
+  readonly opacity?: number;
   /** Linux and Windows: start with the menu bar hidden; Alt does not reveal it. */
   readonly autoHideMenuBar?: boolean;
   readonly webPreferences?: WebPreferences;
@@ -110,4 +121,33 @@ type IgnoredWindowOptions = {
   readonly backgroundMaterial?: string;
   readonly zoomToPageWidth?: boolean;
   readonly tabbingIdentifier?: string;
+};
+
+/** A named partition would silently share the one session's cookies and storage, so it throws. */
+export const refuseUnsupportedOptions = (options: BrowserWindowOptions): void => {
+  const partition = options.webPreferences?.partition;
+  if (partition !== undefined && partition !== '') {
+    throw unsupportedMember('webPreferences.partition');
+  }
+};
+
+/** The creation options Electron applies to a new window, through its own setters. */
+export const applyCreationOptions = (
+  window: BrowserWindow,
+  options: BrowserWindowOptions,
+): void => {
+  if (options.minWidth !== undefined || options.minHeight !== undefined) {
+    window.setMinimumSize(options.minWidth ?? 0, options.minHeight ?? 0);
+  }
+  if (options.x !== undefined && options.y !== undefined) {
+    window.setPosition(options.x, options.y);
+  } else if (options.center === true) {
+    window.center();
+  }
+  if (options.alwaysOnTop === true) {
+    window.setAlwaysOnTop(true);
+  }
+  if (options.opacity !== undefined) {
+    window.setOpacity(options.opacity);
+  }
 };

@@ -42,6 +42,10 @@ const MEMBER_SHIMS = {
     'unsupported',
     'there is one session, session.defaultSession, and a partition must not share its cookies',
   ],
+  'webPreferences.partition': [
+    'unsupported',
+    'there is one session, session.defaultSession, and a partition must not share its cookies',
+  ],
   'session.webRequest': [
     'unsupported',
     'WebKit has no request interception; set a Content-Security-Policy with a <meta> tag',

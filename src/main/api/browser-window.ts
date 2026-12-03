@@ -7,7 +7,11 @@ import type { Rect } from '../platform/native';
 import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import { installDevReload, restoredDevBounds, trackDevBounds } from './browser-window-dev';
-import type { BrowserWindowOptions } from './browser-window-options';
+import {
+  applyCreationOptions,
+  type BrowserWindowOptions,
+  refuseUnsupportedOptions,
+} from './browser-window-options';
 import { installWindowResolver, type Menu, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
 import { dispatchProtocolRequest, protocol } from './protocol';
@@ -64,6 +68,7 @@ export class BrowserWindow extends EventEmitter {
 
   constructor(options: BrowserWindowOptions = {}) {
     super();
+    refuseUnsupportedOptions(options);
     ensureNativeStarted();
     installDevReload(() => BrowserWindow.getAllWindows());
     this.id = nextId;
@@ -137,6 +142,7 @@ export class BrowserWindow extends EventEmitter {
         }
       });
     }
+    applyCreationOptions(this, options);
     if (devBounds !== undefined) {
       this.#native.setPosition(devBounds.x, devBounds.y);
     }

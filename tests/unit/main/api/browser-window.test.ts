@@ -62,6 +62,8 @@ type FakeWindow = NativeWindow & {
   wasCentered: () => boolean;
   /** Every menu-bar visibility pushed to the native window (a Linux or Windows backend). */
   menuBarVisibility: boolean[];
+  /** Every always-on-top flag pushed to the native window. */
+  alwaysOnTop: boolean[];
 };
 
 const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
@@ -91,6 +93,7 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
   let appliedMinSize: [number, number] | undefined;
   let centered = false;
   const menuBarVisibility: boolean[] = [];
+  const alwaysOnTop: boolean[] = [];
   const webContents: NativeWebContents = {
     loadURL: () => undefined,
     loadHTML: () => undefined,
@@ -179,7 +182,9 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
       fullscreen = flag;
     },
     isFullScreen: () => fullscreen,
-    setAlwaysOnTop: () => undefined,
+    setAlwaysOnTop: (flag) => {
+      alwaysOnTop.push(flag);
+    },
     close: () => {
       // A real backend routes programmatic close through the same delegate path:
       // consult the veto, and only on a non-veto run teardown + fire closed.
@@ -223,6 +228,7 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
       menuBarVisibility.push(visible);
     },
     menuBarVisibility,
+    alwaysOnTop,
     teardownCount: () => teardowns,
     appliedUserAgent: () => appliedUserAgent,
     appliedOpacity: () => appliedOpacity,
@@ -359,6 +365,36 @@ describe('BrowserWindow runtime setters', () => {
 });
 
 describe('BrowserWindow construction', () => {
+  test("Electron's placement options apply through the window's own setters", () => {
+    const win = new BrowserWindow({
+      x: 40,
+      y: 60,
+      minWidth: 320,
+      minHeight: 240,
+      alwaysOnTop: true,
+      opacity: 0.5,
+    });
+    expect(win.getPosition()).toEqual([40, 60]);
+    expect(win.getMinimumSize()).toEqual([320, 240]);
+    expect(windows[0]?.alwaysOnTop).toEqual([true]);
+    expect(win.getOpacity()).toBe(0.5);
+  });
+
+  test('center applies only without an explicit position, which needs both x and y', () => {
+    new BrowserWindow({ center: true, x: 10 });
+    new BrowserWindow({ center: true, x: 10, y: 20 });
+    expect(windows[0]?.wasCentered()).toBe(true);
+    expect(windows[1]?.wasCentered()).toBe(false);
+  });
+
+  test('a named partition throws instead of sharing the one session, before a window opens', () => {
+    expect(() => new BrowserWindow({ webPreferences: { partition: 'persist:account' } })).toThrow(
+      "'webPreferences.partition' is not supported",
+    );
+    expect(created).toEqual([]);
+    expect(() => new BrowserWindow({ webPreferences: { partition: '' } })).not.toThrow();
+  });
+
   test('applies default options when none are given', () => {
     const win = new BrowserWindow();
     expect(created[0]).toEqual({ width: 800, height: 600, title: 'Bunmaska', show: false });
