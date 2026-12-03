@@ -74,9 +74,12 @@ export const runDevCommand = async (
   const renderer = config.renderer;
   const dir = process.cwd();
   const log = (message: string): void => out(message);
+  const project = devProject(dir, config, entry, log, err);
   const baseDeps = {
     ...defaultDevDeps(dir, log, launchEngineEnv(config, 'dev')),
-    classify: devClassifier(devProject(dir, config, entry, log)),
+    watch: (root: string, onChange: (relPath: string) => void) =>
+      watchTree(root, onChange, log, project.ignored),
+    classify: devClassifier(project),
   };
   let deps = baseDeps;
   if (renderer !== undefined) {

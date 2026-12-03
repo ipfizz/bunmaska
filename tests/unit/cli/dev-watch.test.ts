@@ -3,6 +3,7 @@ import {
   DEV_STATE_FILE,
   editorTempDir,
   makeContentFilter,
+  makeIgnore,
   makeWatchHandler,
 } from '../../../src/cli/dev-watch';
 import { tempProject } from '../../helpers/temp-project';
@@ -81,16 +82,39 @@ describe('editorTempDir', () => {
   });
 });
 
+describe('makeIgnore', () => {
+  test('watches a configured folder inside an ignored one, and nothing else there', () => {
+    // An electron-vite style outDir under out/ must still reload the window.
+    const ignored = makeIgnore(['out/renderer']);
+    expect(ignored('out/renderer/main.js')).toBe(false);
+    expect(ignored('out/renderer/node_modules/x.js')).toBe(true);
+    expect(ignored('out/main/index.js')).toBe(true);
+    expect(ignored('out', true)).toBe(false);
+    expect(ignored('out/main', true)).toBe(true);
+  });
+});
+
 describe('makeWatchHandler', () => {
   /** A temp project plus a watch handler over it recording what fired. */
-  const project = (files: Record<string, string | Uint8Array>) => {
+  const project = (files: Record<string, string | Uint8Array>, allowed: string[] = []) => {
     const p = tempProject(files);
     const fired: string[] = [];
-    const handle = makeWatchHandler(p.dir, (rel) => {
-      fired.push(rel);
-    });
+    const handle = makeWatchHandler(
+      p.dir,
+      (rel) => {
+        fired.push(rel);
+      },
+      makeIgnore(allowed),
+    );
     return { ...p, fired, handle };
   };
+
+  test('passes writes inside an allowed folder under an ignored one', () => {
+    using p = project({ 'out/renderer/main.js': 'v1' }, ['out/renderer']);
+    p.write('out/renderer/main.js', 'v2');
+    p.handle('out/renderer/main.js');
+    expect(p.fired).toEqual(['out/renderer/main.js']);
+  });
 
   test('passes an edit to a file too big to hash', () => {
     using p = project({ 'assets/level.bin': new Uint8Array(6_000_000) });

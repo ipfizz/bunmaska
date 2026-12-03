@@ -184,6 +184,28 @@ describe('devProject', () => {
     expect(classify('src/main.ts')).toBe('restart');
   });
 
+  test('an absolute copy path rebuilds, and an outDir under out/ reloads', () => {
+    const renderer = {
+      entry: 'src/renderer/main.ts',
+      outDir: 'out/renderer',
+      copy: [join(DIR, 'assets')],
+    };
+    const classify = devClassifier(devProject(DIR, { renderer }, 'src/main.ts', noop));
+    expect(classify('assets/sfx/jump.ogg')).toBe('rebuild');
+    expect(classify('out/renderer/main.js')).toBe('reload');
+    expect(classify('out/main/index.js')).toBe('ignore');
+  });
+
+  test('a configured path outside the project is reported, since nothing can watch it', () => {
+    const warned: string[] = [];
+    const warn = (message: string): void => {
+      warned.push(message);
+    };
+    const renderer = { entry: 'src/renderer/main.ts', copy: ['../shared/assets'] };
+    devProject(DIR, { renderer }, 'src/main.ts', noop, warn);
+    expect(warned.join('\n')).toContain('renderer.copy ../shared/assets is outside the project');
+  });
+
   test('a config edit asks for a dev restart instead of a stale child restart', () => {
     const logged: string[] = [];
     const log = (message: string): void => {

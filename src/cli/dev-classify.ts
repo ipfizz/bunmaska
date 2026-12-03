@@ -1,10 +1,10 @@
 /** How `bunmaska dev` reacts to a changed path: restart, rebuild, reload or ignore. */
 
-import { dirname, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { type BunmaskaConfig, CONFIG_FILE_NAMES, rendererOutDir } from '../common/config-schema';
 import { isPreloadScript, isRuntimeAsset } from './app-assets';
 import { importGraph, localAliases } from './dev-graph';
-import { isIgnoredPath, pathParts } from './dev-watch';
+import { type IgnoreRule, isIgnoredPath, makeIgnore, pathParts } from './dev-watch';
 
 export type ChangeAction = 'restart' | 'rebuild' | 'reload' | 'ignore';
 
@@ -23,33 +23,47 @@ export type DevProject = {
   readonly renderer?: DevRenderer;
   /** Preloads beyond the ones whose path names a preload: the config's and those windows used. */
   readonly preloads?: () => readonly string[];
-  readonly ignored?: (relPath: string) => boolean;
+  readonly ignored?: IgnoreRule;
   readonly log?: (message: string) => void;
 };
 
-/** The config's dev inputs as the root-relative `/` paths watch events carry. */
+/**
+ * The config's dev inputs as the root-relative `/` paths watch events carry. They are watched
+ * even inside an ignored folder (an outDir under `out/`); one outside the project cannot be.
+ */
 export const devProject = (
   dir: string,
   config: BunmaskaConfig,
   entry: string,
   log: (message: string) => void,
-): DevProject => {
-  const rel = (path: string): string => relative(dir, resolve(dir, path)).split(sep).join('/');
+  warn: (message: string) => void = log,
+): DevProject & { readonly ignored: IgnoreRule } => {
+  const watched: string[] = [];
+  const rel = (label: string, path: string, watchFolder = false): string => {
+    const relPath = relative(dir, resolve(dir, path)).split(sep).join('/');
+    if (relPath === '..' || relPath.startsWith('../') || isAbsolute(relPath)) {
+      warn(`${label} ${path} is outside the project, so edits to it are not watched`);
+    } else {
+      watched.push(watchFolder ? relPath : posix.dirname(relPath));
+    }
+    return relPath;
+  };
   const renderer = config.renderer;
-  const preloads = (config.preload ?? []).map(rel);
+  const preloads = (config.preload ?? []).map((path) => rel('preload', path));
   return {
     dir,
-    entry: rel(entry),
+    entry: rel('entry', entry),
     ...(renderer === undefined
       ? {}
       : {
           renderer: {
-            entry: rel(renderer.entry),
-            outDir: rel(rendererOutDir(renderer)),
-            copy: (renderer.copy ?? []).map(rel),
+            entry: rel('renderer.entry', renderer.entry),
+            outDir: rel('renderer.outDir', rendererOutDir(renderer), true),
+            copy: (renderer.copy ?? []).map((path) => rel('renderer.copy', path, true)),
           },
         }),
     preloads: () => preloads,
+    ignored: makeIgnore(watched),
     log,
   };
 };
