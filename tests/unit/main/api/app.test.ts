@@ -514,13 +514,18 @@ describe('App single-instance lock', () => {
 
 describe('App macOS desktop integration', () => {
   type DesktopCalls = { badges: string[]; bounces: boolean[] };
+  type Policy = 'regular' | 'accessory' | 'prohibited';
 
   /** Install a fake native app (optionally with macOS appKit) and record calls. */
   const install = (withAppKit: boolean): DesktopCalls => {
     const calls: DesktopCalls = { badges: [], bounces: [] };
     let dockBadge = '';
+    let policy: Policy = 'regular';
     const appKit: NativeAppKit = {
-      setActivationPolicy: () => undefined,
+      setActivationPolicy: (next) => {
+        policy = next;
+      },
+      activationPolicy: () => policy,
       hide: () => undefined,
       show: () => undefined,
       isHidden: () => true,
@@ -561,6 +566,18 @@ describe('App macOS desktop integration', () => {
     expect(dock?.getBadge()).toBe('3');
     dock?.bounce('critical');
     expect(calls.bounces).toEqual([true]);
+  });
+
+  test('dock.hide and dock.show switch the activation policy, and isVisible reads it', async () => {
+    install(true);
+    const a = new App();
+    const dock = a.dock;
+    dock?.hide();
+    expect(dock?.isVisible()).toBe(false);
+    await dock?.show();
+    expect(dock?.isVisible()).toBe(true);
+    a.setActivationPolicy('prohibited');
+    expect(dock?.isVisible()).toBe(false);
   });
 
   test('setBadgeCount shows on the dock and caches the value', () => {

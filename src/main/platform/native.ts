@@ -199,6 +199,7 @@ export interface NativeWindow {
 /** AppKit-only application operations; other backends omit {@link NativeApplication.appKit}. */
 export interface NativeAppKit {
   setActivationPolicy(policy: 'regular' | 'accessory' | 'prohibited'): void;
+  activationPolicy(): 'regular' | 'accessory' | 'prohibited';
   hide(): void;
   show(): void;
   isHidden(): boolean;

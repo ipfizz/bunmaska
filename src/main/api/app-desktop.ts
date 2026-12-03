@@ -7,6 +7,12 @@ export type Dock = {
   getBadge(): string;
   /** `critical` bounces until the app is focused. */
   bounce(type?: 'critical' | 'informational'): void;
+  /** The `accessory` activation policy: no Dock icon, no menu bar of its own. */
+  hide(): void;
+  /** The `regular` activation policy. */
+  show(): Promise<void>;
+  /** Whether the activation policy is `regular`. */
+  isVisible(): boolean;
 };
 
 export const getDock = (): Dock | undefined => {
@@ -18,6 +24,9 @@ export const getDock = (): Dock | undefined => {
     setBadge: (text) => appKit.setDockBadge(text),
     getBadge: () => appKit.getDockBadge(),
     bounce: (type) => appKit.bounceDock(type === 'critical'),
+    hide: () => appKit.setActivationPolicy('accessory'),
+    show: async () => appKit.setActivationPolicy('regular'),
+    isVisible: () => appKit.activationPolicy() === 'regular',
   };
 };
 

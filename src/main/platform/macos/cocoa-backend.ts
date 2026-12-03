@@ -1122,6 +1122,7 @@ class MacOSApplication implements NativeApplication {
 
   readonly appKit: NativeAppKit = {
     setActivationPolicy: cocoaApp.setActivationPolicy,
+    activationPolicy: cocoaApp.activationPolicy,
     hide: cocoaApp.hide,
     show: cocoaApp.show,
     isHidden: cocoaApp.isHidden,

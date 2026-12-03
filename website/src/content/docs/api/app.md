@@ -533,8 +533,11 @@ A `Dock | undefined` property - the macOS dock object, or `undefined` on other p
 * `setBadge(text: string): void` - set the dock badge text (`''` clears it).
 * `getBadge(): string` - the current dock badge text.
 * `bounce(type?: 'critical' | 'informational'): void` - bounce the dock icon; `'critical'` bounces until the app is focused.
+* `hide(): void` - hide the dock icon, by switching the app to the `accessory` activation policy (as a menu bar app uses).
+* `show(): Promise<void>` - show it again (the `regular` policy).
+* `isVisible(): boolean` - whether the activation policy is `regular`.
 
-This is a narrower surface than Electron's `Dock` (no `setMenu`, `setIcon`, `show`/`hide`, `cancelBounce`, etc.).
+This is a narrower surface than Electron's `Dock` (no `setMenu`, `setIcon`, `cancelBounce`, `downloadFinished`), and `bounce` returns nothing rather than a request id.
 
 ```ts
 import { app } from 'bunmaska'
