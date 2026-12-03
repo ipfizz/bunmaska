@@ -8,8 +8,7 @@ import { generatePreloadBootstrap } from '../../renderer/preload-bootstrap';
 import { generateDomReadyScript } from './dom-ready';
 import { windowControlsScript } from './window-controls';
 
-/** The isolated-world handler the preload bridge posts envelopes to. */
-export const IPC_HANDLER_NAME = 'bunmaska';
+export { IPC_HANDLER_NAME } from '../../common/wire-names';
 
 /** The page-world handler the `executeJavaScript` wrapper posts its result to (D022b). */
 export const EXEC_HANDLER_NAME = 'bunmaskaExec';

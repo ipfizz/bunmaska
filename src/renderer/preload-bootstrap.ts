@@ -1,4 +1,5 @@
 import { IPC_CODEC_SOURCE } from '../common/ipc-codec';
+import { IPC_HANDLER_NAME } from '../common/wire-names';
 
 /**
  * `globalThis.__bunmaska`, the document-start bridge `ipcRenderer` and `contextBridge` build on.
@@ -7,10 +8,8 @@ import { IPC_CODEC_SOURCE } from '../common/ipc-codec';
 
 const BOOTSTRAP_SOURCE = `(function () {
   var g = globalThis;
-  var channel =
-    g.webkit && g.webkit.messageHandlers && g.webkit.messageHandlers.bunmaska
-      ? g.webkit.messageHandlers.bunmaska
-      : null;
+  var handlers = g.webkit && g.webkit.messageHandlers;
+  var channel = (handlers && handlers[${JSON.stringify(IPC_HANDLER_NAME)}]) || null;
   var codec = ${IPC_CODEC_SOURCE};
 
   function post(envelope) {

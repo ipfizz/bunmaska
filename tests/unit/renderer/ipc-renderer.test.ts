@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createIpcRenderer } from '../../../src/renderer/api/ipc-renderer';
+import { IPC_HANDLER_NAME } from '../../../src/common/wire-names';
 import { generatePreloadBootstrap } from '../../../src/renderer/preload-bootstrap';
 
 type Bridge = { _dispatch: (raw: string) => void };
@@ -14,7 +15,9 @@ const dispatch = (channel: string, ...args: unknown[]): void =>
 beforeEach(() => {
   posted = [];
   const scope: Record<string, unknown> = {
-    webkit: { messageHandlers: { bunmaska: { postMessage: (msg: string) => posted.push(msg) } } },
+    webkit: {
+      messageHandlers: { [IPC_HANDLER_NAME]: { postMessage: (msg: string) => posted.push(msg) } },
+    },
   };
   new Function('globalThis', generatePreloadBootstrap())(scope);
   bridge = scope['__bunmaska'] as Bridge;

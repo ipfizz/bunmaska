@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
+import { IPC_HANDLER_NAME } from '../../../src/common/wire-names';
 import { generatePreloadBootstrap } from '../../../src/renderer/preload-bootstrap';
 
 type Listener = (...args: unknown[]) => void;
@@ -21,7 +22,7 @@ const evalBootstrap = (): { bridge: Bridge; posted: string[] } => {
   const posted: string[] = [];
   const scope: Record<string, unknown> = {};
   scope['webkit'] = {
-    messageHandlers: { bunmaska: { postMessage: (msg: string) => posted.push(msg) } },
+    messageHandlers: { [IPC_HANDLER_NAME]: { postMessage: (msg: string) => posted.push(msg) } },
   };
   const fn = new Function('globalThis', generatePreloadBootstrap());
   fn(scope);
