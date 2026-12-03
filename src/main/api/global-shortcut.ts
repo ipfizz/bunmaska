@@ -10,10 +10,18 @@ export const setGlobalShortcutBackendForTesting = setForTesting;
 /** Canonical form to the literal the backend was given, which is what it keys its grab by. */
 const registry = new Map<string, string>();
 
-/** `CmdOrCtrl+K` and `CommandOrControl+k` share one key; `undefined` if unparseable. */
+/**
+ * One key per grab, by Electron's accelerator rules: `CmdOrCtrl+K` is `CommandOrControl+k`,
+ * Super/Meta is Command, and Plus is Shift+=. `undefined` if unparseable.
+ */
 const canonical = (accelerator: string): string | undefined => {
   const p = parseAccelerator(accelerator, currentPlatform());
-  return p && [p.ctrl, p.alt, p.shift, p.meta, p.super].map(Number).join('') + p.key;
+  if (p === undefined) {
+    return undefined;
+  }
+  const plus = p.key === 'Plus';
+  const mods = [p.ctrl, p.alt, p.shift || plus, p.meta || p.super].map(Number).join('');
+  return mods + (plus ? '=' : p.key);
 };
 
 export type GlobalShortcut = {

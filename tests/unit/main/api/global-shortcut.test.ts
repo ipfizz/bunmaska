@@ -106,6 +106,17 @@ describe('equivalent accelerator spellings', () => {
     globalShortcut.unregister('CommandOrControl+K');
     expect(fake.calls).toEqual(['register:CmdOrCtrl+K', 'unregister:CmdOrCtrl+K']);
   });
+
+  test("Super is Command and Plus is Shift+=, as in Electron's accelerators", () => {
+    const fake = makeFakeBackend();
+    setGlobalShortcutBackendForTesting(fake.backend);
+    expect(globalShortcut.register('Super+K', () => undefined)).toBe(true);
+    expect(globalShortcut.isRegistered('Command+K')).toBe(true);
+    expect(globalShortcut.register('Ctrl+Plus', () => undefined)).toBe(true);
+    expect(globalShortcut.register('Ctrl+Shift+=', () => undefined)).toBe(false);
+    globalShortcut.unregister('Meta+K');
+    expect(fake.calls).toEqual(['register:Super+K', 'register:Ctrl+Plus', 'unregister:Super+K']);
+  });
 });
 
 describe('globalShortcut.registerAll', () => {
