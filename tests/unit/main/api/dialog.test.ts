@@ -44,19 +44,52 @@ afterEach(() => {
 });
 
 describe('dialog.showMessageBox', () => {
-  test('defaults detail to empty and buttons to [OK]', async () => {
+  test('defaults detail to empty, buttons to [OK] and no default button', async () => {
     await dialog.showMessageBox({ message: 'Hello' });
-    expect(lastMessageBox).toEqual({ message: 'Hello', detail: '', buttons: ['OK'] });
+    expect(lastMessageBox).toEqual({
+      message: 'Hello',
+      detail: '',
+      buttons: ['OK'],
+      defaultId: -1,
+      cancelId: 0,
+    });
   });
 
   test('passes message, detail and buttons through', async () => {
     await dialog.showMessageBox({ message: 'm', detail: 'd', buttons: ['Yes', 'No'] });
-    expect(lastMessageBox).toEqual({ message: 'm', detail: 'd', buttons: ['Yes', 'No'] });
+    expect(lastMessageBox).toMatchObject({ message: 'm', detail: 'd', buttons: ['Yes', 'No'] });
   });
 
-  test('returns the clicked button index as response', async () => {
+  test('returns the clicked button index as response, with no checkbox checked', async () => {
     messageBoxResult = 1;
-    expect(await dialog.showMessageBox({ message: 'm' })).toEqual({ response: 1 });
+    expect(await dialog.showMessageBox({ message: 'm' })).toEqual({
+      response: 1,
+      checkboxChecked: false,
+    });
+  });
+
+  test('an explicit defaultId and cancelId reach the backend, so Return can be the safe button', async () => {
+    await dialog.showMessageBox({
+      message: 'Delete 120 files permanently?',
+      buttons: ['Delete', 'Keep'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    expect(lastMessageBox).toMatchObject({ defaultId: 1, cancelId: 1 });
+  });
+
+  test("cancelId defaults to Electron's: the first 'cancel' or 'no' label, case-insensitively", async () => {
+    await dialog.showMessageBox({ message: 'm', buttons: ['Save', "Don't Save", 'CANCEL'] });
+    expect(lastMessageBox?.cancelId).toBe(2);
+    await dialog.showMessageBox({ message: 'm', buttons: ['Yes', 'No'] });
+    expect(lastMessageBox?.cancelId).toBe(1);
+  });
+
+  test('without a cancel label, cancelId is 1 when defaultId is 0, else 0', async () => {
+    await dialog.showMessageBox({ message: 'm', buttons: ['Save', 'Discard'], defaultId: 0 });
+    expect(lastMessageBox?.cancelId).toBe(1);
+    await dialog.showMessageBox({ message: 'm', buttons: ['Save', 'Discard'] });
+    expect(lastMessageBox?.cancelId).toBe(0);
   });
 
   test('forwards the severity type to the backend', async () => {
@@ -176,7 +209,7 @@ describe("Electron's optional window first argument", () => {
 describe('dialog.showErrorBox', () => {
   test('routes the title and content through an error-styled message box', () => {
     dialog.showErrorBox('Boom', 'Something failed');
-    expect(lastMessageBox).toEqual({
+    expect(lastMessageBox).toMatchObject({
       message: 'Boom',
       detail: 'Something failed',
       buttons: ['OK'],
@@ -223,7 +256,10 @@ describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
       showSaveDialog: () => Promise.resolve(''),
     };
     setDialogBackendForTesting(asyncBackend);
-    expect(await dialog.showMessageBox({ message: 'm' })).toEqual({ response: 2 });
+    expect(await dialog.showMessageBox({ message: 'm' })).toEqual({
+      response: 2,
+      checkboxChecked: false,
+    });
   });
 
   test('flattens a Promise<string[]> from showOpenDialog', async () => {

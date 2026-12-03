@@ -78,7 +78,13 @@ const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => v
 };
 
 const messageAlert = (message: Handle, buttons: string[]): Handle =>
-  buildAlert({ message: nsStringToString(message), detail: '', buttons });
+  buildAlert({
+    message: nsStringToString(message),
+    detail: '',
+    buttons,
+    defaultId: -1,
+    cancelId: buttons.length - 1,
+  });
 
 const ensureDelegateClass = (): Handle => {
   if (delegateClass !== undefined) {

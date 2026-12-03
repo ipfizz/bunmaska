@@ -1,16 +1,17 @@
 import { createLogger } from '../../common/logger';
 import { service } from '../platform/index';
 import type { BrowserWindow } from './browser-window';
-import type { MessageBoxType } from '../platform/services';
+import type { MessageBoxSpec, MessageBoxType } from '../platform/services';
 
 export type MessageBoxOptions = {
   readonly message: string;
   readonly detail?: string;
-  /**
-   * Defaults to `['OK']`; the first is the default. Windows ignores the labels and
-   * shows OK, OK/Cancel or Yes/No/Cancel by count.
-   */
+  /** Defaults to `['OK']`. Windows ignores the labels and shows OK, OK/Cancel or Yes/No/Cancel by count. */
   readonly buttons?: ReadonlyArray<string>;
+  /** The button Return picks; by default the first (none on Linux), as in Electron. */
+  readonly defaultId?: number;
+  /** The button Esc picks; defaults to {@link defaultCancelId}. */
+  readonly cancelId?: number;
   /** The alert icon on macOS and Windows; ignored on Linux (GtkAlertDialog has no severity). */
   readonly type?: MessageBoxType;
 };
@@ -18,6 +19,30 @@ export type MessageBoxOptions = {
 export type MessageBoxReturnValue = {
   /** Index into `buttons`. */
   readonly response: number;
+  /** Always `false`: `checkboxLabel` is not shown. */
+  readonly checkboxChecked: boolean;
+};
+
+/** Electron's default `cancelId`: the first 'cancel' or 'no' button, else 1 when `defaultId` is 0, else 0. */
+export const defaultCancelId = (buttons: ReadonlyArray<string>, defaultId: number): number => {
+  const labelled = buttons.findIndex((label) => ['cancel', 'no'].includes(label.toLowerCase()));
+  if (labelled >= 0) {
+    return labelled;
+  }
+  return defaultId === 0 && buttons.length > 1 ? 1 : 0;
+};
+
+const messageBoxSpec = (options: MessageBoxOptions): MessageBoxSpec => {
+  const buttons = options.buttons ?? ['OK'];
+  const defaultId = options.defaultId ?? -1;
+  return {
+    message: options.message,
+    detail: options.detail ?? '',
+    buttons,
+    defaultId,
+    cancelId: options.cancelId ?? defaultCancelId(buttons, defaultId),
+    ...(options.type !== undefined ? { type: options.type } : {}),
+  };
 };
 
 /** `extensions` carry NO leading dot; `*` means any. */
@@ -88,13 +113,8 @@ export type Dialog = {
 export const dialog: Dialog = {
   async showMessageBox(...args) {
     const options = args.length === 2 ? args[1] : args[0];
-    const response = await getBackend().showMessageBox({
-      message: options.message,
-      detail: options.detail ?? '',
-      buttons: options.buttons ?? ['OK'],
-      ...(options.type !== undefined ? { type: options.type } : {}),
-    });
-    return { response };
+    const response = await getBackend().showMessageBox(messageBoxSpec(options));
+    return { response, checkboxChecked: false };
   },
 
   async showOpenDialog(...args) {
@@ -125,12 +145,9 @@ export const dialog: Dialog = {
     const fail = (error: unknown): void => log.warn('showErrorBox failed', error);
     try {
       Promise.resolve(
-        getBackend().showMessageBox({
-          message: title,
-          detail: content,
-          buttons: ['OK'],
-          type: 'error',
-        }),
+        getBackend().showMessageBox(
+          messageBoxSpec({ message: title, detail: content, type: 'error' }),
+        ),
       ).catch(fail);
     } catch (error) {
       fail(error);

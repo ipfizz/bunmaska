@@ -7,8 +7,12 @@ import {
   buildSavePanel,
 } from '../../../src/main/platform/macos/cocoa-dialog';
 import { nsStringToString } from '../../../src/main/platform/macos/cocoa-foundation';
-import { msgSendReturnsI64 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
+import {
+  msgSendI64,
+  msgSendReturnsI64,
+} from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
+import type { MessageBoxSpec } from '../../../src/main/platform/services';
 
 const panelDirectory = (panel: bigint): string => {
   const rt = cocoa();
@@ -19,6 +23,30 @@ const panelDirectory = (panel: bigint): string => {
 const panelName = (panel: bigint): string =>
   nsStringToString(cocoa().msgSend(panel, cocoa().selectors.get('nameFieldStringValue')));
 
+const alertSpec = (buttons: string[], ids: Partial<MessageBoxSpec> = {}): MessageBoxSpec => ({
+  message: 'Hi',
+  detail: '',
+  buttons,
+  defaultId: -1,
+  cancelId: 0,
+  ...ids,
+});
+
+/** Each NSAlert button's key equivalent, in button order. */
+const buttonKeys = (alert: bigint): string[] => {
+  const rt = cocoa();
+  const buttons = rt.msgSend(alert, rt.selectors.get('buttons'));
+  const count = Number(msgSendReturnsI64(buttons, rt.selectors.get('count')));
+  return Array.from({ length: count }, (_, i) =>
+    nsStringToString(
+      rt.msgSend(
+        msgSendI64(buttons, rt.selectors.get('objectAtIndex:'), BigInt(i)),
+        rt.selectors.get('keyEquivalent'),
+      ),
+    ),
+  );
+};
+
 /**
  * Only the non-blocking *build* steps are tested. The *run* steps call
  * `runModal`, which spins a nested modal loop and cannot run on a headless CI
@@ -27,13 +55,25 @@ const panelName = (panel: bigint): string =>
 if (currentPlatform() === 'macos') {
   describe('cocoa-dialog build steps', () => {
     test('buildAlert returns a non-null NSAlert', () => {
-      const alert = buildAlert({ message: 'Hi', detail: 'There', buttons: ['OK', 'Cancel'] });
+      const alert = buildAlert({ ...alertSpec(['OK', 'Cancel']), detail: 'There' });
       expect(alert).not.toBe(0n);
     });
 
     test('buildAlert tolerates an empty button list', () => {
-      const alert = buildAlert({ message: 'Hi', detail: '', buttons: [] });
+      const alert = buildAlert(alertSpec([]));
       expect(alert).not.toBe(0n);
+    });
+
+    test('defaultId moves Return and cancelId binds Esc, so Return can be the safe button', () => {
+      const alert = buildAlert(
+        alertSpec(['Delete', 'Keep', 'Later'], { defaultId: 1, cancelId: 2 }),
+      );
+      expect(buttonKeys(alert)).toEqual(['', '\r', '\u001b']);
+    });
+
+    test('without a defaultId the first button keeps Return', () => {
+      const alert = buildAlert(alertSpec(['Discard', 'Keep editing'], { cancelId: 1 }));
+      expect(buttonKeys(alert)).toEqual(['\r', '\u001b']);
     });
 
     test('alertStyleForType maps Electron severities to NSAlertStyle', () => {
@@ -46,7 +86,7 @@ if (currentPlatform() === 'macos') {
     });
 
     test('buildAlert applies the alert style; AppKit reports it back', () => {
-      const alert = buildAlert({ message: 'Boom', detail: '', buttons: ['OK'], type: 'error' });
+      const alert = buildAlert({ ...alertSpec(['OK']), message: 'Boom', type: 'error' });
       // NSAlertStyleCritical === 2.
       expect(msgSendReturnsI64(alert, cocoa().selectors.get('alertStyle'))).toBe(2n);
     });

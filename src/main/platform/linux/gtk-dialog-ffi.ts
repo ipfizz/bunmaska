@@ -28,6 +28,14 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.pointer],
     returns: FFIType.void,
   },
+  gtk_alert_dialog_set_default_button: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
+  gtk_alert_dialog_set_cancel_button: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
   // (self, parent /*GtkWindow* | null*/, cancellable /*null*/, cb, user_data)
   gtk_alert_dialog_choose: {
     args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],

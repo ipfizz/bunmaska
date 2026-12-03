@@ -63,7 +63,22 @@ export const buildAlert = (spec: MessageBoxSpec): Handle => {
   }
   const buttons = spec.buttons.length > 0 ? spec.buttons : ['OK'];
   for (const title of buttons) {
-    msgSendPtr(alert, rt.selectors.get('addButtonWithTitle:'), nsString(title));
+    // An empty title crashes AppKit (Electron's guard).
+    msgSendPtr(alert, rt.selectors.get('addButtonWithTitle:'), nsString(title || '(empty)'));
+  }
+  // NSAlert gives Return to the first button and Esc only to one titled "Cancel" (Electron's fix).
+  const nsButtons = rt.msgSend(alert, rt.selectors.get('buttons'));
+  const setKey = (index: number, key: string): void => {
+    const button = msgSendI64(nsButtons, rt.selectors.get('objectAtIndex:'), BigInt(index));
+    msgSendPtr(button, rt.selectors.get('setKeyEquivalent:'), nsString(key));
+  };
+  const inRange = (index: number): boolean => index >= 0 && index < buttons.length;
+  if (inRange(spec.defaultId)) {
+    setKey(0, '');
+    setKey(spec.defaultId, '\r');
+  }
+  if (buttons.length > 1 && inRange(spec.cancelId)) {
+    setKey(spec.cancelId, '\u001b');
   }
   return alert;
 };

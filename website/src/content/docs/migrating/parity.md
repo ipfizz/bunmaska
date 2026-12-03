@@ -203,9 +203,9 @@ Open, save, message and error dialogs work on all three. Every method returns a 
 - **Linux:** a message box's `type` (`info`, `warning`, `error` and so on) has no effect, because GTK's alert dialog has no severity icon.
 - **Windows:** message boxes can only show Windows' standard buttons, so your labels are replaced.
   - One button shows OK.
-  - Two show OK/Cancel if one of yours is labeled "Cancel" or "No", otherwise Yes/No.
+  - Two show OK/Cancel when Esc has a target (your `cancelId` is the second button, or a button is labeled "Cancel" or "No"), otherwise Yes/No, where Esc does nothing.
   - Three or more show Yes/No/Cancel. A fourth button onward can't be reached.
-  - The result is still your button's index. Cancel and Esc return your "Cancel" or "No" button (or `0` if you have none). Yes/OK and No return your other buttons, in order. For example, `['Save', "Don't Save", 'Cancel']` shows Yes/No/Cancel and returns `0`, `1` and `2`.
+  - The result is still your button's index. Cancel and Esc return your `cancelId` (Electron's default: your "Cancel" or "No" button, else `0`). Yes/OK and No return your other buttons, in order, and Return picks your `defaultId` (the first button when unset). For example, `['Save', "Don't Save", 'Cancel']` shows Yes/No/Cancel and returns `0`, `1` and `2`.
 - **Windows:** the folder picker ignores `defaultPath`. A save dialog's `defaultPath` can be a file name or a full file path, but not a bare folder.
 - **Linux and Windows:** one dialog can't pick both files and folders, so `openDirectory` wins over `openFile`, as in Electron.
 

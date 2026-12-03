@@ -84,14 +84,17 @@ if (!canceled) {
 * `options` Object
   * `message` string - Content of the message box.
   * `detail` string (optional) - Extra information shown below the message.
-  * `buttons` string[] (optional) - Button labels. Defaults to `['OK']`. The first entry is the default button. _Windows caveat:_ custom labels are approximated to the nearest native `MessageBoxW` button set (OK, OK/Cancel, or Yes/No/Cancel) rather than rendered verbatim.
+  * `buttons` string[] (optional) - Button labels. Defaults to `['OK']`. _Windows caveat:_ custom labels are approximated to the nearest native `MessageBoxW` button set (OK, OK/Cancel, or Yes/No/Cancel) rather than rendered verbatim.
+  * `defaultId` Integer (optional) - The index of the button Return picks. Unset, it is the first button on macOS and Windows, and none on Linux, as in Electron.
+  * `cancelId` Integer (optional) - The index of the button Esc picks, also the answer when the box is dismissed. Defaults to Electron's rule: the first button labelled "Cancel" or "No" (any case), else `1` when `defaultId` is `0`, else `0`. _Windows caveat:_ with two buttons Esc works only when `cancelId` is the second button or a "Cancel"/"No" label (the box then shows OK/Cancel); otherwise it shows Yes/No and Esc does nothing.
   * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
 
 Returns `Promise<Object>`:
 
 * `response` number - The index of the clicked button.
+* `checkboxChecked` boolean - Always `false`: `checkboxLabel` is not shown.
 
-Shows a message box and resolves with the index of the button the user clicked. On Linux and Windows, dismissing the box without a click resolves to Electron's default `cancelId`: the first button labelled "Cancel" or "No" (any case), else `0`.
+Shows a message box and resolves with the index of the button the user clicked. Set `defaultId` and `cancelId` on a destructive question, so a reflexive Return or Esc picks the safe button.
 
 ```ts
 import { dialog } from 'bunmaska';
@@ -140,6 +143,6 @@ The following Electron `dialog` members are not implemented in the Bunmaska sour
 - **`showCertificateTrustDialog`** - no certificate trust/import dialog.
 - **A working `window` (parent) argument** - every method accepts the leading `BrowserWindow`, but ignores it, so dialogs are not attached as macOS sheets or made window-modal; they appear as independent panels. The whole "Sheets" and `setSheetOffset` story does not apply.
 - **macOS security-scoped bookmarks** - no `securityScopedBookmarks` option and no `bookmarks`/`bookmark` fields in the results.
-- **Most option fields** - `title`, `buttonLabel`, `message`/`detail` on file dialogs, `nameFieldLabel`, `showsTagField`, `defaultId`, `cancelId`, `signal` (AbortSignal), `icon`, `textWidth`, `checkboxLabel`/`checkboxChecked`, `noLink`, and `normalizeAccessKeys` are all unsupported. `showMessageBox` resolves with only `{ response }` - there is no `checkboxChecked` in the result.
+- **Most option fields** - `title`, `buttonLabel`, `message`/`detail` on file dialogs, `nameFieldLabel`, `showsTagField`, `signal` (AbortSignal), `icon`, `textWidth`, `checkboxLabel`/`checkboxChecked`, `noLink`, and `normalizeAccessKeys` are all unsupported. No checkbox is shown, so `checkboxChecked` in the result is always `false`.
 - **Open-dialog `properties` beyond the basics** - only `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS) are honored. `showHiddenFiles`, `promptToCreate`, `noResolveAliases`, `treatPackageAsDirectory`, and `dontAddToRecent` are not.
 - **Per-filter file-type dropdown** - filters are merged into one flat extension list rather than presented as selectable groups.

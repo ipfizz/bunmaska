@@ -19,8 +19,9 @@ const MB_ICONERROR = 0x10;
 const MB_ICONQUESTION = 0x20;
 const MB_ICONWARNING = 0x30;
 const MB_ICONINFORMATION = 0x40;
-// MessageBoxW return ids; IDOK and IDYES both mean the first non-cancel button.
-const IDCANCEL = 2;
+// MessageBoxW return ids.
+const IDOK = 1;
+const IDYES = 6;
 const IDNO = 7;
 
 // OPENFILENAMEW flags.
@@ -54,49 +55,52 @@ const BI_FLAGS_OFFSET = 32; // ulFlags
 const FILE_BUFFER_WCHARS = 32768;
 const MAX_PATH_WCHARS = 260;
 
-/** Electron's default `cancelId` label match: the first "cancel" or "no" button, else -1. */
-const cancelLabelIndex = (buttons: ReadonlyArray<string>): number =>
-  buttons.findIndex((label) => ['cancel', 'no'].includes(label.toLowerCase()));
+const isCancelLabel = (label: string | undefined): boolean =>
+  label !== undefined && ['cancel', 'no'].includes(label.toLowerCase());
 
 /**
- * Map a message-box spec to a `MessageBoxW` `uType`. The native labels are fixed, so the
- * set is chosen to keep Esc on the app's cancel button: 2 buttons with a cancel label get
- * OK/Cancel, 2 without one get Yes/No (no Esc path), 3+ get Yes/No/Cancel. Pure.
+ * The `MessageBoxW` set and the app button behind each native one, in native order. Labels are
+ * fixed, so 2 buttons get OK/Cancel only when Esc has a real target (the second button or a
+ * cancel label); otherwise Yes/No keeps their order and Esc does nothing. Pure.
  */
-export const messageBoxUType = (spec: MessageBoxSpec): number => {
-  const count = spec.buttons.length;
-  const twoButtons = cancelLabelIndex(spec.buttons) === -1 ? MB_YESNO : MB_OKCANCEL;
-  const buttons = count === 2 ? twoButtons : count >= 3 ? MB_YESNOCANCEL : MB_OK;
-  const icon =
-    spec.type === 'error'
-      ? MB_ICONERROR
-      : spec.type === 'question'
-        ? MB_ICONQUESTION
-        : spec.type === 'warning'
-          ? MB_ICONWARNING
-          : spec.type === 'info'
-            ? MB_ICONINFORMATION
-            : 0;
-  return buttons | icon;
+// ponytail: labels stay OK/Yes/No/Cancel and a 4th+ button is unreachable; TaskDialogIndirect lifts both
+export const messageBoxLayout = (
+  spec: Pick<MessageBoxSpec, 'buttons' | 'cancelId'>,
+): { readonly set: number; readonly order: readonly number[] } => {
+  const { buttons, cancelId } = spec;
+  const [first = 0, second = 0] = buttons
+    .map((_, index) => index)
+    .filter((index) => index !== cancelId);
+  if (buttons.length <= 1) {
+    return { set: MB_OK, order: [0] };
+  }
+  if (buttons.length === 2) {
+    return cancelId === 1 || isCancelLabel(buttons[cancelId])
+      ? { set: MB_OKCANCEL, order: [first, cancelId] }
+      : { set: MB_YESNO, order: [0, 1] };
+  }
+  return { set: MB_YESNOCANCEL, order: [first, second, cancelId] };
 };
 
-/**
- * Map a `MessageBoxW` return id to a button index: Cancel (and Esc) is Electron's default
- * `cancelId` (the cancel label, else 0), Yes/OK and No are the remaining buttons in order.
- * ponytail: labels stay OK/Yes/No/Cancel and a 4th+ button is unreachable; a WH_CBT hook
- * renaming the buttons (or TaskDialogIndirect) lifts both. Pure.
- */
-export const messageBoxResponse = (buttons: ReadonlyArray<string>, id: number): number => {
-  const cancel = cancelLabelIndex(buttons);
-  if (buttons.length === 2 && cancel === -1) {
-    return id === IDNO ? 1 : 0;
-  }
-  const cancelId = Math.max(cancel, 0);
-  if (id === IDCANCEL) {
-    return cancelId;
-  }
-  const others = buttons.map((_, index) => index).filter((index) => index !== cancelId);
-  return (id === IDNO ? others[1] : others[0]) ?? 0;
+const ICON_FLAGS: Readonly<Record<string, number>> = {
+  error: MB_ICONERROR,
+  question: MB_ICONQUESTION,
+  warning: MB_ICONWARNING,
+  info: MB_ICONINFORMATION,
+};
+
+/** The `uType`; Return defaults to the first app button, as Electron's TaskDialog does. Pure. */
+export const messageBoxUType = (spec: MessageBoxSpec): number => {
+  const { set, order } = messageBoxLayout(spec);
+  const position = Math.max(order.indexOf(spec.defaultId >= 0 ? spec.defaultId : 0), 0);
+  return set | (position << 8) | (ICON_FLAGS[spec.type ?? 'none'] ?? 0); // MB_DEFBUTTON1..3
+};
+
+/** The app button for a `MessageBoxW` id; IDCANCEL (Esc, the close box) or a failed call is `cancelId`. Pure. */
+export const messageBoxResponse = (spec: MessageBoxSpec, id: number): number => {
+  const { order } = messageBoxLayout(spec);
+  const position = id === IDOK || id === IDYES ? 0 : id === IDNO ? 1 : -1;
+  return order[position] ?? spec.cancelId;
 };
 
 /**
@@ -243,7 +247,7 @@ export const windowsDialogBackend: DialogBackend = {
       ptr(captionBuffer),
       messageBoxUType(spec),
     );
-    return messageBoxResponse(spec.buttons, id);
+    return messageBoxResponse(spec, id);
   },
 
   showOpenDialog(spec: OpenDialogSpec): string[] {

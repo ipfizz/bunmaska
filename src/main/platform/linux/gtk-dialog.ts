@@ -35,12 +35,6 @@ export const buildButtonsArray = (labels: ReadonlyArray<string>): ButtonsArray =
 export const mapChooseResult = (index: number, cancelId: number): number =>
   index >= 0 ? index : cancelId;
 
-/** Electron's default cancelId: the first "cancel" or "no" button (case-insensitive), else 0. */
-export const cancelIdForButtons = (buttons: ReadonlyArray<string>): number => {
-  const idx = buttons.findIndex((label) => ['cancel', 'no'].includes(label.toLowerCase()));
-  return idx >= 0 ? idx : 0;
-};
-
 export type SettleChooseArgs = {
   readonly result: Pointer;
   readonly cancelId: number;
@@ -110,7 +104,15 @@ const showMessageBox = (spec: MessageBoxSpec): Promise<number> => {
   // set_buttons copies the labels, so the buffers need only outlive this synchronous call.
   const buttons = buildButtonsArray(labels);
   gtk.symbols.gtk_alert_dialog_set_buttons(dialog, ptr(buttons.array.buffer));
-  const cancelId = cancelIdForButtons(labels);
+  // Unset, Return does nothing (Electron on Linux too); GLib warns on an index below -1.
+  const inRange = (index: number): boolean => index >= 0 && index < labels.length;
+  if (inRange(spec.defaultId)) {
+    gtk.symbols.gtk_alert_dialog_set_default_button(dialog, spec.defaultId);
+  }
+  if (inRange(spec.cancelId)) {
+    gtk.symbols.gtk_alert_dialog_set_cancel_button(dialog, spec.cancelId);
+  }
+  const { cancelId } = spec;
   return runAsyncReady<number>(
     (cbPtr) => gtk.symbols.gtk_alert_dialog_choose(dialog, null, null, cbPtr, null),
     (result) =>

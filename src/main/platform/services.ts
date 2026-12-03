@@ -30,8 +30,11 @@ export type MessageBoxType = 'none' | 'info' | 'error' | 'question' | 'warning';
 export type MessageBoxSpec = {
   readonly message: string;
   readonly detail: string;
-  /** Button titles in order; the first is the default. */
   readonly buttons: ReadonlyArray<string>;
+  /** Electron's: the button Return picks; `-1` keeps the platform's own default. */
+  readonly defaultId: number;
+  /** The button Esc or a dismissal answers, already resolved with Electron's default rule. */
+  readonly cancelId: number;
   /** Severity styling; omitted/`none` leaves the default warning style. */
   readonly type?: MessageBoxType;
 };
