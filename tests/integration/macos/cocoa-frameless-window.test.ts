@@ -7,6 +7,7 @@ import { framelessWindowClass } from '../../../src/main/platform/macos/cocoa-fra
 import {
   msgSendPtrI64,
   msgSendReturnsI64,
+  msgSendU8,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
@@ -70,9 +71,12 @@ describe.skipIf(currentPlatform() !== 'macos')('a frameless window', () => {
       await loadPage(win, TITLE_BAR_PAGE);
       const window = nsWindowTitled('frameless-drag');
       const nsApp = rt.msgSend(rt.classes.get('NSApplication'), sel('sharedApplication'));
+      // A CI runner's app is not active by default: a posted press reaches only the key window.
+      msgSendU8(nsApp, sel('activateIgnoringOtherApps:'), 1);
+      rt.msgSend(window, sel('makeKeyAndOrderFront:'));
       const windowNumber = msgSendReturnsI64(window, sel('windowNumber'));
       /** Presses at (x, y) from the window's top-left; the drag decision is the page's, so wait. */
-      const press = async (x: number, y: number): Promise<bigint[]> => {
+      const press = async (x: number, y: number, expectDrag = false): Promise<bigint[]> => {
         drags.length = 0;
         for (const type of [NS_LEFT_MOUSE_DOWN, NS_LEFT_MOUSE_UP]) {
           const event = mouse.symbols.objc_msgSend(
@@ -93,11 +97,17 @@ describe.skipIf(currentPlatform() !== 'macos')('a frameless window', () => {
           );
           // Posted, not sent, so it becomes NSApp's currentEvent as a real press does.
           msgSendPtrI64(nsApp, sel('postEvent:atStart:'), event, 0n);
-          await Bun.sleep(300);
+          // A drag is awaited up to 3 s (CI is slow); its absence needs a fixed wait.
+          for (let waited = 0; waited < (expectDrag ? 3000 : 300); waited += 50) {
+            await Bun.sleep(50);
+            if (expectDrag && drags.length > 0) {
+              break;
+            }
+          }
         }
         return [...drags];
       };
-      expect(await press(20, 30)).toEqual([NS_LEFT_MOUSE_DOWN]);
+      expect(await press(20, 30, true)).toEqual([NS_LEFT_MOUSE_DOWN]);
       expect(await press(300, 30)).toEqual([]);
       expect(await press(20, 150)).toEqual([]);
       win.destroy();
