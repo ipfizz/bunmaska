@@ -271,6 +271,8 @@ export interface NativeWindow {
   popupMenu(menuHandle: bigint, x: number, y: number): void;
   /** Best-effort; idempotent. */
   closePopupMenu(): void;
+  /** The OS window (an `NSWindow` on macOS), for attaching dialogs; `0n` once closed. */
+  nativeHandle?(): bigint;
   /**
    * Linux and Windows: show or hide this window's copy of the application menu bar; a bar set
    * later keeps the state. macOS has one app-wide bar and omits it.

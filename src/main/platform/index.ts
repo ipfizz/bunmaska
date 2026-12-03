@@ -23,7 +23,7 @@ import { macosGlobalShortcutBackend } from './macos/carbon-global-shortcut';
 import { createMacOSApplication } from './macos/cocoa-backend';
 import * as macosClipboard from './macos/cocoa-clipboard';
 import * as macosCookies from './macos/cocoa-cookies';
-import * as cocoaDialog from './macos/cocoa-dialog';
+import * as cocoaDialog from './macos/cocoa-dialog-run';
 import * as cocoaMenu from './macos/cocoa-menu';
 import { cocoaNativeImageBackend } from './macos/cocoa-native-image';
 import * as cocoaNativeTheme from './macos/cocoa-native-theme';

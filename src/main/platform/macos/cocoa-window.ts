@@ -171,6 +171,10 @@ export class MacOSWindow implements NativeWindow {
     return msgSendReturnsU8(this.#window, cocoa().selectors.get('isVisible')) === 1;
   }
 
+  nativeHandle(): bigint {
+    return this.#window;
+  }
+
   focus(): void {
     // Electron: a no-op while hidden, and activates the app only when none is active.
     if (!this.isVisible()) {

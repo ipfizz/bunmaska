@@ -20,7 +20,7 @@ type Counts = { readonly pass: number; readonly skip: number; readonly fail: num
  * ponytail: counts only; a per-OS file floor would catch a few files vanishing in the headroom.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 1751, maxSkip: 194 },
+  darwin: { minPass: 1749, maxSkip: 194 },
   linux: { minPass: 1599, maxSkip: 206 },
   // ponytail: unmeasured; the full suite is not path-portable to Windows yet.
   win32: { minPass: 1159, maxSkip: 130 },

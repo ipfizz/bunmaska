@@ -1,17 +1,12 @@
 import { statSync } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
-import { nsString, nsStringToString } from './cocoa-foundation';
-import { msgSendI64, msgSendPtr, msgSendReturnsI64, msgSendU8 } from './cocoa-msgsend-variants';
+import { nsString } from './cocoa-foundation';
+import { msgSendI64, msgSendPtr, msgSendU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import type { MessageBoxSpec, MessageBoxType, OpenDialogSpec, SaveDialogSpec } from '../services';
 import type { Handle } from './objc';
 
-// build* is split from show* because runModal blocks in a nested modal loop that CI cannot dismiss.
-
-/** `NSModalResponseOK` for save/open panels. */
-const NS_MODAL_RESPONSE_OK = 1n;
-/** `NSAlertFirstButtonReturn`; subsequent buttons are this + index. */
-const NS_ALERT_FIRST_BUTTON_RETURN = 1000n;
+// The build* steps are apart from the runners, which block in modal loops CI cannot dismiss.
 
 /** The `NSAlertStyle` Electron gives a message-box `type`; `undefined` keeps NSAlert's own. */
 export const alertStyleForType = (type: MessageBoxType | undefined): bigint | undefined => {
@@ -51,7 +46,7 @@ const setDirectory = (panel: Handle, path: string): void => {
   msgSendPtr(panel, rt.selectors.get('setDirectoryURL:'), url);
 };
 
-/** Build (but do not run) an `NSAlert` for a message box. Returns its handle. */
+/** Build (but do not run) an `NSAlert` for a message box. Returns its handle, +1. */
 export const buildAlert = (spec: MessageBoxSpec): Handle => {
   const rt = cocoa();
   const alert = rt.msgSend(
@@ -86,15 +81,7 @@ export const buildAlert = (spec: MessageBoxSpec): Handle => {
   return alert;
 };
 
-/** Show a message box modally. Returns the index of the clicked button. */
-export const showMessageBox = (spec: MessageBoxSpec): number => {
-  const alert = buildAlert(spec);
-  const response = msgSendReturnsI64(alert, cocoa().selectors.get('runModal'));
-  cocoa().msgSend(alert, cocoa().selectors.get('release'));
-  return Number(response - NS_ALERT_FIRST_BUTTON_RETURN);
-};
-
-/** Build (but do not run) a configured `NSOpenPanel`. Returns its handle. */
+/** Build (but do not run) a configured `NSOpenPanel`. Returns its handle, autoreleased. */
 export const buildOpenPanel = (spec: OpenDialogSpec): Handle => {
   const rt = cocoa();
   const panel = rt.msgSend(rt.classes.get('NSOpenPanel'), rt.selectors.get('openPanel'));
@@ -116,26 +103,7 @@ export const buildOpenPanel = (spec: OpenDialogSpec): Handle => {
   return panel;
 };
 
-const readPanelURLs = (panel: Handle): string[] => {
-  const rt = cocoa();
-  const urls = rt.msgSend(panel, rt.selectors.get('URLs'));
-  const count = Number(msgSendReturnsI64(urls, rt.selectors.get('count')));
-  const paths: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const url = msgSendI64(urls, rt.selectors.get('objectAtIndex:'), BigInt(i));
-    paths.push(nsStringToString(rt.msgSend(url, rt.selectors.get('path'))));
-  }
-  return paths;
-};
-
-/** Show an open dialog modally. Returns the selected paths (empty if cancelled). */
-export const showOpenDialog = (spec: OpenDialogSpec): string[] => {
-  const panel = buildOpenPanel(spec);
-  const response = msgSendReturnsI64(panel, cocoa().selectors.get('runModal'));
-  return response === NS_MODAL_RESPONSE_OK ? readPanelURLs(panel) : [];
-};
-
-/** Build (but do not run) a configured `NSSavePanel`. Returns its handle. */
+/** Build (but do not run) a configured `NSSavePanel`. Returns its handle, autoreleased. */
 export const buildSavePanel = (spec: SaveDialogSpec): Handle => {
   const rt = cocoa();
   const panel = rt.msgSend(rt.classes.get('NSSavePanel'), rt.selectors.get('savePanel'));
@@ -154,20 +122,3 @@ export const buildSavePanel = (spec: SaveDialogSpec): Handle => {
   }
   return panel;
 };
-
-/** Show a save dialog modally. Returns the chosen path, or `''` if cancelled. */
-export const showSaveDialog = (spec: SaveDialogSpec): string => {
-  const rt = cocoa();
-  const panel = buildSavePanel(spec);
-  const response = msgSendReturnsI64(panel, rt.selectors.get('runModal'));
-  if (response !== NS_MODAL_RESPONSE_OK) {
-    return '';
-  }
-  const url = rt.msgSend(panel, rt.selectors.get('URL'));
-  return nsStringToString(rt.msgSend(url, rt.selectors.get('path')));
-};
-
-// Every panel above already runs modally, so Electron's *Sync forms are the same calls.
-export const showMessageBoxSync = showMessageBox;
-export const showOpenDialogSync = showOpenDialog;
-export const showSaveDialogSync = showSaveDialog;

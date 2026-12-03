@@ -13,6 +13,8 @@ export type MenuPopupOptions = {
 export type PopupTarget = {
   popupMenu(menuHandle: bigint, x: number, y: number): void;
   closePopupMenu(): void;
+  /** The OS window a dialog attaches to; `0n` for none. */
+  nativeHandle?(): bigint;
 };
 
 /** Installed by browser-window at load: a runtime import of it here would be a cycle. */

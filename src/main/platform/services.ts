@@ -37,6 +37,8 @@ export type MessageBoxSpec = {
   readonly cancelId: number;
   /** Severity styling; omitted/`none` leaves the default warning style. */
   readonly type?: MessageBoxType;
+  /** The window to attach the box to (an `NSWindow` on macOS); absent or `0n` for none. */
+  readonly parentWindow?: bigint;
 };
 
 export type OpenDialogSpec = {
@@ -49,6 +51,8 @@ export type OpenDialogSpec = {
   readonly defaultPath: string;
   /** Allowed file extensions (without dots); empty means any file. */
   readonly extensions: ReadonlyArray<string>;
+  /** The window to attach the panel to (an `NSWindow` on macOS); absent or `0n` for none. */
+  readonly parentWindow?: bigint;
 };
 
 export type SaveDialogSpec = {
@@ -56,9 +60,11 @@ export type SaveDialogSpec = {
   readonly defaultName: string;
   /** Allowed file extensions (without dots); empty means any file. */
   readonly extensions: ReadonlyArray<string>;
+  /** The window to attach the panel to (an `NSWindow` on macOS); absent or `0n` for none. */
+  readonly parentWindow?: bigint;
 };
 
-/** macOS and Windows panels are modal; Linux (GTK) returns a Promise, and its `*Sync` twins block. */
+/** The Promise forms must not block where the OS can help it; the `*Sync` forms block until answered. */
 export type DialogBackend = {
   showMessageBox(spec: MessageBoxSpec): number | Promise<number>;
   showOpenDialog(spec: OpenDialogSpec): string[] | Promise<string[]>;

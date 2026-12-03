@@ -1,6 +1,7 @@
 import { createLogger } from '../../common/logger';
 import { service } from '../platform/index';
 import type { BrowserWindow } from './browser-window';
+import { currentWindowResolver } from './menu-popup';
 import type {
   MessageBoxSpec,
   MessageBoxType,
@@ -37,7 +38,7 @@ export const defaultCancelId = (buttons: ReadonlyArray<string>, defaultId: numbe
   return defaultId === 0 && buttons.length > 1 ? 1 : 0;
 };
 
-const messageBoxSpec = (options: MessageBoxOptions): MessageBoxSpec => {
+const messageBoxSpec = (options: MessageBoxOptions, parentWindow: bigint): MessageBoxSpec => {
   const buttons = options.buttons ?? ['OK'];
   const defaultId = options.defaultId ?? -1;
   return {
@@ -47,6 +48,7 @@ const messageBoxSpec = (options: MessageBoxOptions): MessageBoxSpec => {
     defaultId,
     cancelId: options.cancelId ?? defaultCancelId(buttons, defaultId),
     ...(options.type !== undefined ? { type: options.type } : {}),
+    parentWindow,
   };
 };
 
@@ -99,13 +101,17 @@ export const setDialogBackendForTesting = setForTesting;
 
 const log = createLogger('dialog');
 
-/** Electron's optional leading window: accepted, but the dialog is not attached as a sheet. */
+/** Electron's optional leading window: on macOS the dialog attaches to it as a sheet. */
 type WithWindow<T> = [window: BrowserWindow, options: T];
 
 const optionsOf = <T>(args: [options?: T] | WithWindow<T>): T | undefined =>
   args.length === 2 ? args[1] : args[0];
 
-const openDialogSpec = (options: OpenDialogOptions = {}): OpenDialogSpec => {
+/** The leading window's native handle, `0n` without one. */
+const parentOf = <T>(args: [options?: T] | WithWindow<T>): bigint =>
+  args.length === 2 ? (currentWindowResolver()?.resolve(args[0])?.nativeHandle?.() ?? 0n) : 0n;
+
+const openDialogSpec = (options: OpenDialogOptions = {}, parentWindow = 0n): OpenDialogSpec => {
   const properties = options.properties ?? ['openFile'];
   return {
     canChooseFiles: properties.includes('openFile'),
@@ -114,12 +120,14 @@ const openDialogSpec = (options: OpenDialogOptions = {}): OpenDialogSpec => {
     canCreateDirectories: properties.includes('createDirectory'),
     defaultPath: options.defaultPath ?? '',
     extensions: flattenFilterExtensions(options.filters),
+    parentWindow,
   };
 };
 
-const saveDialogSpec = (options: SaveDialogOptions = {}): SaveDialogSpec => ({
+const saveDialogSpec = (options: SaveDialogOptions = {}, parentWindow = 0n): SaveDialogSpec => ({
   defaultName: options.defaultPath ?? '',
   extensions: flattenFilterExtensions(options.filters),
+  parentWindow,
 });
 
 export type Dialog = {
@@ -147,31 +155,38 @@ export type Dialog = {
 
 export const dialog: Dialog = {
   async showMessageBox(...args) {
-    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' });
+    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' }, parentOf(args));
     return { response: await getBackend().showMessageBox(spec), checkboxChecked: false };
   },
 
   showMessageBoxSync(...args) {
-    return getBackend().showMessageBoxSync(messageBoxSpec(optionsOf(args) ?? { message: '' }));
+    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' }, parentOf(args));
+    return getBackend().showMessageBoxSync(spec);
   },
 
   async showOpenDialog(...args) {
-    const filePaths = await getBackend().showOpenDialog(openDialogSpec(optionsOf(args)));
+    const filePaths = await getBackend().showOpenDialog(
+      openDialogSpec(optionsOf(args), parentOf(args)),
+    );
     return { canceled: filePaths.length === 0, filePaths };
   },
 
   showOpenDialogSync(...args) {
-    const filePaths = getBackend().showOpenDialogSync(openDialogSpec(optionsOf(args)));
+    const filePaths = getBackend().showOpenDialogSync(
+      openDialogSpec(optionsOf(args), parentOf(args)),
+    );
     return filePaths.length === 0 ? undefined : filePaths;
   },
 
   async showSaveDialog(...args) {
-    const filePath = await getBackend().showSaveDialog(saveDialogSpec(optionsOf(args)));
+    const filePath = await getBackend().showSaveDialog(
+      saveDialogSpec(optionsOf(args), parentOf(args)),
+    );
     return { canceled: filePath.length === 0, filePath };
   },
 
   showSaveDialogSync(...args) {
-    return getBackend().showSaveDialogSync(saveDialogSpec(optionsOf(args)));
+    return getBackend().showSaveDialogSync(saveDialogSpec(optionsOf(args), parentOf(args)));
   },
 
   // The uncaught-exception reporter calls this: a throw here would end the process it reports for.
@@ -180,7 +195,7 @@ export const dialog: Dialog = {
     try {
       Promise.resolve(
         getBackend().showMessageBox(
-          messageBoxSpec({ message: title, detail: content, type: 'error' }),
+          messageBoxSpec({ message: title, detail: content, type: 'error' }, 0n),
         ),
       ).catch(fail);
     } catch (error) {

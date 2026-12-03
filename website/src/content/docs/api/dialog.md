@@ -10,7 +10,13 @@ Process: Main
 
 Each dialog comes in Electron's two forms: a Promise-returning method, and a `*Sync` twin that blocks the main process until the user answers. Prefer the Promise form; use the `*Sync` form where the answer must arrive before your code returns, such as a `close` listener that may call `event.preventDefault()`. On Linux the `*Sync` forms run a nested GTK main loop until the dialog answers, as Electron's `gtk_dialog_run` did; your other timers and IPC wait until then.
 
-Each method also accepts Electron's optional leading window - `dialog.showOpenDialog(win, options)` - so ported code runs unchanged. The window is ignored, though: dialogs open as independent panels, not sheets attached to it.
+Each method also accepts Electron's optional leading window - `dialog.showOpenDialog(win, options)`. On macOS the dialog then attaches to that window as a sheet, as in Electron; Linux and Windows still open it as a separate window.
+
+Whether the main process keeps running while a dialog is up follows Electron on macOS:
+
+- A Promise form with a window shows a sheet, and an open or save panel without one is a separate, modeless panel. Your timers, I/O and IPC keep running until the user answers.
+- A message box without a window, `showErrorBox` and every `*Sync` form run AppKit's modal loop, so the main process waits until the box closes, as in Electron. A window that is hidden or minimized gets an app-modal box instead of a sheet nobody could answer.
+- On Windows every dialog blocks the main process until it closes.
 
 ```ts
 import { dialog } from 'bunmaska';
@@ -161,7 +167,7 @@ win.on('close', (event) => {
 
 Returns `void`.
 
-Displays an error-styled alert. Under the hood this is a fire-and-forget call into the message-box backend with `type: 'error'` - unlike Electron's truly synchronous `showErrorBox`, Bunmaska does not block, and on _Linux_ the dialog is shown asynchronously and the call returns immediately. There is no special pre-`ready` / stderr fallback: it always goes through the same native backend, and if that fails the failure is logged rather than thrown.
+Displays an error-styled alert. On macOS and Windows it blocks the main process until the user closes it, as Electron's does; on _Linux_ the dialog is shown asynchronously and the call returns immediately. There is no special pre-`ready` / stderr fallback: it always goes through the same native backend, and if that fails the failure is logged rather than thrown.
 
 ```ts
 import { dialog } from 'bunmaska';
@@ -183,7 +189,7 @@ Bunmaska flattens all of a dialog's filters into a single deduped extension list
 The following Electron `dialog` members are not implemented in the Bunmaska source:
 
 - **`showCertificateTrustDialog`** - no certificate trust/import dialog.
-- **A working `window` (parent) argument** - every method accepts the leading `BrowserWindow`, but ignores it, so dialogs are not attached as macOS sheets or made window-modal; they appear as independent panels. The whole "Sheets" and `setSheetOffset` story does not apply.
+- **A parent window off macOS** - Linux and Windows accept the leading `BrowserWindow` but open the dialog as a separate window. `setSheetOffset` is not implemented.
 - **macOS security-scoped bookmarks** - no `securityScopedBookmarks` option and no `bookmarks`/`bookmark` fields in the results.
 - **Most option fields** - `title`, `buttonLabel`, `message`/`detail` on file dialogs, `nameFieldLabel`, `showsTagField`, `signal` (AbortSignal), `icon`, `textWidth`, `checkboxLabel`/`checkboxChecked`, `noLink`, and `normalizeAccessKeys` are all unsupported. No checkbox is shown, so `checkboxChecked` in the result is always `false`.
 - **Open-dialog `properties` beyond the basics** - only `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS) are honored. `showHiddenFiles`, `promptToCreate`, `noResolveAliases`, `treatPackageAsDirectory`, and `dontAddToRecent` are not.

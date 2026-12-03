@@ -1,9 +1,10 @@
 import { FFIType } from 'bun:ffi';
 import type { NativePermissionRequest, NativeWindowOpenRequest } from '../native';
-import { holdReply, makeOneShotBlock } from './cocoa-block';
+import { holdReply } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
+import { beginSheet, canHoldSheet } from './cocoa-dialog-run';
 import { nsStringToString } from './cocoa-foundation';
-import { msgSendPtrPtr, msgSendReturnsI64, msgSendReturnsU8 } from './cocoa-msgsend-variants';
+import { msgSendReturnsI64, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { type RoutedObject, routedClass } from './cocoa-runtime-class';
 import { readWindowOpen } from './cocoa-window-open';
@@ -46,9 +47,8 @@ export type UIDelegateCallbacks = {
 };
 
 /**
- * Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel.
- * A hidden or minimized window's sheet could never be answered (a `show: false` window waiting
- * for ready-to-show), so there it runs app-modal, as Electron's dialogs do (electron#22671).
+ * Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. A
+ * window that cannot hold a sheet runs it app-modal ({@link canHoldSheet}).
  */
 const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => void): void => {
   const rt = cocoa();
@@ -61,29 +61,17 @@ const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => v
     onEnd(NS_MODAL_RESPONSE_CANCEL);
     return;
   }
-  const seen =
-    msgSendReturnsU8(window, rt.selectors.get('isVisible')) === 1 &&
-    msgSendReturnsU8(window, rt.selectors.get('isMiniaturized')) === 0;
-  if (!seen) {
+  if (!canHoldSheet(window)) {
     const response = msgSendReturnsI64(sheet, rt.selectors.get('runModal'));
     release();
     onEnd(response);
     return;
   }
-  const done = makeOneShotBlock(
-    (response) => {
-      onEnd(BigInt(response ?? 0));
-      // AppKit is still inside the sheet's own method here; release on a later tick.
-      setTimeout(release, 0);
-    },
-    [FFIType.i64],
-  );
-  msgSendPtrPtr(
-    sheet,
-    rt.selectors.get('beginSheetModalForWindow:completionHandler:'),
-    window,
-    done,
-  );
+  beginSheet(sheet, window, (response) => {
+    onEnd(response);
+    // AppKit is still inside the sheet's own method here; release on a later tick.
+    setTimeout(release, 0);
+  });
 };
 
 const messageAlert = (message: Handle, buttons: string[]): Handle =>

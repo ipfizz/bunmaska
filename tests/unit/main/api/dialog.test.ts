@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { BrowserWindow } from '../../../../src/main/api/browser-window';
 import { dialog, setDialogBackendForTesting } from '../../../../src/main/api/dialog';
+import { setWindowResolverForTesting } from '../../../../src/main/api/menu-popup';
 import type {
   DialogBackend,
   MessageBoxSpec,
@@ -67,6 +68,7 @@ describe('dialog.showMessageBox', () => {
       buttons: ['OK'],
       defaultId: -1,
       cancelId: 0,
+      parentWindow: 0n,
     });
   });
 
@@ -128,6 +130,7 @@ describe('dialog.showOpenDialog', () => {
       canCreateDirectories: false,
       defaultPath: '',
       extensions: [],
+      parentWindow: 0n,
     });
   });
 
@@ -143,6 +146,7 @@ describe('dialog.showOpenDialog', () => {
       canCreateDirectories: true,
       defaultPath: '/Volumes',
       extensions: [],
+      parentWindow: 0n,
     });
   });
 
@@ -183,7 +187,7 @@ describe('dialog.showOpenDialog', () => {
 describe('dialog.showSaveDialog', () => {
   test('passes the default path as the default name', async () => {
     await dialog.showSaveDialog({ defaultPath: 'notes.md' });
-    expect(lastSave).toEqual({ defaultName: 'notes.md', extensions: [] });
+    expect(lastSave).toEqual({ defaultName: 'notes.md', extensions: [], parentWindow: 0n });
   });
 
   test('forwards filter extensions', async () => {
@@ -204,6 +208,26 @@ describe('dialog.showSaveDialog', () => {
 
 describe("Electron's optional window first argument", () => {
   const win = {} as BrowserWindow;
+
+  afterEach(() => setWindowResolverForTesting(undefined));
+
+  test("hands the backend the window's native handle, so macOS can attach a sheet", async () => {
+    setWindowResolverForTesting({
+      focused: () => undefined,
+      mostRecent: () => undefined,
+      resolve: (window) =>
+        window === win
+          ? { popupMenu: () => undefined, closePopupMenu: () => undefined, nativeHandle: () => 42n }
+          : undefined,
+      focusedWindow: () => undefined,
+    });
+    await dialog.showMessageBox(win, { message: 'Discard?' });
+    expect(lastMessageBox?.parentWindow).toBe(42n);
+    await dialog.showOpenDialog(win, {});
+    expect(lastOpen?.parentWindow).toBe(42n);
+    dialog.showSaveDialogSync(win, {});
+    expect(lastSave?.parentWindow).toBe(42n);
+  });
 
   test('showMessageBox(window, options) reads the options', async () => {
     await dialog.showMessageBox(win, { message: 'Discard?', buttons: ['Discard', 'Cancel'] });

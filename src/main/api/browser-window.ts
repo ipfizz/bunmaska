@@ -75,6 +75,7 @@ export class BrowserWindow extends EventEmitter {
     popupTargets.set(this, {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),
       closePopupMenu: () => this.#native.closePopupMenu(),
+      nativeHandle: () => (this.#destroyed ? 0n : (this.#window.nativeHandle?.() ?? 0n)),
     });
     announceWebContents(this.webContents);
     forwardCloseEvents(

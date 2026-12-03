@@ -44,7 +44,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `ipcMain` / `ipcRenderer` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere, with Electron's structured-clone values and invoke errors.](#ipcmain-and-ipcrenderer) |
 | `contextBridge` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [On Windows the preload is not isolated from the page.](#contextbridge) |
 | `Menu` / `MenuItem` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Menu keyboard shortcuts work on macOS only.](#menu-and-menuitem) |
-| `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs never attach to a window. Windows can't show custom button labels.](#dialog) |
+| `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs attach to a window on macOS only. Windows can't show custom button labels.](#dialog) |
 | `clipboard` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Text, HTML and images everywhere. Reads return Promises.](#clipboard) |
 | `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs an opt-in switch; Wayland placement is weak.](#tray) |
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
@@ -199,8 +199,9 @@ Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the 
 
 Open, save, message and error dialogs work on all three, in both Electron forms: the `Promise` methods and the blocking `*Sync` ones.
 
-- **Every OS:** you can pass a window as the first argument, as in Electron, so ported code runs. The window is ignored, though. Dialogs open as separate windows, never as sheets attached to yours.
-- **Every OS:** `showErrorBox` doesn't wait for the user to close it, where Electron's does.
+- **macOS:** pass a window as the first argument and the dialog is a sheet on it, as in Electron. While a sheet or a window-less open or save panel is up, your main process keeps running. A message box without a window, `showErrorBox` and the `*Sync` forms wait for the user, as Electron's do.
+- **Linux and Windows:** a window passed first is accepted but ignored: the dialog opens as a separate window.
+- **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
 - **Linux:** a message box's `type` (`info`, `warning`, `error` and so on) has no effect, because GTK's alert dialog has no severity icon.
 - **Windows:** message boxes can only show Windows' standard buttons, so your labels are replaced.
   - One button shows OK.
@@ -463,7 +464,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **On macOS and Windows, `getPreferredSystemLanguages()` returns a single entry**, the same value as `getLocale()`.
 - **`BrowserWindow.fromId` returns `undefined`** for an unknown id, not `null`.
 - **`process.resourcesPath` is `app.getAppPath()`**, the folder your files ship to, not a `resources` folder holding `app.asar`. A packaged app's `__dirname` is your entry's folder on the build machine: `loadFile` and preloads map it onto the shipped files, your own `fs` calls do not. See [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
-- **`dialog` methods ignore the parent window.** `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
+- **`dialog` methods ignore the parent window on Linux and Windows.** On Linux `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory.
@@ -475,7 +476,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`ready-to-show` fires when the first page's document is ready**, not at its first paint, which a hidden WebKit page never does.
 - **A page's `window.close()` asks the window's `close` listeners first**; Electron closes without asking.
 - **A page without a `<title>` leaves the window's title as it was**; Electron names a `file:` page after its file.
-- **macOS: main-process timers and I/O pause while AppKit runs a loop of its own.** Bun's event loop and AppKit share one thread, so while the user holds a menu open, live-resizes a window, or a `Menu.popup` or a `dialog` is up, your `setTimeout`/`setInterval` callbacks, socket and child-process data wait until it closes. Native callbacks still run (a menu click, a message from the page), but whatever they `await` waits too. While nothing happens on screen, main-process timers fire with up to ~125 ms granularity (see the [changelog](/docs/changelog)). Electron keeps Node's loop running in both cases. Work that must not stall belongs in a Bun `Worker`.
+- **macOS: main-process timers and I/O pause while AppKit runs a loop of its own.** Bun's event loop and AppKit share one thread, so while the user holds a menu open, live-resizes a window, or a `Menu.popup`, a `*Sync` dialog or a message box without a window is up, your `setTimeout`/`setInterval` callbacks, socket and child-process data wait until it closes. Native callbacks still run (a menu click, a message from the page), but whatever they `await` waits too. While nothing happens on screen, main-process timers fire with up to ~125 ms granularity (see the [changelog](/docs/changelog)). Electron keeps Node's loop running in both cases. Work that must not stall belongs in a Bun `Worker`.
 
 ## Accepted but ignored, or refused
 
