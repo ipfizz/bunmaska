@@ -1,6 +1,7 @@
 import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
+import { reportingThrows } from '../../../common/report-error';
 import { wkRelease, wkUrlToJs } from './webkit-string';
 import { loadOptionalWebKit2 } from './webkit2-ffi';
 
@@ -46,10 +47,13 @@ export const setupUIClient = (page: Pointer, sinks: UIClientSinks): JSCallback[]
     }
     return [];
   }
-  const close = new JSCallback(() => sinks.close?.(), {
-    args: [FFIType.ptr, FFIType.ptr],
-    returns: FFIType.void,
-  });
+  const close = new JSCallback(
+    reportingThrows(() => sinks.close?.()),
+    {
+      args: [FFIType.ptr, FFIType.ptr],
+      returns: FFIType.void,
+    },
+  );
   // WebKit adopts the page returned, so it goes back +1; a throw must never unwind into WebKit.
   const createNewPage = new JSCallback(
     (_page: Pointer, configuration: Pointer, action: Pointer | null): Pointer | null => {

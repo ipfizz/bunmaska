@@ -1,5 +1,6 @@
 import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
+import { reportingThrows } from '../../../common/report-error';
 import { wkRelease, wkStringToJs } from './webkit-string';
 import { loadOptionalWebKit2, loadWebKit2 } from './webkit2-ffi';
 
@@ -31,13 +32,13 @@ export const setupTitleClient = (page: Pointer, onTitle: (title: string) => void
   let last = copyPageTitle(page);
   // Reported only on a real change, so a misplaced slot cannot invent titles.
   const callback = new JSCallback(
-    () => {
+    reportingThrows(() => {
       const title = copyPageTitle(page);
       if (title !== last) {
         last = title;
         onTitle(title);
       }
-    },
+    }),
     { args: [FFIType.ptr], returns: FFIType.void },
   );
   if (callback.ptr === null) {

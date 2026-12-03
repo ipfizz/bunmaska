@@ -1,5 +1,6 @@
 import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
+import { reportingThrows } from '../../../common/report-error';
 import type { NativeInputEvent, NativeNavigationEvent } from '../native';
 import { wkRelease, wkString, wkStringToJs, wkUrl, wkUrlToJs } from './webkit-string';
 import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
@@ -98,11 +99,13 @@ const setupNavigationClient = (
   onEvent: (event: NativeNavigationEvent) => void,
 ): JSCallback[] => {
   const callbacks: JSCallback[] = [];
+  // Each event alone: a throwing did-finish-load listener must not drop did-stop-loading.
+  const deliver = reportingThrows(onEvent);
   const simple = (...events: readonly NativeNavigationEvent[]): number => {
     const cb = new JSCallback(
       () => {
         for (const event of events) {
-          onEvent(event);
+          deliver(event);
         }
       },
       { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
@@ -115,10 +118,13 @@ const setupNavigationClient = (
   };
   const failure = (): number => {
     const cb = new JSCallback(
-      (_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
-        onEvent(failEvent(errorRef));
-        onEvent({ type: 'did-stop-loading' });
-      },
+      reportingThrows((_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
+        try {
+          deliver(failEvent(errorRef));
+        } finally {
+          deliver({ type: 'did-stop-loading' });
+        }
+      }),
       {
         args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
         returns: FFIType.void,
@@ -262,8 +268,9 @@ export class WindowsWebView {
     for (const { name } of options.messageHandlers) {
       const onMessage = (body: string): void => sinks.messages.get(name)?.(body);
       const callback = new JSCallback(
-        (messageRef: Pointer, listenerRef: Pointer | null) =>
+        reportingThrows((messageRef: Pointer, listenerRef: Pointer | null) =>
           deliverScriptMessage(messageRef, listenerRef, onMessage, s),
+        ),
         { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
       );
       if (callback.ptr === null) {
