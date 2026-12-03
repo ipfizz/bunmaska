@@ -104,6 +104,13 @@ const createDelegate = routedClass<Routes>('BunmaskaNavigationDelegate', (routes
       },
     },
     {
+      // Implemented, it also stops WebKit reloading the page itself: the app decides, as in Electron.
+      selector: 'webViewWebContentProcessDidTerminate:',
+      typeEncoding: 'v@:@',
+      args: ['object'],
+      impl: (self) => handlerOf(self)?.({ type: 'render-process-gone' }),
+    },
+    {
       selector: 'webView:didFailProvisionalNavigation:withError:',
       typeEncoding: 'v@:@@@',
       args: ['object', 'object', 'object'],

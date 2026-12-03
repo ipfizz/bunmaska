@@ -75,7 +75,9 @@ export type NativeNavigationEvent =
       readonly url: string;
     }
   /** The page's `<title>` or `document.title` changed; `''` when it has none. */
-  | { readonly type: 'page-title-updated'; readonly title: string };
+  | { readonly type: 'page-title-updated'; readonly title: string }
+  /** The engine's web content process died (a crash, out of memory); the page stays blank until a load. */
+  | { readonly type: 'render-process-gone' };
 
 /** Electron's `disposition`: how the page asked for a new window. */
 export type WindowOpenDisposition =

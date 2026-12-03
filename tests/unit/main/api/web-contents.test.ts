@@ -624,6 +624,15 @@ describe('WebContents navigation events', () => {
     expect(seen).toEqual([['Docs', true]]);
   });
 
+  test("render-process-gone passes Electron's details when the page's process dies", () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const seen: unknown[] = [];
+    wc.on('render-process-gone', (_event: unknown, details: unknown) => seen.push(details));
+    fireNavigation({ type: 'render-process-gone' });
+    expect(seen).toEqual([{ reason: 'crashed', exitCode: 0 }]);
+  });
+
   test("did-fail-load passes Electron's arguments: the URL that failed, main frame, ids", () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);

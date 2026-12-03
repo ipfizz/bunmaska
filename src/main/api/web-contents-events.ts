@@ -66,6 +66,9 @@ export const emitNavigationEvent = (contents: WebContents, event: NativeNavigati
       contents.id,
       MAIN_FRAME_ROUTING_ID,
     );
+  } else if (event.type === 'render-process-gone') {
+    // WebKit reports neither why the process died nor its exit code.
+    contents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 0 });
   } else if (event.type === 'page-title-updated') {
     // '' is a page with no title: Electron's window then keeps the title it has.
     if (event.title !== '') {

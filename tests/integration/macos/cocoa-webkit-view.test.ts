@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
+import { msgSendReturnsI64 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import type { NativeWindow } from '../../../src/main/platform/native';
 import { loadPage, nsWindowTitled, webViewTitled } from '../../helpers/macos-window';
@@ -26,6 +27,33 @@ const pageReaches = async (
 };
 
 describe.skipIf(currentPlatform() !== 'macos')('the WKWebView a window hosts', () => {
+  test('a killed page process reports render-process-gone, and WebKit does not reload the page', async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({ width: 320, height: 240, title: 'crash', show: true });
+      await loadPage(win, '<p>soon gone</p>');
+      const events: string[] = [];
+      win.webContents.onNavigation((event) => events.push(event.type));
+      const rt = cocoa();
+      const pid = msgSendReturnsI64(
+        webViewTitled('crash'),
+        rt.selectors.get('_webProcessIdentifier'),
+      );
+      expect(pid).toBeGreaterThan(0n);
+      process.kill(Number(pid), 'SIGKILL');
+      const deadline = performance.now() + TRANSITION_MS;
+      while (events.length === 0 && performance.now() < deadline) {
+        await Bun.sleep(50);
+      }
+      await Bun.sleep(500);
+      expect(events).toEqual(['render-process-gone']);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
   test('an element goes fullscreen and back, and the page still resizes with its window', async () => {
     const app = createMacOSApplication();
     app.start();

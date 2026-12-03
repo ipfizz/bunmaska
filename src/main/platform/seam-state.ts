@@ -83,9 +83,9 @@ export class RendererBridge {
     this.#ready = false;
   }
 
-  /** Applies the rules above to a main-frame navigation event. */
+  /** Applies the rules above to a main-frame navigation event; a dead page process has no bridge. */
   observe(event: NativeNavigationEvent): void {
-    if (event.type === 'did-navigate') {
+    if (event.type === 'did-navigate' || event.type === 'render-process-gone') {
       this.reset();
     } else if (event.type === 'dom-ready' || event.type === 'did-finish-load') {
       this.markReady();

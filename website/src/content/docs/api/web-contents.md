@@ -513,6 +513,23 @@ Returns:
 
 Emitted after the page's `window.open()`, a `target="_blank"` link or form opened a window, unless [`setWindowOpenHandler`](#contentssetwindowopenhandlerhandler) denied it or built it with `createWindow`.
 
+### Event: 'render-process-gone' _macOS_
+
+Returns:
+
+- `event` Event
+- `details` Object
+  - `reason` string - always `'crashed'`: WebKit does not say why its web process ended (a crash, the memory limit, a kill).
+  - `exitCode` number - always `0`: WebKit does not report it.
+
+Emitted when the page's web process dies. The page stays blank, as in Electron, until you load it again:
+
+```ts
+win.webContents.on('render-process-gone', () => win.webContents.reload());
+```
+
+Sends wait for the next page's bridge, and `executeJavaScript` calls in flight reject.
+
 ### Event: 'destroyed'
 
 Emitted once the owning window has closed, right after its `closed` event. By then `isDestroyed()` is `true`, so this is where per-window subscriptions end:
@@ -541,7 +558,7 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **Module-level statics** - `webContents.fromFrame()` and `fromDevToolsTargetId()`.
 - **The frame model** - `mainFrame`, `opener`, `frames`, and every multi-frame event (`will-frame-navigate`, `did-frame-navigate`, `did-frame-finish-load`, `did-navigate-in-page`). One view, one frame, no `WebFrameMain`.
 - **`will-redirect` and `did-redirect-navigation`** - a server redirect is followed without asking; `will-navigate` is the only veto.
-- **Process / lifecycle events** - `render-process-gone`, `unresponsive` / `responsive`, `crashed`, `will-prevent-unload`. There's no separate renderer process to go gone.
+- **Process / lifecycle events** - `unresponsive` / `responsive`, `crashed`, `will-prevent-unload`; `render-process-gone` on Linux and Windows. Pages run in a separate WebKit web process on every OS, but only macOS reports its death so far.
 - **DevTools protocol** - no `debugger` (CDP), no `inspectElement`, no `setDevToolsWebContents`. DevTools is open/close/toggle only.
 - **Input & focus** - no `before-input-event` / `input-event`, `focus()` / `isFocused()`, `beginFrameSubscription`, `startDrag`. (`sendInputEvent` does exist, on Windows - see above.)
 - **Printing & content** - `print()` (only `printToPDF`, macOS and Linux; engine-blocked on Windows), `savePage`, `getPrintersAsync`, `findInPage` / `stopFindInPage`.
