@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { createLogger } from '../../common/logger';
 import { reportCallbackError } from '../../common/report-error';
+import { WEB_FRAME_EXECUTE_CHANNEL } from '../../common/wire-names';
 import type { InvokeEnvelope, ReplyEnvelope, SendEnvelope } from '../ipc/ipc-protocol';
 import type { WebContents } from './web-contents';
 
@@ -26,6 +27,11 @@ const describeError = (error: unknown): string => {
 
 type Listener = (event: IpcMainEvent, ...args: readonly unknown[]) => void;
 type Handler = (event: IpcMainInvokeEvent, ...args: readonly unknown[]) => unknown;
+
+// Served before app handlers: webFrame code must run in the page world, never the preload's (S12-11).
+const RESERVED_HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
+  [WEB_FRAME_EXECUTE_CHANNEL, (event, code) => event.sender.executeJavaScript(String(code))],
+]);
 
 /** Electron's `ipcMain`: an EventEmitter (D023) whose events are the renderer's channels. */
 export class IpcMainImpl extends EventEmitter {
@@ -59,6 +65,9 @@ export class IpcMainImpl extends EventEmitter {
   }
 
   #assertNoHandler(channel: string): void {
+    if (RESERVED_HANDLERS.has(channel)) {
+      throw new Error(`'${channel}' is reserved for Bunmaska's own IPC`);
+    }
     if (this.#handlers.has(channel)) {
       throw new Error(`Attempted to register a second handler for '${channel}'`);
     }
@@ -105,7 +114,7 @@ export class IpcMainImpl extends EventEmitter {
     envelope: InvokeEnvelope,
     event: IpcMainInvokeEvent,
   ): Promise<ReplyEnvelope> {
-    const handler = this.#handlers.get(envelope.channel);
+    const handler = RESERVED_HANDLERS.get(envelope.channel) ?? this.#handlers.get(envelope.channel);
     try {
       if (handler === undefined) {
         throw new Error(`No handler registered for '${envelope.channel}'`);

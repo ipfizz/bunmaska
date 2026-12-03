@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
+import { WEB_FRAME_EXECUTE_CHANNEL } from '../../../../src/common/wire-names';
 import { type IpcMainEvent, IpcMainImpl } from '../../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../../src/main/api/web-contents';
 import type { InvokeEnvelope, SendEnvelope } from '../../../../src/main/ipc/ipc-protocol';
@@ -210,5 +211,27 @@ describe('ipcMain dispatch containment', () => {
       throw Object.create(null);
     });
     expect(await ipc.dispatch(invoke(7, 'odd'), event)).toMatchObject({ id: 7, ok: false });
+  });
+});
+
+describe('the reserved webFrame.executeJavaScript channel', () => {
+  test("runs the preload's code in the sender's page world", async () => {
+    const ran: string[] = [];
+    const sender = {
+      executeJavaScript: (code: string) => {
+        ran.push(code);
+        return Promise.resolve(42);
+      },
+    } as unknown as WebContents;
+    const reply = await ipc.dispatch(invoke(9, WEB_FRAME_EXECUTE_CHANNEL, 'answer'), {
+      sender,
+      reply: () => undefined,
+    });
+    expect(reply).toEqual({ kind: 'reply', id: 9, ok: true, result: 42 });
+    expect(ran).toEqual(['answer']);
+  });
+
+  test('app code cannot claim it with a handler of its own', () => {
+    expect(() => ipc.handle(WEB_FRAME_EXECUTE_CHANNEL, () => 1)).toThrow(/reserved/);
   });
 });
