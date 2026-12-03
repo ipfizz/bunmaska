@@ -18,10 +18,7 @@ export const installCrossWorldHost = (
   scope: EventScope,
   CustomEventImpl: CustomEventCtor,
 ): ExposeFn => {
-  const fakeGlobal: Record<string, unknown> = {
-    CustomEvent: CustomEventImpl,
-    structuredClone: globalThis.structuredClone,
-  };
+  const fakeGlobal: Record<string, unknown> = { CustomEvent: CustomEventImpl };
   const factory = new Function(
     'globalThis',
     'document',

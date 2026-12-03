@@ -109,6 +109,11 @@ describe('the IPC codec refuses what structured clone refuses', () => {
     expect(roundTrip([shared, shared])).toEqual([{ n: 1 }, { n: 1 }]);
   });
 
+  test('never revives the function and promise references only contextBridge adopts', () => {
+    expect(() => decodeIpcValue('{"$bm":"F","v":1}')).toThrow(TypeError);
+    expect(() => decodeIpcValue('{"$bm":"P","v":1}')).toThrow(TypeError);
+  });
+
   test('rejects a typed-array tag naming something that is not a typed array', () => {
     expect(() => decodeIpcValue('{"$bm":"T","v":["Function","AA=="]}')).toThrow(TypeError);
   });

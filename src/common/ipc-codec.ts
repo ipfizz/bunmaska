@@ -1,9 +1,10 @@
 /**
- * IPC values cross as tagged JSON, so Electron's structured-clone types survive. The baked source
- * runs in the preload bootstrap and, through `new Function`, in main: one codec, never forked.
+ * IPC and contextBridge values cross as tagged JSON, so Electron's structured-clone types survive.
+ * The baked source runs in the preload bootstrap, both bridge worlds and, through `new Function`,
+ * in main: one codec, never forked.
  */
 
-/** An expression evaluating to `{ encode(value): string, decode(text): unknown }`. */
+/** An expression evaluating to `{ encode, decode, pack, unpack }`; see the returned object. */
 export const IPC_CODEC_SOURCE = `(function () {
   var KEY = '$bm';
   var hasOwn = Object.prototype.hasOwnProperty;
@@ -23,7 +24,7 @@ export const IPC_CODEC_SOURCE = `(function () {
     return Object.prototype.toString.call(value).slice(8, -1);
   }
   function refuse(what) {
-    return new TypeError('An object could not be cloned: IPC cannot carry ' + what);
+    return new TypeError('An object could not be cloned: cannot copy ' + what);
   }
   // defineProperty, never assignment: a "__proto__" key must stay an own property.
   function put(target, key, value) {
@@ -59,7 +60,7 @@ export const IPC_CODEC_SOURCE = `(function () {
     return bytes;
   }
 
-  function pack(value, ancestors) {
+  function pack(value, ancestors, hooks) {
     var type = typeof value;
     if (value === null || type === 'boolean' || type === 'string') {
       return value;
@@ -76,10 +77,16 @@ export const IPC_CODEC_SOURCE = `(function () {
     if (type === 'bigint') {
       return tag('b', String(value));
     }
+    if (type === 'function' && hooks) {
+      return tag('F', hooks.share(value, ancestors[ancestors.length - 1]));
+    }
     if (type !== 'object') {
       throw refuse('a ' + type);
     }
     var kind = kindOf(value);
+    if (kind === 'Promise' && hooks) {
+      return tag('P', hooks.share(value));
+    }
     if (kind === 'Date') {
       return tag('D', pack(value.getTime(), ancestors));
     }
@@ -104,69 +111,72 @@ export const IPC_CODEC_SOURCE = `(function () {
     }
     ancestors.push(value);
     try {
-      return packContainer(value, kind, ancestors);
+      return packContainer(value, kind, ancestors, hooks);
     } finally {
       ancestors.pop();
     }
   }
 
-  function packContainer(value, kind, ancestors) {
+  function packContainer(value, kind, ancestors, hooks) {
     var out = [];
     if (kind === 'Map') {
       value.forEach(function (item, key) {
-        out.push([pack(key, ancestors), pack(item, ancestors)]);
+        out.push([pack(key, ancestors, hooks), pack(item, ancestors, hooks)]);
       });
       return tag('M', out);
     }
     if (kind === 'Set') {
       value.forEach(function (item) {
-        out.push(pack(item, ancestors));
+        out.push(pack(item, ancestors, hooks));
       });
       return tag('S', out);
     }
     if (Array.isArray(value)) {
       for (var i = 0; i < value.length; i += 1) {
-        out.push(pack(value[i], ancestors));
+        out.push(pack(value[i], ancestors, hooks));
       }
       return out;
     }
     var keys = Object.keys(value);
     if (hasOwn.call(value, KEY)) {
       for (var j = 0; j < keys.length; j += 1) {
-        out.push([keys[j], pack(value[keys[j]], ancestors)]);
+        out.push([keys[j], pack(value[keys[j]], ancestors, hooks)]);
       }
       return tag('o', out);
     }
     var object = {};
     for (var k = 0; k < keys.length; k += 1) {
-      put(object, keys[k], pack(value[keys[k]], ancestors));
+      put(object, keys[k], pack(value[keys[k]], ancestors, hooks));
     }
     return object;
   }
 
-  function unpack(value) {
+  function unpack(value, hooks) {
     if (value === null || typeof value !== 'object') {
       return value;
     }
     if (Array.isArray(value)) {
       for (var i = 0; i < value.length; i += 1) {
-        value[i] = unpack(value[i]);
+        value[i] = unpack(value[i], hooks);
       }
       return value;
     }
     if (hasOwn.call(value, KEY)) {
-      return revive(value[KEY], value.v);
+      return revive(value[KEY], value.v, hooks);
     }
     var keys = Object.keys(value);
     for (var j = 0; j < keys.length; j += 1) {
-      put(value, keys[j], unpack(value[keys[j]]));
+      put(value, keys[j], unpack(value[keys[j]], hooks));
     }
     return value;
   }
 
-  function revive(name, v) {
+  function revive(name, v, hooks) {
     var out;
     var i;
+    if (hooks && (name === 'F' || name === 'P')) {
+      return hooks.adopt(name, v);
+    }
     switch (name) {
       case 'u':
         return undefined;
@@ -199,19 +209,19 @@ export const IPC_CODEC_SOURCE = `(function () {
       case 'M':
         out = new Map();
         for (i = 0; i < v.length; i += 1) {
-          out.set(unpack(v[i][0]), unpack(v[i][1]));
+          out.set(unpack(v[i][0], hooks), unpack(v[i][1], hooks));
         }
         return out;
       case 'S':
         out = new Set();
         for (i = 0; i < v.length; i += 1) {
-          out.add(unpack(v[i]));
+          out.add(unpack(v[i], hooks));
         }
         return out;
       case 'o':
         out = {};
         for (i = 0; i < v.length; i += 1) {
-          put(out, String(v[i][0]), unpack(v[i][1]));
+          put(out, String(v[i][0]), unpack(v[i][1], hooks));
         }
         return out;
       default:
@@ -219,12 +229,20 @@ export const IPC_CODEC_SOURCE = `(function () {
     }
   }
 
+  // Only contextBridge passes hooks: functions and promises cross as ids it shares and adopts.
+  // IPC passes none, so it refuses them and never revives an 'F' or 'P' tag.
   return {
     encode: function (value) {
-      return JSON.stringify(pack(value, []));
+      return JSON.stringify(pack(value, [], null));
     },
     decode: function (text) {
-      return unpack(JSON.parse(text));
+      return unpack(JSON.parse(text), null);
+    },
+    pack: function (value, hooks) {
+      return pack(value, [], hooks);
+    },
+    unpack: function (tree, hooks) {
+      return unpack(tree, hooks);
     }
   };
 })()`;

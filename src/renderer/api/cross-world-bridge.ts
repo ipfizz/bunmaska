@@ -1,24 +1,25 @@
+import { crossWorldEndpointSource } from './cross-world-endpoint';
+
 /**
  * The page and isolated worlds share `document`, so `contextBridge` talks over CustomEvents
- * on a per-window channel id. The baked strings below are the ONLY protocol source;
- * {@link installCrossWorldHost} runs the same text, so never fork it into TS.
+ * on a per-window channel id. The baked strings here and in cross-world-endpoint.ts are the ONLY
+ * protocol source; installCrossWorldHost runs the same text, so never fork it into TS.
  *
  * LIMITATIONS (by construction, do not paper over them):
- *  - Exposed functions are ASYNC-ONLY: every method on the page object returns a
- *    Promise, regardless of whether the real handler is synchronous. As in
- *    Electron there is no timeout: a handler that never settles never replies.
- *  - Arguments and return values cross via CustomEvent `detail`, i.e. they are
- *    STRUCTURED-CLONE copied. No functions as arguments, no callbacks, no live
- *    object references, no class instances with behaviour: data only. A call
- *    with uncloneable arguments rejects before it is sent.
- *  - `api` must be an object. Only its own top-level functions become methods;
- *    a nested function is rejected and an inherited one is never callable.
- *  - Non-function values on `api` are deep-cloned + deep-frozen into the page
- *    object once at expose time; later mutations on the isolated side are NOT
- *    reflected.
- *  - The DOM channel is page-observable: a hostile page can see the events and
- *    forge requests. This is weaker than Electron's V8-level boundary. The
- *    random channel id only deters accidental collisions, not a determined page.
+ *  - Calls are synchronous, as in Electron: dispatchEvent runs the other world's listener, which
+ *    calls the function and dispatches its reply, before it returns. A returned promise crosses
+ *    as a promise; as in Electron there is no timeout, so one that never settles never does.
+ *  - Values cross as text, COPIED by the IPC codec (Electron's structured-clone types): class
+ *    instances lose their prototype, a shared reference arrives twice, a cycle, symbol or
+ *    WeakMap throws, and DOM nodes and Blobs cannot cross. Functions and promises cross as ids
+ *    into the sending world's registries, never as references; a collected proxy frees its id.
+ *  - Only own enumerable properties are copied, so an inherited function never crosses.
+ *  - The exposed value is copied and deep-frozen once, at expose time; later mutations on the
+ *    isolated side are NOT reflected (Electron's rule).
+ *  - The DOM channel is page-observable: a hostile page can see the events and forge messages,
+ *    though it can only reach functions the preload handed it. This is weaker than Electron's
+ *    V8-level boundary; the random channel id only deters accidental collisions.
+ *  - Windows runs both scripts in the page world: the same protocol, without the isolation.
  */
 
 /** The shared globalThis key the isolated side reads the channel id from. */
@@ -32,77 +33,28 @@ export const generateChannelId = (): string =>
 export const generateIsolatedChannelSetup = (channelId: string): string =>
   `globalThis[${JSON.stringify(CHANNEL_GLOBAL_KEY)}] = ${JSON.stringify(channelId)};`;
 
-/** The reply-event name paired with a request channel id. */
-export const replyChannel = (channelId: string): string => `${channelId}:reply`;
+/** The event the page world dispatches and the isolated world listens to. */
+export const toIsolatedEvent = (channelId: string): string => `${channelId}:isolated`;
 
-/** The page stub's "ready" (announce-request) event name. */
-export const readyChannel = (channelId: string): string => `${channelId}:ready`;
-
-/** The isolated host's "announce" event name. */
-export const announceChannel = (channelId: string): string => `${channelId}:announce`;
+/** The event the isolated world dispatches and the page world listens to. */
+export const toPageEvent = (channelId: string): string => `${channelId}:page`;
 
 /**
- * The page-world script materialising a deep-frozen `window[key]` from `announce`. It emits
+ * The page-world script materialising a deep-frozen `window[key]` from each `announce`. It posts
  * `ready` now, on a microtask and on a macrotask, and the host answers every `ready`, so either
- * script may attach first. The target is `Object.create(null)` so `__proto__` cannot trap.
+ * script may attach first.
  */
-export const generatePageWorldStub = (channelId: string): string => {
-  const REQ = JSON.stringify(channelId);
-  const REPLY = JSON.stringify(replyChannel(channelId));
-  const READY = JSON.stringify(readyChannel(channelId));
-  const ANNOUNCE = JSON.stringify(announceChannel(channelId));
-  return `(function () {
+export const generatePageWorldStub = (channelId: string): string => `(function () {
   var doc = document;
-  var nextCallId = 1;
-  var pending = new Map();
-
-  doc.addEventListener(${REPLY}, function (e) {
-    var detail = e.detail || {};
-    var slot = pending.get(detail.callId);
-    if (!slot) {
-      return;
-    }
-    pending.delete(detail.callId);
-    if (detail.ok === true) {
-      slot.resolve(detail.result);
-    } else {
-      slot.reject(new Error(detail.error || 'contextBridge call failed'));
-    }
-  });
-
-  function makeMethod(key, method) {
-    return function () {
-      var args = Array.prototype.slice.call(arguments);
-      // An uncloneable detail reaches the host as null and is never answered.
-      try {
-        structuredClone(args);
-      } catch (error) {
-        return Promise.reject(
-          new Error(
-            'contextBridge call ' + key + '.' + method +
-              ': arguments must be structured-cloneable (no functions or DOM nodes): ' +
-              error.message
-          )
-        );
-      }
-      var callId = nextCallId;
-      nextCallId += 1;
-      return new Promise(function (resolve, reject) {
-        pending.set(callId, { resolve: resolve, reject: reject });
-        doc.dispatchEvent(
-          new CustomEvent(${REQ}, {
-            detail: { callId: callId, key: key, method: method, args: args },
-          })
-        );
-      });
-    };
-  }
-
-  // Freeze before recursing so a cycle terminates; typed arrays cannot be frozen.
+  var CE = CustomEvent;
+  var hasOwn = Object.prototype.hasOwnProperty;
+${crossWorldEndpointSource(toPageEvent(channelId), toIsolatedEvent(channelId))}
+  // Electron deep-freezes the exposed copy, functions included; typed arrays cannot be frozen.
   function deepFreeze(value) {
+    var type = typeof value;
     if (
       value === null ||
-      typeof value !== 'object' ||
+      (type !== 'object' && type !== 'function') ||
       Object.isFrozen(value) ||
       ArrayBuffer.isView(value)
     ) {
@@ -116,155 +68,73 @@ export const generatePageWorldStub = (channelId: string): string => {
     return value;
   }
 
-  function materialise(detail) {
-    var key = detail.key;
-    if (Object.prototype.hasOwnProperty.call(window, key)) {
+  // Decode a key once: a second copy's proxies, once collected, would free ids the first still calls.
+  function onOther(message) {
+    if (
+      message.t !== 'announce' ||
+      typeof message.key !== 'string' ||
+      hasOwn.call(window, message.key)
+    ) {
       return;
     }
-    var target = Object.create(null);
-    var methods = detail.methods || [];
-    for (var i = 0; i < methods.length; i += 1) {
-      Object.defineProperty(target, methods[i], {
-        value: makeMethod(key, methods[i]),
-        writable: false,
-        configurable: false,
-        enumerable: true,
-      });
-    }
-    var values = detail.values || {};
-    var valueKeys = Object.keys(values);
-    for (var j = 0; j < valueKeys.length; j += 1) {
-      Object.defineProperty(target, valueKeys[j], {
-        value: deepFreeze(values[valueKeys[j]]),
-        writable: false,
-        configurable: false,
-        enumerable: true,
-      });
-    }
-    Object.defineProperty(window, key, {
-      value: Object.freeze(target),
+    Object.defineProperty(window, message.key, {
+      value: deepFreeze(codec.unpack(message.value, hooks)),
       writable: false,
       configurable: false,
       enumerable: true,
     });
   }
 
-  doc.addEventListener(${ANNOUNCE}, function (e) {
-    materialise(e.detail || {});
-  });
-
   function ready() {
-    doc.dispatchEvent(new CustomEvent(${READY}));
+    post({ t: 'ready' });
   }
 
   ready();
   Promise.resolve().then(ready);
   setTimeout(ready, 0);
 })();`;
-};
 
 /** The isolated-world host; inject it after the bootstrap and before the user preload. */
-export const generateIsolatedHostSource = (channelId: string): string => {
-  const REQ = JSON.stringify(channelId);
-  const REPLY = JSON.stringify(replyChannel(channelId));
-  const READY = JSON.stringify(readyChannel(channelId));
-  const ANNOUNCE = JSON.stringify(announceChannel(channelId));
-  return `(function () {
+export const generateIsolatedHostSource = (channelId: string): string => `(function () {
   var g = globalThis;
   var doc = document;
   var CE = g.CustomEvent;
-
-  function clone(value) {
-    if (typeof g.structuredClone === 'function') {
-      return g.structuredClone(value);
-    }
-    return JSON.parse(JSON.stringify(value));
-  }
-
+${crossWorldEndpointSource(toIsolatedEvent(channelId), toPageEvent(channelId))}
   var surfaces = new Map();
 
-  function announceOne(entry) {
-    doc.dispatchEvent(
-      new CE(${ANNOUNCE}, {
-        detail: { key: entry.key, methods: entry.methods, values: clone(entry.values) },
-      })
-    );
+  function onOther(message) {
+    if (message.t === 'ready') {
+      surfaces.forEach(function (value, key) {
+        post({ t: 'announce', key: key, value: value });
+      });
+    }
   }
 
-  function announceAll() {
-    surfaces.forEach(function (entry) {
-      announceOne(entry);
-    });
-  }
-
-  doc.addEventListener(${READY}, announceAll);
-
-  doc.addEventListener(${REQ}, function (e) {
-    var detail = e.detail || {};
-    var entry = surfaces.get(detail.key);
-    function reply(payload) {
-      doc.dispatchEvent(new CE(${REPLY}, { detail: payload }));
-    }
-    if (!entry) {
-      return;
-    }
-    if (entry.methods.indexOf(detail.method) === -1) {
-      reply({
-        callId: detail.callId,
-        ok: false,
-        error: 'contextBridge: no method "' + detail.method + '"',
-      });
-      return;
-    }
-    Promise.resolve()
-      .then(function () {
-        return entry.api[detail.method].apply(entry.api, detail.args || []);
-      })
-      .then(function (result) {
-        reply({ callId: detail.callId, ok: true, result: clone(result) });
-      })
-      .catch(function (error) {
-        reply({
-          callId: detail.callId,
-          ok: false,
-          error: error && error.message ? error.message : String(error),
-        });
-      });
-  });
-
+  // Packed once, so every replayed announce carries the same ids.
   function expose(key, api) {
-    if (api === null || typeof api !== 'object' || Array.isArray(api)) {
-      throw new Error('contextBridge: the api exposed as "' + key + '" must be an object');
+    if (typeof key !== 'string') {
+      throw new TypeError('contextBridge: the api key must be a string');
     }
     if (surfaces.has(key)) {
       throw new Error('contextBridge: "' + key + '" is already defined in the main world');
     }
-    var methods = [];
-    var values = {};
-    var names = Object.keys(api);
+    var names = api !== null && typeof api === 'object' ? Object.keys(api) : [];
     for (var i = 0; i < names.length; i += 1) {
-      var name = names[i];
-      // These names would corrupt the page target or the announce payload.
-      if (name === '__proto__' || name === 'constructor' || name === 'prototype') {
-        throw new Error('contextBridge: member name "' + name + '" is not allowed');
-      }
-      if (typeof api[name] === 'function') {
-        methods.push(name);
-      } else {
-        try {
-          values[name] = clone(api[name]);
-        } catch (error) {
-          throw new Error(
-            'contextBridge: member "' + name + '" must be a function or cloneable data ' +
-              '(nested functions are not supported; make them top-level methods): ' +
-              error.message
-          );
-        }
+      // These names would make the page's copy misreport its prototype.
+      if (names[i] === '__proto__' || names[i] === 'constructor' || names[i] === 'prototype') {
+        throw new Error('contextBridge: member name "' + names[i] + '" is not allowed');
       }
     }
-    var entry = { key: key, api: api, methods: methods, values: values };
-    surfaces.set(key, entry);
-    announceOne(entry);
+    var value;
+    try {
+      value = codec.pack(api, hooks);
+    } catch (error) {
+      throw new Error(
+        'contextBridge: the api exposed as "' + key + '" cannot be copied: ' + error.message
+      );
+    }
+    surfaces.set(key, value);
+    post({ t: 'announce', key: key, value: value });
   }
 
   if (!g.__bunmaska) {
@@ -276,7 +146,6 @@ export const generateIsolatedHostSource = (channelId: string): string => {
   }
   g.contextBridge.exposeInMainWorld = expose;
 })();`;
-};
 
 /** The `exposeInMainWorld` function the isolated host installs. */
-export type ExposeFn = (key: string, api: Record<string, unknown>) => void;
+export type ExposeFn = (key: string, api: unknown) => void;

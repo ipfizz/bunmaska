@@ -6,7 +6,8 @@ import {
 import {
   CHANNEL_GLOBAL_KEY,
   generatePageWorldStub,
-  replyChannel,
+  toIsolatedEvent,
+  toPageEvent,
 } from '../../../src/renderer/api/cross-world-bridge';
 import {
   type CustomEventCtor,
@@ -14,7 +15,9 @@ import {
   installCrossWorldHost,
 } from '../../../src/renderer/api/cross-world-host';
 
-/** One mock `document` is the channel both worlds share; the page world only sees cloned values. */
+/** One mock `document` is the channel both worlds share; only JSON text crosses it. */
+// Bridge promises are awaited directly: bun 1.4.2 spins at 100% CPU when a test times out
+// inside `expect(promise).resolves`, so a regression would hang instead of failing.
 
 /** A minimal shared event bus standing in for `document`. */
 class MockDocument implements EventScope {
@@ -55,7 +58,6 @@ type PageWorld = {
 /** A fresh `window`-like global running the page stub over the shared mock document. */
 const makePageWorld = (
   doc: MockDocument,
-  channel: string = CHANNEL,
   setTimeoutImpl: (fn: () => void) => unknown = setTimeout,
 ): PageWorld => {
   const win: Record<string, unknown> = {};
@@ -63,14 +65,10 @@ const makePageWorld = (
     'window',
     'document',
     'CustomEvent',
-    'Map',
-    'Promise',
-    'Object',
-    'Array',
     'setTimeout',
-    generatePageWorldStub(channel),
+    generatePageWorldStub(CHANNEL),
   );
-  factory(win, doc, MockCustomEvent, Map, Promise, Object, Array, setTimeoutImpl);
+  factory(win, doc, MockCustomEvent, setTimeoutImpl);
   return { read: <T>(key: string): T => win[key] as T };
 };
 
@@ -82,6 +80,14 @@ const transport = (doc: MockDocument): ContextBridgeTransport => ({
   scope: doc,
   CustomEventImpl: MockCustomEvent,
 });
+
+/** Expose `api` from a fresh preload and read what a fresh page world got. */
+const exposeToPage = <T>(api: unknown): T => {
+  const doc = new MockDocument();
+  const page = makePageWorld(doc);
+  createContextBridge(transport(doc)).exposeInMainWorld('api', api);
+  return page.read<T>('api');
+};
 
 describe('contextBridge.exposeInMainWorld (cross-world)', () => {
   test('throws when no cross-world channel is available', () => {
@@ -117,75 +123,150 @@ describe('contextBridge.exposeInMainWorld (cross-world)', () => {
     }
   });
 
-  test('page method resolves to the isolated handler return value', async () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', {
+  test('a page call returns the preload function result synchronously', () => {
+    const api = exposeToPage<{ add: (a: number, b: number) => number }>({
       add: (a: number, b: number) => a + b,
     });
-    const api = page.read<{ add: (a: number, b: number) => Promise<number> }>('myApi');
-    expect(api).toBeDefined();
-    await expect(api.add(20, 22)).resolves.toBe(42);
+    expect(api.add(20, 22)).toBe(42);
   });
 
-  test('async (Promise-returning) handlers are awaited and resolved', async () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', {
-      later: () => Promise.resolve('done'),
-    });
-    const api = page.read<{ later: () => Promise<string> }>('myApi');
-    await expect(api.later()).resolves.toBe('done');
-  });
-
-  test('a throwing handler rejects the page-side promise with its message', async () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', {
+  test('a thrown error is thrown in the page as an Error with its name and message', () => {
+    const api = exposeToPage<{ boom: () => never }>({
       boom: () => {
-        throw new Error('kaboom');
+        throw new RangeError('kaboom');
       },
     });
-    const api = page.read<{ boom: () => Promise<never> }>('myApi');
-    await expect(api.boom()).rejects.toThrow('kaboom');
+    let caught: unknown;
+    try {
+      api.boom();
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect([(caught as Error).name, (caught as Error).message]).toEqual(['RangeError', 'kaboom']);
   });
 
-  test('non-function values are deep-cloned + frozen into the page object', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
+  test('a returned promise reaches the page as a promise that settles the same way', async () => {
+    const api = exposeToPage<{ later: () => Promise<string>; failing: () => Promise<never> }>({
+      later: () => Promise.resolve('done'),
+      failing: () => Promise.reject(new TypeError('bad')),
+    });
+    expect(await api.later()).toBe('done');
+    const failure = await api.failing().catch((error: Error) => [error.name, error.message]);
+    expect(failure).toEqual(['TypeError', 'bad']);
+  });
+
+  test('non-function values are deep-copied into the page object', () => {
     const source = { nested: { n: 1 } };
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', { data: source, version: 3 });
-    const api = page.read<{ data: { nested: { n: number } }; version: number }>('myApi');
+    const api = exposeToPage<{ data: { nested: { n: number } }; version: number }>({
+      data: source,
+      version: 3,
+    });
     expect(api.version).toBe(3);
     expect(api.data).toEqual({ nested: { n: 1 } });
-    // Cloned, not the same reference (no live object refs cross the boundary).
     expect(api.data).not.toBe(source);
   });
 
-  test('the page object is frozen (tamper-resistant)', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', { ping: () => 'pong' });
-    expect(Object.isFrozen(page.read('myApi'))).toBe(true);
-  });
-
   test('the page world never holds a reference to the real handler', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
     const realHandler = (): string => 'secret';
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', { ping: realHandler });
-    const api = page.read<{ ping: unknown }>('myApi');
-    // The page-side method is a generated proxy, NOT the real function.
+    const api = exposeToPage<{ ping: unknown }>({ ping: realHandler });
     expect(api.ping).not.toBe(realHandler);
     expect(typeof api.ping).toBe('function');
   });
+
+  test('any value type can be exposed, as in Electron', () => {
+    const doc = new MockDocument();
+    const page = makePageWorld(doc);
+    const bridge = createContextBridge(transport(doc));
+    bridge.exposeInMainWorld('platform', 'darwin');
+    bridge.exposeInMainWorld('isDev', false);
+    bridge.exposeInMainWorld('flags', ['a', 'b']);
+    bridge.exposeInMainWorld('twice', (n: number) => n * 2);
+    expect([page.read('platform'), page.read('isDev'), page.read('flags')]).toEqual([
+      'darwin',
+      false,
+      ['a', 'b'],
+    ]);
+    expect(page.read<(n: number) => number>('twice')(21)).toBe(42);
+  });
 });
 
-describe('cross-world calls', () => {
-  test('a handler slower than any page-side timer still resolves the page promise', async () => {
+describe('functions and promises cross both ways', () => {
+  test('a page callback runs when the preload calls it later, and its result comes back', () => {
+    const doc = new MockDocument();
+    const page = makePageWorld(doc);
+    let stored: ((n: number) => unknown) | undefined;
+    createContextBridge(transport(doc)).exposeInMainWorld('api', {
+      onTick: (callback: (n: number) => unknown) => {
+        stored = callback;
+      },
+    });
+    const seen: number[] = [];
+    page.read<{ onTick: (cb: (n: number) => number) => void }>('api').onTick((n) => {
+      seen.push(n);
+      return n + 1;
+    });
+    expect(stored?.(5)).toBe(6);
+    expect(seen).toEqual([5]);
+  });
+
+  test('a function the preload returns is callable from the page', () => {
+    const listeners = new Set<unknown>();
+    const api = exposeToPage<{ on: (cb: () => void) => () => void; count: () => number }>({
+      on: (callback: unknown) => {
+        listeners.add(callback);
+        return () => listeners.delete(callback);
+      },
+      count: () => listeners.size,
+    });
+    const off = api.on(() => undefined);
+    expect(api.count()).toBe(1);
+    off();
+    expect(api.count()).toBe(0);
+  });
+
+  test('a nested object is copied with its functions called on their own object', () => {
+    const api = exposeToPage<{ ipc: { send: (x: string) => string } }>({
+      ipc: {
+        prefix: 'ipc:',
+        send(this: { prefix: string }, x: string) {
+          return this.prefix + x;
+        },
+      },
+    });
+    expect(api.ipc.send('ping')).toBe('ipc:ping');
+  });
+
+  test('a page promise passed to the preload arrives as a promise that settles with it', async () => {
+    let received: unknown;
+    const api = exposeToPage<{ wait: (p: Promise<string>) => void }>({
+      wait: (promise: unknown) => {
+        received = promise;
+      },
+    });
+    let settle: (value: string) => void = () => undefined;
+    const sent = new Promise<string>((resolve) => {
+      settle = resolve;
+    });
+    api.wait(sent);
+    expect(received).toBeInstanceOf(Promise);
+    expect(received).not.toBe(sent);
+    settle('page value');
+    expect(await (received as Promise<string>)).toBe('page value');
+  });
+
+  test('a promise in the exposed api settles even if it settled before the page attached', async () => {
+    const doc = new MockDocument();
+    makeIsolatedHost(doc)('api', { ready: Promise.resolve('up') });
+    await Bun.sleep(0);
+    const page = makePageWorld(doc);
+    expect(await page.read<{ ready: Promise<string> }>('api').ready).toBe('up');
+  });
+
+  test('a returned promise that settles after page timers fired still settles', async () => {
     const doc = new MockDocument();
     const timers: Array<() => void> = [];
-    const page = makePageWorld(doc, CHANNEL, (fn) => timers.push(fn));
+    const page = makePageWorld(doc, (fn) => timers.push(fn));
     let finish: (value: string) => void = () => undefined;
     createContextBridge(transport(doc)).exposeInMainWorld('api', {
       save: () =>
@@ -199,15 +280,12 @@ describe('cross-world calls', () => {
       fire();
     }
     finish('saved');
-    await expect(call).resolves.toBe('saved');
+    expect(await call).toBe('saved');
   });
 
-  test('a non-cloneable argument rejects at once, naming the call', async () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('api', { on: () => 'registered' });
-    const api = page.read<{ on: (callback: () => void) => Promise<string> }>('api');
-    await expect(api.on(() => undefined)).rejects.toThrow(/api\.on.*cloneable/);
+  test('an argument the bridge cannot copy throws at the call', () => {
+    const api = exposeToPage<{ take: (value: unknown) => void }>({ take: () => undefined });
+    expect(() => api.take(new WeakMap())).toThrow(/could not be cloned/);
   });
 });
 
@@ -221,99 +299,82 @@ describe('resilient host<->page handshake (both orderings)', () => {
     const doc = new MockDocument();
     const expose = makeIsolatedHost(doc);
     expose('myApi', { add: (a: number, b: number) => a + b, version: 9 });
-    // Page stub attaches its listeners AFTER the host already announced once.
     const page = makePageWorld(doc);
     await flush();
-    const api = page.read<{ add: (a: number, b: number) => Promise<number>; version: number }>(
-      'myApi',
-    );
-    expect(api).toBeDefined();
+    const api = page.read<{ add: (a: number, b: number) => number; version: number }>('myApi');
     expect(api.version).toBe(9);
-    await expect(api.add(20, 22)).resolves.toBe(42);
+    expect(api.add(20, 22)).toBe(42);
   });
 
   test('page stub installed BEFORE the host: surface still materialises', async () => {
     const doc = new MockDocument();
-    // Page stub attaches first (and emits ready); the host arrives later.
     const page = makePageWorld(doc);
     const expose = makeIsolatedHost(doc);
     expose('myApi', { add: (a: number, b: number) => a + b, version: 11 });
     await flush();
-    const api = page.read<{ add: (a: number, b: number) => Promise<number>; version: number }>(
-      'myApi',
-    );
-    expect(api).toBeDefined();
+    const api = page.read<{ add: (a: number, b: number) => number; version: number }>('myApi');
     expect(api.version).toBe(11);
-    await expect(api.add(1, 2)).resolves.toBe(3);
+    expect(api.add(1, 2)).toBe(3);
   });
 });
 
 describe('page object hardening', () => {
-  test('nested cloned objects are deep-frozen', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', {
+  test('the exposed object, its nested objects and its functions are frozen', () => {
+    const api = exposeToPage<{ ping: () => string; data: { nested: { n: number } } }>({
+      ping: () => 'pong',
       data: { nested: { n: 1 } },
     });
-    const api = page.read<{ data: { nested: { n: number } } }>('myApi');
-    expect(Object.isFrozen(api.data)).toBe(true);
-    expect(Object.isFrozen(api.data.nested)).toBe(true);
-  });
-
-  test('a typed-array value materialises intact', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', {
-      bytes: new Uint8Array([1, 2]),
-    });
-    expect(page.read<{ bytes: Uint8Array }>('myApi').bytes).toEqual(new Uint8Array([1, 2]));
-  });
-
-  test('a cyclic value materialises with its cycle', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    const tree: { name: string; self?: unknown } = { name: 'root' };
-    tree.self = tree;
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', { tree });
-    const copy = page.read<{ tree: { self: unknown } }>('myApi').tree;
-    expect(copy.self).toBe(copy);
-    expect(Object.isFrozen(copy)).toBe(true);
-  });
-
-  test('the materialised target has a null prototype (no __proto__ trap)', () => {
-    const doc = new MockDocument();
-    const page = makePageWorld(doc);
-    createContextBridge(transport(doc)).exposeInMainWorld('myApi', { ping: () => 'pong' });
-    expect(Object.getPrototypeOf(page.read('myApi'))).toBe(null);
-  });
-
-  test('a forged call to an inherited, unannounced method is refused', async () => {
-    const doc = new MockDocument();
-    const api = Object.assign(Object.create({ secret: () => 'SECRET' }), { ping: () => 'pong' });
-    makeIsolatedHost(doc)('api', api);
-    const replies: unknown[] = [];
-    doc.addEventListener(replyChannel(CHANNEL), (e) => replies.push(e.detail));
-    doc.dispatchEvent({ type: CHANNEL, detail: { callId: 99, key: 'api', method: 'secret' } });
-    await Bun.sleep(0);
-    expect(replies).toEqual([
-      { callId: 99, ok: false, error: 'contextBridge: no method "secret"' },
+    expect([api, api.ping, api.data, api.data.nested].map((v) => Object.isFrozen(v))).toEqual([
+      true,
+      true,
+      true,
+      true,
     ]);
   });
 
-  test('a non-object api is rejected at expose time', () => {
-    const expose = makeIsolatedHost(new MockDocument());
-    for (const api of [false, '1.2', () => 5, [1, 2], null]) {
-      expect(() => expose('api', api as unknown as Record<string, unknown>)).toThrow(
-        /must be an object/,
-      );
-    }
+  test('a typed-array value materialises intact', () => {
+    const api = exposeToPage<{ bytes: Uint8Array }>({ bytes: new Uint8Array([1, 2]) });
+    expect(api.bytes).toEqual(new Uint8Array([1, 2]));
   });
 
-  test('a nested function is rejected at expose time, naming the member', () => {
-    const expose = makeIsolatedHost(new MockDocument());
-    expect(() => expose('api', { ipc: { send: () => undefined } })).toThrow(
-      /"ipc".*nested functions are not supported/,
+  test('a cyclic value is refused at expose time, naming the key', () => {
+    const tree: { name: string; self?: unknown } = { name: 'root' };
+    tree.self = tree;
+    const bridge = createContextBridge(transport(new MockDocument()));
+    expect(() => bridge.exposeInMainWorld('myApi', { tree })).toThrow(/"myApi".*circular/);
+  });
+
+  test('an inherited function never reaches the page', () => {
+    const api = exposeToPage<Record<string, unknown>>(
+      Object.assign(Object.create({ secret: () => 'SECRET' }), { ping: () => 'pong' }),
     );
+    expect(Object.keys(api)).toEqual(['ping']);
+    expect(api['secret']).toBeUndefined();
+  });
+
+  test('a forged call to a function the preload never shared is refused', () => {
+    const doc = new MockDocument();
+    makeIsolatedHost(doc)('api', { ping: () => 'pong' });
+    const replies: unknown[] = [];
+    doc.addEventListener(toPageEvent(CHANNEL), (e) => replies.push(JSON.parse(String(e.detail))));
+    doc.dispatchEvent({
+      type: toIsolatedEvent(CHANNEL),
+      detail: JSON.stringify({ t: 'call', id: 99, fn: 12345, args: [] }),
+    });
+    expect(replies).toEqual([expect.objectContaining({ t: 'reply', id: 99, ok: false })]);
+  });
+
+  test('a __proto__ key in a page argument stays an own property in the preload', () => {
+    let received: object | undefined;
+    const api = exposeToPage<{ take: (value: unknown) => void }>({
+      take: (value: object) => {
+        received = value;
+      },
+    });
+    api.take(JSON.parse('{"__proto__":{"polluted":true}}'));
+    expect(Object.getPrototypeOf(received)).toBe(Object.prototype);
+    expect(Object.keys(received ?? {})).toEqual(['__proto__']);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 
   test('a prototype-pollution member name is rejected at expose time', () => {

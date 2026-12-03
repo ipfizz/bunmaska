@@ -5,7 +5,8 @@ import { type CustomEventCtor, type EventScope, installCrossWorldHost } from './
 // The security contract is the LIMITATIONS block in cross-world-bridge.ts.
 
 export type ContextBridge = {
-  exposeInMainWorld(key: string, api: Record<string, unknown>): void;
+  /** Copy `api` (any value) onto the page's `window[apiKey]`, frozen, its functions proxied. */
+  exposeInMainWorld(apiKey: string, api: unknown): void;
 };
 
 export type ContextBridgeTransport = {

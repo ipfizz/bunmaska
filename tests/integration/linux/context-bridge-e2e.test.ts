@@ -7,7 +7,7 @@ import type { NativeWindow } from '../../../src/main/platform/native';
  * Phase B proof on real GTK4 + WebKitGTK 6.0: a contextBridge surface exposed in
  * the ISOLATED `BunmaskaPreload` world via the REAL
  * `window.__bunmaska.exposeInMainWorld` is callable from the PAGE world via the
- * cross-world DOM channel (Promise), AND the page cannot reach `__bunmaska`. If the
+ * cross-world DOM channel (synchronously), AND the page cannot reach `__bunmaska`. If the
  * isolated host injection regressed, `exposeInMainWorld` would be undefined and
  * this test would time out — so it exercises the actual injected host.
  *
@@ -29,7 +29,7 @@ const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<vo
 };
 
 describe.skipIf(!isLinux)('Linux contextBridge cross-world proxy', () => {
-  test('page calls window.myApi.add (Promise) and cannot see __bunmaska', async () => {
+  test('page calls window.myApi.add synchronously and cannot see __bunmaska', async () => {
     requireGtkDisplay();
 
     const isolatedPreload = [
@@ -73,9 +73,7 @@ describe.skipIf(!isLinux)('Linux contextBridge cross-world proxy', () => {
       '<!doctype html><html><body><script>' +
       "document.dispatchEvent(new CustomEvent('cb-bunmaska-typeof', { detail: typeof window.__bunmaska }));" +
       'if (window.myApi && typeof window.myApi.add === "function") {' +
-      '  window.myApi.add(20, 22).then(function (r) {' +
-      "    document.dispatchEvent(new CustomEvent('cb-result', { detail: { value: r, version: window.myApi.version } }));" +
-      '  });' +
+      "  document.dispatchEvent(new CustomEvent('cb-result', { detail: { value: window.myApi.add(20, 22), version: window.myApi.version } }));" +
       '}' +
       '</script></body></html>';
     contents.loadHTML(html);
