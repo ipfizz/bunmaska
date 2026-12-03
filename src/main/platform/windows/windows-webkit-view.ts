@@ -5,7 +5,7 @@ import type { NativeInputEvent, NativeNavigationEvent } from '../native';
 import { wkRelease, wkString, wkStringToJs, wkUrl, wkUrlToJs } from './webkit-string';
 import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
 import { loadUser32 } from './win32-ffi';
-import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
+import { deliverWindowsInputEvent, heldButtonsAfter } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
 import { netErrorOf } from '../webkit-net-errors';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
@@ -433,7 +433,7 @@ export class WindowsWebView {
   sendInputEvent(event: NativeInputEvent): void {
     const hwnd = loadWebKit2().symbols.WKViewGetWindow(this.#view);
     if (hwnd !== 0n) {
-      postWindowsInputEvent(hwnd, event, this.#heldButtons);
+      deliverWindowsInputEvent(hwnd, event, this.#heldButtons);
     }
     this.#heldButtons = heldButtonsAfter(event, this.#heldButtons);
   }
