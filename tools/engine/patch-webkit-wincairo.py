@@ -123,6 +123,24 @@ def patch_debug_info(opts: Path) -> None:
     opts.write_text(text, encoding="utf-8")
 
 
+THREAD_LOCAL_EXPORT = (
+    "WEBCORE_EXPORT static thread_local unsigned s_count;",
+    "static thread_local unsigned s_count;",
+)
+
+
+def patch_thread_local_export(header: Path) -> None:
+    """clang-cl refuses a dllexport thread_local member (2.54.x WinCairo; upstream 3230087f186e moved it
+    behind an exported accessor). WebCore links into WebKit2.dll, so the export is not needed there."""
+    text = header.read_text(encoding="utf-8")
+    before, after = THREAD_LOCAL_EXPORT
+    if before in text:
+        header.write_text(text.replace(before, after, 1), encoding="utf-8")
+        print(f"  patched: {header.name}: thread_local s_count no longer dllexport")
+    else:
+        print(f"  skipped: {header.name}: no dllexport thread_local s_count (fixed upstream or older)")
+
+
 def main(webkit: Path) -> None:
     gen = webkit / "Source/WebKit/Scripts/generate-serializers.py"
     cml = webkit / "Source/WebKit/CMakeLists.txt"
@@ -131,6 +149,7 @@ def main(webkit: Path) -> None:
         if not p.exists():
             raise SystemExit(f"FATAL: {p} not found; is this a WebKit checkout?")
     patch_debug_info(opts)
+    patch_thread_local_export(webkit / "Source/WebCore/dom/ScriptDisallowedScope.h")
     patch_generator(gen)
     patch_cmake(cml)
 

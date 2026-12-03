@@ -69,7 +69,8 @@ jobs:
       WEBKIT_OUTPUTDIR: C:\wkb
       LLVM_VER: ${{ github.event.inputs.llvm || '20.1.8' }}
       LLVM_DIR: C:\llvm\LLVM-${{ github.event.inputs.llvm || '20.1.8' }}
-      # One full build does not fit the 6 h job cap on a 4-core runner. Every compile goes
+      # One full build does not fit the 6 h job cap on a 4-core runner. Precompiled headers are
+      # off (sccache cannot cache /Yc or /Fp compiles: 1,536 of them in the 2026-12-03 run). Every compile goes
       # through sccache (CMake reads these launcher env vars); a build that runs out of its
       # budget saves the cache and the continue job re-dispatches it to resume from there.
       CMAKE_C_COMPILER_LAUNCHER: sccache
@@ -181,7 +182,7 @@ jobs:
             return $false
           }
           $dll = "$env:WEBKIT_OUTPUTDIR\Release\bin\WebKit2.dll"
-          $inTime = Invoke-Budgeted 'perl' @('Tools/Scripts/build-webkit', '--wincairo', '--release')
+          $inTime = Invoke-Budgeted 'perl' @('Tools/Scripts/build-webkit', '--wincairo', '--release', '--cmakeargs=-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON')
           if ($inTime -and -not (Test-Path $dll)) {
             Write-Host "finishing past the dev-tooling target with ninja -k 0 ..."
             $inTime = Invoke-Budgeted 'ninja' @('-C', "$env:WEBKIT_OUTPUTDIR\Release", '-k', '0')
