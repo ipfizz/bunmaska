@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -55,11 +56,21 @@ describe.skipIf(!isWindows)('the Windows update helper (real cmd and tar)', () =
       const src = join(base, 'src');
       mkdirSync(join(src, bundle), { recursive: true });
       writeFileSync(join(src, bundle, 'v'), 'new');
-      // Stands in for the app: the helper starts it from the swapped-in bundle.
+      // Stands in for the app, and is an exe as apps are: `start` hands a .cmd to `cmd /K`, which
+      // drops the quotes around a path holding `&` or `(` and splits it, while an exe starts as is.
+      const marker = join(base, 'relaunched.json');
       writeFileSync(
-        join(src, bundle, 'relaunch.cmd'),
-        '@echo relaunched>"%~dp0..\\relaunched.txt"\r\n@exit\r\n',
+        join(base, 'stand-in.ts'),
+        "require('node:fs').writeFileSync(process.env.BUNMASKA_TEST_MARKER, JSON.stringify({ cwd: process.cwd(), exe: process.execPath }));\n",
       );
+      const compiled = Bun.spawnSync(
+        [process.execPath, 'build', '--compile', 'stand-in.ts', '--outfile', 'relaunch.exe'],
+        { cwd: base },
+      );
+      if (compiled.exitCode !== 0) {
+        throw new Error(`could not compile the stand-in app: ${compiled.stderr.toString()}`);
+      }
+      renameSync(join(base, 'relaunch.exe'), join(src, bundle, 'relaunch.exe'));
       const tar = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
       expect(Bun.spawnSync([tar, '-cf', '..\\up.tar', '.'], { cwd: src }).exitCode).toBe(0);
       const stage = join(base, 'stage 100% & 日本');
@@ -71,16 +82,18 @@ describe.skipIf(!isWindows)('the Windows update helper (real cmd and tar)', () =
 
       // Run in the foreground with its output kept: the app it waits for has already exited, so a
       // failure shows the exact cmd line that broke instead of a silent timeout.
+      // The relaunched app inherits this environment, so it finds the marker path here.
+      const env = { ...process.env, BUNMASKA_TEST_MARKER: marker };
       const helper = Bun.spawnSync(windowsHelperArgv(), {
         cwd: stage,
         env: {
-          ...process.env,
+          ...env,
           ...windowsHelperEnv({
             pid: exited.pid,
             tarPath: join(stage, 'update.tar'),
             installRoot: root,
             bundleDirName: bundle,
-            exeName: 'relaunch.cmd',
+            exeName: 'relaunch.exe',
           }),
         },
       });
@@ -89,23 +102,26 @@ describe.skipIf(!isWindows)('the Windows update helper (real cmd and tar)', () =
         throw new Error(`the helper did not swap the bundle (exit ${helper.exitCode}):\n${output}`);
       }
 
-      const marker = join(parent, 'relaunched.txt');
       try {
-        await waitForFile(marker, 15_000);
+        await waitForFile(marker, 30_000);
       } catch (error) {
-        // Tell "start never launched it" from "the stand-in cannot write under these characters".
-        const direct = Bun.spawnSync(['cmd.exe', '/d', '/c', join(root, 'relaunch.cmd')]);
+        // Tell "start never launched it" from "the stand-in cannot run from this folder".
+        const direct = Bun.spawnSync([join(root, 'relaunch.exe')], { env });
         throw new Error(
-          `relaunch marker missing; running the stand-in directly ${existsSync(marker) ? 'wrote it' : 'did not write it either'} (exit ${direct.exitCode}: ${direct.stderr.toString()})\nhelper output:\n${output}`,
+          `the relaunched app never wrote its marker; started directly it ${existsSync(marker) ? 'did' : 'did not either'} (exit ${direct.exitCode}: ${direct.stderr.toString()})\nhelper output:\n${output}`,
           { cause: error },
         );
       }
-      expect(readFileSync(join(root, 'v'), 'utf8')).toBe('new');
+      // Compared resolved and lowercased: the runner's temp dir may be an 8.3 short name.
+      const same = (path: string): string => realpathSync(path).toLowerCase();
+      const launched = JSON.parse(readFileSync(marker, 'utf8')) as { cwd: string; exe: string };
+      expect(same(launched.exe)).toBe(same(join(root, 'relaunch.exe')));
+      expect(same(launched.cwd)).toBe(same(root));
       const { staging, old } = swapDirs(root, exited.pid);
       expect([existsSync(staging), existsSync(old)]).toEqual([false, false]);
       expect(existsSync(join(stage, 'update.tar'))).toBe(false);
     } finally {
       await removeTree(base);
     }
-  }, 60_000);
+  }, 120_000);
 });
