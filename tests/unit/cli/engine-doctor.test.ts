@@ -56,6 +56,13 @@ describe('doctor', () => {
     expect(`${c.text()}\n${c.err.join('\n')}`).toContain(`pins ${blink} (Blink)`);
   });
 
+  test('a missing Blink pin points at the Blink build tool, not the WebKit feed', async () => {
+    const blink = `cef-154.0.28-154.0.8037.58-bunmaska1-${HOST}`;
+    const c = capture(makeTmpDir(), { engine: { webkit: blink } });
+    expect(await runDoctor('.', c.deps)).toBe(1);
+    expect(c.err.join('\n')).toContain('build-cef-engine.ts');
+  });
+
   test('a bare version pin says builds bake system (exit 0)', async () => {
     const c = capture(makeTmpDir(), { engine: { webkit: '2.52.4' } });
     expect(await runDoctor('.', c.deps)).toBe(0);

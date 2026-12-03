@@ -76,6 +76,18 @@ describe('the Blink (cef) engine pin', () => {
     expect(typeof app.setUserDataPath).toBe('function');
   });
 
+  test('a refused Blink pin throws instead of starting the WebKit backend', () => {
+    setPlatform('darwin');
+    const refused: EngineResolution = {
+      mode: 'system',
+      refusal: 'bunmaska: no Blink',
+      warnings: [],
+    };
+    expect(() => createNativeApplication(refused)).toThrow(
+      expect.objectContaining({ code: 'ERR_ENGINE_MISSING', message: 'bunmaska: no Blink' }),
+    );
+  });
+
   test('fails loudly off macOS instead of loading it', () => {
     setPlatform('linux');
     expect(() => createNativeApplication(cefPin)).toThrow(UnsupportedPlatformError);

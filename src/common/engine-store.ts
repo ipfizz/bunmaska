@@ -5,9 +5,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import { isEngineId } from './engine-id';
+import { type EngineOs, type EngineRef, isEngineId } from './engine-id';
 import { LOCK_FILE } from './engine-lock';
 import { BunmaskaError } from './errors';
+import type { Arch } from './platform';
 
 export const INSTALLATION_COMPLETE = 'INSTALLATION_COMPLETE';
 /** The dir beside the executable that `build --embed-engine` copies an engine into. */
@@ -58,6 +59,27 @@ export const markerPath = (root: string, id: string): string =>
   join(root, id, INSTALLATION_COMPLETE);
 
 export const isInstalled = (root: string, id: string): boolean => existsSync(markerPath(root, id));
+
+/**
+ * Why a Blink pin for this OS cannot run here, else `undefined`. Blink never falls back to WebKit
+ * (an app pins it for Chromium-only APIs, D048); a pin for another OS warns like any other.
+ */
+export const blinkPinProblem = (
+  id: string,
+  ref: EngineRef,
+  host: { readonly os: EngineOs; readonly arch: Arch },
+  installed: boolean,
+): string | undefined => {
+  if (ref.engine !== 'cef' || ref.os !== host.os) {
+    return undefined;
+  }
+  if (ref.arch !== host.arch) {
+    return `the Blink engine ${id} is built for ${ref.os}-${ref.arch}, not this ${host.os}-${host.arch} machine, and Blink never falls back to WebKit`;
+  }
+  return installed
+    ? undefined
+    : `the Blink engine ${id} is not installed, and Blink never falls back to WebKit; build it with tools/engine/build-cef-engine.ts from a bunmaska checkout, then run bunmaska engine install <its dir>`;
+};
 
 /** The installed (marker-complete) engine ids in the store, sorted. */
 export const listInstalled = (root: string): string[] => {

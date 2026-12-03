@@ -1,4 +1,4 @@
-import { UnsupportedPlatformError } from '../../common/errors';
+import { BunmaskaError, UnsupportedPlatformError } from '../../common/errors';
 import { currentPlatform, type Platform } from '../../common/platform';
 import { type EngineResolution, prepareEngineForLoad, resolveEngine } from '../engine/resolve';
 import { createCefApplication } from './cef/cef-backend';
@@ -63,6 +63,9 @@ import { windowsTrayBackend } from './windows/windows-tray';
 export const createNativeApplication = (
   engine: EngineResolution = resolveEngine(),
 ): NativeApplication => {
+  if (engine.refusal !== undefined) {
+    throw new BunmaskaError(engine.refusal, { code: 'ERR_ENGINE_MISSING' });
+  }
   const platform = currentPlatform();
   if (platform === 'macos') {
     prepareEngineForLoad(engine, (text) => process.stderr.write(text));

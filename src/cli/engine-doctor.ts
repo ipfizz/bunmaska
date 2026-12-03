@@ -1,7 +1,7 @@
 // `bunmaska doctor`: the runtime, the store and how this machine treats the project's pin.
 
 import { type EngineFamily, parseEngineId } from '../common/engine-id';
-import { listInstalled } from '../common/engine-store';
+import { blinkPinProblem, listInstalled } from '../common/engine-store';
 import { currentArch, currentPlatform } from '../common/platform';
 import { configPin, type EngineCommandDeps, failed, pinState } from './engine-command';
 
@@ -32,6 +32,19 @@ const doctor = async (target: string | undefined, deps: EngineCommandDeps): Prom
     state === 'system' || state === 'bare'
       ? `pins ${pin}`
       : `pins ${pin} (${FAMILY_NAMES[parseEngineId(pin).engine]})`;
+  const problem =
+    state === 'foreign' || state === 'missing'
+      ? blinkPinProblem(
+          pin,
+          parseEngineId(pin),
+          { os: currentPlatform(), arch: currentArch() },
+          false,
+        )
+      : undefined;
+  if (problem !== undefined) {
+    deps.err(`  project:   ${pinned}: ${problem}`);
+    return 1;
+  }
   switch (state) {
     case 'system':
       deps.out('  project:   system web engine (no pin)');

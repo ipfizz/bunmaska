@@ -9,6 +9,7 @@ import { type Arch, currentArch, currentPlatform, type Platform } from '../../co
 import { isCompiledEntry } from '../api/app-environment';
 import { linkApp } from '../../common/engine-links';
 import {
+  blinkPinProblem,
   engineDir,
   enginesPath,
   INSTALLATION_COMPLETE,
@@ -28,6 +29,8 @@ export type EngineResolution = {
   readonly root?: string;
   /** Non-fatal warnings to surface on stderr (e.g. a broken pin fell back). */
   readonly warnings: readonly string[];
+  /** Set when launch must fail instead of running another engine (a Blink pin, D048). */
+  readonly refusal?: string;
 };
 
 export type ResolveDeps = {
@@ -77,7 +80,7 @@ const defaultReadBakedId = (env: StoreEnv): string | null => {
   return null;
 };
 
-/** The engine to load; a bad or foreign pin degrades to `system` with a warning, never a throw. */
+/** The engine to load; a bad or foreign pin degrades to `system` with a warning, a Blink one refuses. */
 export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
   const packaged = deps.packaged ?? isCompiledEntry(Bun.main);
   // BUNMASKA_* engine vars are dev and test hatches (D041). A shipped app honouring them would
@@ -112,6 +115,13 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
+  const root = deps.enginesRoot ?? enginesPath(packaged ? { HOME: accountHome() } : env);
+  const dir = engineDir(root, id);
+  const installed = pin.kind === 'usable' && exists(join(dir, INSTALLATION_COMPLETE));
+  const refusal = blinkPinProblem(id, pin.ref, host, installed);
+  if (refusal !== undefined) {
+    return { mode: 'system', id, refusal: `bunmaska: ${refusal}.`, warnings: [] };
+  }
   if (pin.kind === 'foreign') {
     return {
       mode: 'system',
@@ -121,10 +131,7 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
-
-  const root = deps.enginesRoot ?? enginesPath(packaged ? { HOME: accountHome() } : env);
-  const dir = engineDir(root, id);
-  if (!exists(join(dir, INSTALLATION_COMPLETE))) {
+  if (!installed) {
     return {
       mode: 'system',
       warnings: [

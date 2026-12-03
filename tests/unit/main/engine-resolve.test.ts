@@ -146,6 +146,31 @@ describe('resolveEngineWith', () => {
     expect(slash(r.libDir ?? '')).toBe(`${ROOT}/${cef}/lib`);
   });
 
+  test('a Blink pin that is not installed refuses instead of running WebKit', () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({
+      env: { BUNMASKA_ENGINE_ID: cef },
+      host: { os: 'macos', arch: 'arm64' },
+      exists: () => false,
+    });
+    expect(r.family).toBeUndefined();
+    expect(r.refusal).toContain(`${cef} is not installed`);
+    expect(r.refusal).toContain('build-cef-engine.ts');
+  });
+
+  test("a Blink pin for this OS's other arch refuses too", () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({ env: { BUNMASKA_ENGINE_ID: cef }, host: { os: 'macos', arch: 'x64' } });
+    expect(r.refusal).toContain('built for macos-arm64, not this macos-x64 machine');
+  });
+
+  test("another OS's Blink pin still falls back with a warning, as its build does", () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({ env: { BUNMASKA_ENGINE_ID: cef } });
+    expect(r.refusal).toBeUndefined();
+    expect(r.warnings.join(' ')).toContain('macos-arm64');
+  });
+
   test('BUNMASKA_ENGINE_ID wins over its BUNMASKA_WEBKIT_ID alias', () => {
     const other = 'webkitgtk-6.0-2.46.0-bunmaska1-linux-x64';
     const r = resolve({ env: { BUNMASKA_ENGINE_ID: other, BUNMASKA_WEBKIT_ID: ID } });

@@ -9,7 +9,8 @@ import {
   configChannel,
   rendererOutDir,
 } from '../common/config-schema';
-import { parseEngineId } from '../common/engine-id';
+import { classifyPin, parseEngineId } from '../common/engine-id';
+import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import { buildLinuxApp, resolveBuildEngineId } from './build-linux';
@@ -35,7 +36,7 @@ import { buildRenderer } from './renderer-build';
 import { runEngine } from './engine-command';
 import { runDoctor } from './engine-doctor';
 import { linkApp } from '../common/engine-links';
-import { engineDir, enginesPath, isInstalled } from '../common/engine-store';
+import { blinkPinProblem, engineDir, enginesPath, isInstalled } from '../common/engine-store';
 import { runInit } from './init';
 import { runKeygen } from './keygen';
 import { notarizeApp } from './notarize';
@@ -226,6 +227,15 @@ const resolveProjectEngine = (
  * names: an inherited BUNMASKA_ENGINE_ID would otherwise outrank the alias.
  */
 const launchEngineEnv = (config: BunmaskaConfig, command: string): Record<string, string> => {
+  const pin = config.engine?.webkit;
+  const host = { os: currentPlatform(), arch: currentArch() };
+  const pinClass = pin === undefined ? undefined : classifyPin(pin, host);
+  if (pin !== undefined && (pinClass?.kind === 'usable' || pinClass?.kind === 'foreign')) {
+    const problem = blinkPinProblem(pin, pinClass.ref, host, isInstalled(enginesPath(), pin));
+    if (problem !== undefined) {
+      throw new BunmaskaError(`bunmaska ${command}: ${problem}.`, { code: 'ERR_ENGINE_MISSING' });
+    }
+  }
   const { engineId } = resolveProjectEngine(config, command);
   return engineId === 'system'
     ? {}
@@ -251,12 +261,15 @@ const runBuild = async (
     );
     return 1;
   }
-  const macPin = resolveBuildEngineId(config.engine?.webkit, { os: 'macos', arch: currentArch() });
-  if (target === 'macos' && macPin !== 'system' && parseEngineId(macPin).engine === 'cef') {
+  const targetPin = resolveBuildEngineId(config.engine?.webkit, {
+    os: target,
+    arch: target === 'windows' ? 'x64' : currentArch(),
+  });
+  if (targetPin !== 'system' && parseEngineId(targetPin).engine === 'cef') {
     // ponytail: packaged Blink waits on helper signing + the entitlements audit (D048 phase 2).
     err(
-      `bunmaska build: the Blink engine ${macPin} runs under dev and run only so far; the .app ` +
-        'would ship the system WebKit instead. Remove the pin to build.',
+      `bunmaska build: the Blink engine ${targetPin} runs under dev and run only so far, so a ` +
+        `${target} build cannot ship it. Remove the pin to build.`,
     );
     return 1;
   }

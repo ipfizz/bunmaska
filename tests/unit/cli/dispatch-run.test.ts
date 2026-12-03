@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatch } from '../../../src/cli/index';
@@ -19,26 +19,38 @@ afterEach(() => {
 
 const runWithPin = async (
   webkit: string,
+  fillStore: (store: string) => void = () => undefined,
 ): Promise<{ env: Readonly<Record<string, string>> | undefined; stderr: string }> => {
   dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-run-'));
   writeFileSync(
     join(dir, 'bunmaska.config.ts'),
     `export default { engine: { webkit: '${webkit}' } };\n`,
   );
+  fillStore(join(dir, 'store'));
   process.chdir(dir);
+  const savedStore = process.env['BUNMASKA_ENGINES_PATH'];
+  process.env['BUNMASKA_ENGINES_PATH'] = join(dir, 'store');
   let env: Readonly<Record<string, string>> | undefined;
-  const streams = await captureStdio(async () => {
-    await dispatch(
-      { kind: 'run', entry: 'app.ts', args: [] },
-      {
-        runApp: async (_entry, _args, deps) => {
-          env = deps?.extraEnv;
-          return 0;
+  try {
+    const streams = await captureStdio(async () => {
+      await dispatch(
+        { kind: 'run', entry: 'app.ts', args: [] },
+        {
+          runApp: async (_entry, _args, deps) => {
+            env = deps?.extraEnv;
+            return 0;
+          },
         },
-      },
-    );
-  });
-  return { env, stderr: streams.err.join('') };
+      );
+    });
+    return { env, stderr: streams.err.join('') };
+  } finally {
+    if (savedStore === undefined) {
+      delete process.env['BUNMASKA_ENGINES_PATH'];
+    } else {
+      process.env['BUNMASKA_ENGINES_PATH'] = savedStore;
+    }
+  }
 };
 
 describe('dispatch run forwards the engine pin', () => {
@@ -57,6 +69,59 @@ describe('dispatch run forwards the engine pin', () => {
     const arch = currentArch() === 'x64' ? 'arm64' : 'x64';
     const { env } = await runWithPin(`webkit-2-2.52.4-bunmaska1-${currentPlatform()}-${arch}`);
     expect(env).toEqual({});
+  });
+});
+
+describe('dispatch run with a Blink pin', () => {
+  const blink = (arch: string = currentArch()) =>
+    `cef-154.0.28-154.0.8037.58-bunmaska1-${currentPlatform()}-${arch}`;
+
+  test('refuses to launch an uninstalled Blink engine as WebKit', async () => {
+    const { env, stderr } = await runWithPin(blink());
+    expect(env).toBeUndefined();
+    expect(stderr).toContain(`bunmaska run: the Blink engine ${blink()} is not installed`);
+  });
+
+  test("refuses this OS's Blink engine built for the other arch", async () => {
+    const other = blink(currentArch() === 'x64' ? 'arm64' : 'x64');
+    const { env, stderr } = await runWithPin(other);
+    expect(env).toBeUndefined();
+    expect(stderr).toContain(`the Blink engine ${other} is built for`);
+  });
+
+  test('forwards an installed Blink engine', async () => {
+    const { env } = await runWithPin(blink(), (store) => {
+      mkdirSync(join(store, blink()), { recursive: true });
+      writeFileSync(join(store, blink(), 'INSTALLATION_COMPLETE'), '');
+    });
+    expect(env).toEqual({ BUNMASKA_ENGINE_ID: blink(), BUNMASKA_WEBKIT_ID: blink() });
+  });
+});
+
+describe('dispatch build with a Blink pin', () => {
+  test('refuses a Linux build that would bake a Blink engine', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-build-'));
+    const pin = `cef-154.0.28-154.0.8037.58-bunmaska1-linux-${currentArch()}`;
+    writeFileSync(
+      join(dir, 'bunmaska.config.ts'),
+      `export default { engine: { webkit: '${pin}' } };\n`,
+    );
+    process.chdir(dir);
+    let built = false;
+    let code: number | undefined;
+    await captureStdio(async () => {
+      code = await dispatch(
+        { kind: 'build', entry: 'app.ts', options: { target: 'linux' } },
+        {
+          buildLinux: async () => {
+            built = true;
+            return { appDir: '', tarball: '', deb: '' };
+          },
+        },
+      );
+    });
+    expect(code).toBe(1);
+    expect(built).toBe(false);
   });
 });
 
