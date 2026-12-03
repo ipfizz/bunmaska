@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { classifyPin, type EngineFamily } from '../../common/engine-id';
 import { isBunCli } from '../../common/preload-bundle';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../../common/platform';
+import { linkApp } from '../../common/engine-links';
 import {
   engineDir,
   enginesPath,
   INSTALLATION_COMPLETE,
-  linkApp,
   type StoreEnv,
 } from '../../common/engine-store';
 

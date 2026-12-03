@@ -84,6 +84,16 @@ export const parseEngineId = (id: string): EngineRef => {
   };
 };
 
+/** Whether `id` parses as an engine-id; `system` never does. */
+export const isEngineId = (id: string): boolean => {
+  try {
+    parseEngineId(id);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** How a pin applies to a machine; `malformed` includes a bare version (`2.52.4`). */
 export type PinClass =
   | { readonly kind: 'system' }

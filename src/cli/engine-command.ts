@@ -3,6 +3,7 @@ import {
   classifyPin,
   compareEngineIds,
   type EngineFamily,
+  isEngineId,
   isSystemEngine,
   parseEngineId,
 } from '../common/engine-id';
@@ -17,15 +18,9 @@ import {
   installFromUrl,
 } from './engine-remote';
 import { resolveEnginePublicKey } from './engine-signature';
-import {
-  gc,
-  type InstallResult,
-  installFromDir,
-  isInstalled,
-  listInstalled,
-  readLinks,
-  verifyEngine,
-} from '../common/engine-store';
+import { type InstallResult, installFromDir } from '../common/engine-install';
+import { gc, readLinks } from '../common/engine-links';
+import { isInstalled, listInstalled, verifyEngine } from '../common/engine-store';
 
 export type EngineCommandDeps = {
   /** The engine store root (the `webkit/` dir). */
@@ -146,19 +141,6 @@ const runWhich = async (target: string | undefined, deps: EngineCommandDeps): Pr
 const installedMessage = (result: InstallResult): string =>
   result.installed ? `installed ${result.id}` : `${result.id} is already installed (nothing to do)`;
 
-/** True for a bare, well-formed engine-id (not `system`, not a path, not a URL). */
-const isBareEngineId = (source: string): boolean => {
-  if (isSystemEngine(source)) {
-    return false;
-  }
-  try {
-    parseEngineId(source);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const runInstall = async (source: string, deps: EngineCommandDeps): Promise<number> => {
   const isUrl = /^https?:\/\//.test(source);
   // A local dir wins over feed routing (even one named like an engine-id), and a
@@ -168,7 +150,7 @@ const runInstall = async (source: string, deps: EngineCommandDeps): Promise<numb
     deps.out(installedMessage(await install(deps.root, source)));
     return 0;
   }
-  if (!isUrl && !isBareEngineId(source)) {
+  if (!isUrl && !isEngineId(source)) {
     deps.err(
       `bunmaska engine install: ${JSON.stringify(source)} is neither a local engine directory, an ` +
         'engine-id, nor an http(s) feed URL. Pass a built engine dir, an engine-id, or a .tar.zst URL.',
