@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { dlopen, FFIType, type Pointer } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
 import { cstr } from '../../../src/main/platform/cstr';
+import { loadGlibFFI } from '../../../src/main/platform/linux/glib-ffi';
+import { readBoolean } from '../../../src/main/platform/linux/gvariant';
 import {
   getCurrentAppMenu,
   getMenuEntry,
@@ -95,6 +98,50 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
     gio.symbols.g_action_group_activate_action(asPtr(rewired?.group ?? 0n), cstr(roleAction), null);
     expect(roles).toEqual(['copy']);
     expect(getMenuEntry(copy)).toBeUndefined();
+  });
+
+  test("a checkbox click moves the real action's check mark to the item's new state", () => {
+    setBindingsForTesting(undefined);
+    let checked = false;
+    const handle = linuxMenuRealizer.realize([
+      {
+        label: 'Wrap',
+        type: 'checkbox',
+        enabled: true,
+        checked,
+        isChecked: () => checked,
+        onClick: () => {
+          checked = !checked;
+        },
+      },
+    ]);
+    const entry = getMenuEntry(handle);
+    const name = cstr(entry?.actionNames[0] ?? '');
+    const group = Number(entry?.group ?? 0n) as unknown as Pointer;
+    const gio = dlopen('libgio-2.0.so.0', {
+      g_action_group_get_action_state: {
+        args: [FFIType.pointer, FFIType.cstring],
+        returns: FFIType.pointer,
+      },
+    }).symbols;
+    const stateNow = (): boolean | null => {
+      const state = gio.g_action_group_get_action_state(group, name) as Pointer | null;
+      if (state === null) {
+        return null;
+      }
+      const glib = loadGlibFFI().symbols;
+      try {
+        return glib.g_variant_get_type_string(state)?.toString() === 'b'
+          ? readBoolean(state)
+          : null;
+      } finally {
+        glib.g_variant_unref(state);
+      }
+    };
+    expect(stateNow()).toBe(false);
+    loadGMenuFFI().symbols.g_action_group_activate_action(group, name, null);
+    expect(checked).toBe(true);
+    expect(stateNow()).toBe(true);
   });
 
   test.skipIf(!hasDisplay)(
