@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { UpdateManifest } from '../../../../src/common/manifest';
 import type { StagedUpdate } from '../../../../src/main/api/update-feed';
 import {
@@ -18,6 +18,7 @@ import {
   buildCmdInstallScript,
   buildShInstallScript,
   deriveInstallRoot,
+  installOnce,
   installStagedUpdate,
   type InstallerDeps,
   shQuote,
@@ -163,8 +164,7 @@ describe('buildShInstallScript', () => {
       try {
         await waitForFile(run.relaunched);
         expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('new');
-        expect(existsSync(`${run.root}.update-old`)).toBe(false);
-        expect(existsSync(`${run.root}.update-staging`)).toBe(false);
+        expect(readdirSync(dirname(run.root)).filter((n) => n.includes('.update-'))).toEqual([]);
       } finally {
         run.cleanup();
       }
@@ -178,7 +178,7 @@ describe('buildShInstallScript', () => {
       try {
         await waitForFile(run.relaunched);
         expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('old');
-        expect(existsSync(`${run.root}.update-staging`)).toBe(false);
+        expect(readdirSync(dirname(run.root)).filter((n) => n.includes('.update-'))).toEqual([]);
       } finally {
         run.cleanup();
       }
@@ -373,4 +373,35 @@ describe('assertSwappable', () => {
       }
     },
   );
+});
+
+describe('installOnce', () => {
+  test('spawns one helper per process: a later call, after a vetoed quit, only quits again', () => {
+    const installs: string[] = [];
+    const quits: number[] = [];
+    const install = installOnce(
+      (s) => installs.push(s.manifest.version),
+      () => quits.push(1),
+    );
+    install(staged());
+    install(staged());
+    expect(installs).toEqual(['2.0.0']);
+    expect(quits).toHaveLength(1);
+  });
+
+  test('retries the helper when the first attempt refused to swap', () => {
+    let attempts = 0;
+    const install = installOnce(
+      () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('read-only volume');
+        }
+      },
+      () => undefined,
+    );
+    expect(() => install(staged())).toThrow('read-only volume');
+    install(staged());
+    expect(attempts).toBe(2);
+  });
 });

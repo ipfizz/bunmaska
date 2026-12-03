@@ -74,12 +74,19 @@ export type ShInstallSpec = {
   readonly relaunchArgv: readonly string[];
 };
 
+/** The helper's sibling dirs, named for the quitting app's pid so two helpers never share one. */
+export const swapDirs = (installRoot: string, pid: number) => ({
+  staging: `${installRoot}.update-staging-${pid}`,
+  old: `${installRoot}.update-old-${pid}`,
+});
+
 /** Generate the POSIX helper: wait for the pid, extract, rename-swap, relaunch. */
 export const buildShInstallScript = (spec: ShInstallSpec): string => {
+  const dirs = swapDirs(spec.installRoot, spec.pid);
   const root = shQuote(spec.installRoot);
-  const staging = shQuote(`${spec.installRoot}.update-staging`);
-  const old = shQuote(`${spec.installRoot}.update-old`);
-  const fresh = shQuote(`${spec.installRoot}.update-staging/${spec.bundleDirName}`);
+  const staging = shQuote(dirs.staging);
+  const old = shQuote(dirs.old);
+  const fresh = shQuote(`${dirs.staging}/${spec.bundleDirName}`);
   const tar = shQuote(spec.tarPath);
   const relaunch = spec.relaunchArgv.map(shQuote).join(' ');
   return [
@@ -243,18 +250,39 @@ export const spawnDetachedScript = (argv: readonly string[]): void => {
   Bun.spawn([...argv], { stdio: ['ignore', 'ignore', 'ignore'], detached: true }).unref();
 };
 
-/** The production default installer behind `autoUpdater.quitAndInstall`. */
-export const defaultInstall = (staged: StagedUpdate): void => {
-  installStagedUpdate(staged, {
-    execPath: () => process.execPath,
-    os: currentPlatform,
-    pid: () => process.pid,
-    writeScript: (path, text) => {
-      writeFileSync(path, text);
-      chmodSync(path, 0o755);
-    },
-    spawnDetached: spawnDetachedScript,
-    quit: () => app.quit(),
-    assertSwappable,
-  });
+/**
+ * One helper per process: after a vetoed quit a later call (a periodic check, a second click)
+ * only asks to quit again. A second helper would swap the same install root as the first.
+ */
+export const installOnce = (
+  install: (staged: StagedUpdate) => void,
+  quit: () => void,
+): ((staged: StagedUpdate) => void) => {
+  let spawned = false;
+  return (staged) => {
+    if (spawned) {
+      quit();
+      return;
+    }
+    install(staged);
+    spawned = true;
+  };
 };
+
+/** The production default installer behind `autoUpdater.quitAndInstall`. */
+export const defaultInstall = installOnce(
+  (staged) =>
+    installStagedUpdate(staged, {
+      execPath: () => process.execPath,
+      os: currentPlatform,
+      pid: () => process.pid,
+      writeScript: (path, text) => {
+        writeFileSync(path, text);
+        chmodSync(path, 0o755);
+      },
+      spawnDetached: spawnDetachedScript,
+      quit: () => app.quit(),
+      assertSwappable,
+    }),
+  () => app.quit(),
+);
