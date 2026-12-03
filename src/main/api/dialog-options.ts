@@ -43,7 +43,7 @@ export type MessageBoxOptions = MessageBoxSyncOptions & {
 export type MessageBoxReturnValue = {
   /** Index into `buttons`. */
   readonly response: number;
-  /** The checkbox's state; `false` without one, and off macOS. */
+  /** The checkbox's state; `false` without one. Linux shows none and answers the state passed in. */
   readonly checkboxChecked: boolean;
 };
 

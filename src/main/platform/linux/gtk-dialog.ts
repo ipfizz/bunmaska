@@ -3,6 +3,7 @@ import { FFIError } from '../../../common/errors';
 import type { DialogBackend, MessageBoxSpec } from '../services';
 import { cstr } from '../cstr';
 import { runAsyncReady, runReadyBlocking } from './gasync';
+import { loadGioFFI } from './gio-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkDialogFFI } from './gtk-dialog-ffi';
 import { openDialogRun, saveDialogRun } from './gtk-file-dialog';
@@ -95,21 +96,40 @@ const messageBoxRun = (spec: MessageBoxSpec): DialogRun<number> => {
   if (inRange(spec.cancelId)) {
     gtk.symbols.gtk_alert_dialog_set_cancel_button(dialog, spec.cancelId);
   }
+  // A cancelled cancellable closes the box, and choose_finish then reads as Escape.
+  const gio = loadGioFFI().symbols;
+  const cancellable = spec.signal === undefined ? null : gio.g_cancellable_new();
+  const abort = (): void => {
+    if (cancellable !== null) {
+      gio.g_cancellable_cancel(cancellable);
+    }
+  };
+  spec.signal?.addEventListener('abort', abort, { once: true });
   return {
-    start: (cbPtr) => gtk.symbols.gtk_alert_dialog_choose(dialog, null, null, cbPtr, null),
+    start: (cbPtr) => gtk.symbols.gtk_alert_dialog_choose(dialog, null, cancellable, cbPtr, null),
     settle: (result) =>
       settleChoose({
         result,
         cancelId: spec.cancelId,
         finish: (r) => gtk.symbols.gtk_alert_dialog_choose_finish(dialog, r, null),
       }),
-    dispose: () => gobject.symbols.g_object_unref(dialog),
+    dispose: () => {
+      spec.signal?.removeEventListener('abort', abort);
+      if (cancellable !== null) {
+        gobject.symbols.g_object_unref(cancellable);
+      }
+      gobject.symbols.g_object_unref(dialog);
+    },
   };
 };
 
 export const linuxDialogBackend: DialogBackend = {
+  // GtkAlertDialog can show no checkbox, so it keeps the state the app passed in.
   showMessageBox: (spec) =>
-    showAsync(messageBoxRun(spec)).then((response) => ({ response, checkboxChecked: false })),
+    showAsync(messageBoxRun(spec)).then((response) => ({
+      response,
+      checkboxChecked: spec.checkboxChecked === true,
+    })),
   showOpenDialog: (spec) => showAsync(openDialogRun(spec)),
   showSaveDialog: (spec) => showAsync(saveDialogRun(spec)),
   showMessageBoxSync: (spec) => showBlocking(messageBoxRun(spec)),

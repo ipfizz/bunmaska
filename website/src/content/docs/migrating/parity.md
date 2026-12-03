@@ -193,7 +193,8 @@ Open, save, message and error dialogs work on all three, in both Electron forms:
 - **macOS:** pass a window as the first argument and the dialog is a sheet on it, as in Electron. While a sheet or a window-less open or save panel is up, your main process keeps running. A message box without a window, `showErrorBox` and the `*Sync` forms wait for the user, as Electron's do.
 - **Linux and Windows:** a window passed first is accepted but ignored: the dialog opens as a separate window.
 - **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
-- **Linux and Windows:** `title`, `buttonLabel`, `showHiddenFiles` and the message box checkbox are accepted but not shown yet; on macOS they work.
+- **Linux:** file dialogs take `title` and `buttonLabel`. `showHiddenFiles` is GTK's own Ctrl+H toggle, and a message box shows no title or checkbox, because GTK's alert dialog has neither; `checkboxChecked` comes back as you passed it. `signal` closes any message box.
+- **Windows:** `title`, `buttonLabel`, `showHiddenFiles` and the message box checkbox are accepted but not shown yet; on macOS they work.
 - **Linux:** a message box's `type` (`info`, `warning`, `error` and so on) has no effect, because GTK's alert dialog has no severity icon.
 - **Windows:** message boxes can only show Windows' standard buttons, so your labels are replaced.
   - One button shows OK.
