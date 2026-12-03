@@ -163,6 +163,7 @@ describe('autoUpdater.checkForUpdates', () => {
 
   test('emits update-available and returns the result for a newer version', async () => {
     const h = makeUpdater({}, '2.0.0');
+    h.updater.autoDownload = false;
     h.updater.setFeedURL('https://feed');
     const result = await h.updater.checkForUpdates();
     expect(result?.updateInfo).toEqual({ version: '2.0.0', releaseName: 'My App' });
@@ -350,6 +351,64 @@ describe('autoUpdater.downloadUpdate', () => {
     await h.updater.checkForUpdates();
     await expect(h.updater.downloadUpdate()).rejects.toThrow(/exceeds|limit/i);
     expect(fetched).toBe(false); // rejected before spending the download
+  });
+});
+
+describe('autoUpdater downloads like Electron', () => {
+  const downloaded = (h: Harness) =>
+    new Promise<unknown[]>((resolve) =>
+      h.updater.once('update-downloaded', (...args) => resolve(args)),
+    );
+
+  test("downloads on its own after update-available and passes Electron's arguments", async () => {
+    const h = makeUpdater({});
+    h.updater.setFeedURL(FEED);
+    const args = downloaded(h);
+    await h.updater.checkForUpdates();
+    const [event, releaseNotes, releaseName, releaseDate, updateURL] = await args;
+    expect(event).toEqual({ version: '2.0.0', releaseName: 'My App' });
+    expect([releaseNotes, releaseName, updateURL]).toEqual([
+      '',
+      'My App',
+      'https://feed/my-app-stable-macos-arm64.tar.zst',
+    ]);
+    expect(releaseDate).toBeInstanceOf(Date);
+  });
+
+  test('with autoDownload off, nothing downloads until downloadUpdate()', async () => {
+    let fetches = 0;
+    const h = makeUpdater({
+      fetchBytes: async () => {
+        fetches += 1;
+        return ARTIFACT;
+      },
+    });
+    h.updater.autoDownload = false;
+    h.updater.setFeedURL(FEED);
+    await h.updater.checkForUpdates();
+    await Bun.sleep(5);
+    expect(fetches).toBe(0);
+    await h.updater.downloadUpdate();
+    expect(fetches).toBe(1);
+  });
+
+  test('shares a download in flight and never repeats a staged one', async () => {
+    let fetches = 0;
+    const h = makeUpdater({
+      fetchBytes: async () => {
+        fetches += 1;
+        return ARTIFACT;
+      },
+    });
+    h.updater.autoDownload = false;
+    h.updater.setFeedURL(FEED);
+    await h.updater.checkForUpdates();
+    const [a, b] = await Promise.all([h.updater.downloadUpdate(), h.updater.downloadUpdate()]);
+    expect(a).toBe(b);
+    await h.updater.checkForUpdates();
+    expect(await h.updater.downloadUpdate()).toBe(a);
+    expect(fetches).toBe(1);
+    expect(h.events.filter((e) => e === 'update-downloaded')).toHaveLength(2);
   });
 });
 

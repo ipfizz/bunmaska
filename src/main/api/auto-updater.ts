@@ -127,7 +127,10 @@ export class AutoUpdaterImpl extends EventEmitter {
   #channel: string | undefined;
   /** Signature-checked when a key is set; any setFeedURL change clears it. */
   #available: UpdateManifest | undefined;
+  #downloading: Promise<StagedUpdate> | undefined;
   #staged: StagedUpdate | undefined;
+  /** Download as soon as an update is available, as Electron does (electron-updater's flag). */
+  autoDownload = true;
 
   constructor(deps?: Partial<AutoUpdaterDeps>) {
     super();
@@ -279,15 +282,34 @@ export class AutoUpdaterImpl extends EventEmitter {
     }
     this.#available = manifest;
     this.emit('update-available', toUpdateInfo(manifest));
+    if (this.autoDownload) {
+      void this.downloadUpdate();
+    }
     return { updateInfo: toUpdateInfo(manifest), manifest };
   }
 
   /**
-   * Download, verify and stage the update from the last {@link checkForUpdates}.
-   * Trust comes only from the two signatures, never the wyhash (see `common/signature.ts`).
+   * Download, verify and stage the update from the last {@link checkForUpdates}; a call while
+   * one runs shares it. Trust comes only from the two signatures, never the wyhash.
    */
   downloadUpdate(): Promise<StagedUpdate> {
-    return markHandled(this.#download());
+    // Started on a microtask, so a listener calling this again joins instead of recursing.
+    this.#downloading ??= markHandled(
+      Promise.resolve()
+        .then(() => this.#download())
+        .finally(() => {
+          this.#downloading = undefined;
+        }),
+    );
+    return this.#downloading;
+  }
+
+  /** Electron's `(event, releaseNotes, releaseName, releaseDate, updateURL)`; the event is the UpdateInfo. */
+  #emitDownloaded(staged: StagedUpdate, feedURL: string): StagedUpdate {
+    const { manifest } = staged;
+    const url = feedFileUrl(feedURL, manifest.artifact);
+    this.emit('update-downloaded', toUpdateInfo(manifest), '', manifest.name, new Date(), url);
+    return staged;
   }
 
   async #download(): Promise<StagedUpdate> {
@@ -297,6 +319,10 @@ export class AutoUpdaterImpl extends EventEmitter {
       throw this.#emitError(
         new Error('autoUpdater.downloadUpdate: no update available; call checkForUpdates first'),
       );
+    }
+    const staged = this.#staged;
+    if (staged?.manifest.hash === manifest.hash && staged.manifest.version === manifest.version) {
+      return this.#emitDownloaded(staged, feedURL);
     }
     try {
       // checkForUpdates verified update.json under this same key: a key change clears #available.
@@ -325,11 +351,8 @@ export class AutoUpdaterImpl extends EventEmitter {
       );
       const tarBytes = await this.#deps.decompress(bytes);
       assertSizeWithin(tarBytes.length, MAX_DECOMPRESSED_TAR_BYTES, 'decompressed update');
-      const tarPath = await this.#deps.stage(tarBytes, manifest);
-      const staged: StagedUpdate = { manifest, tarPath };
-      this.#staged = staged;
-      this.emit('update-downloaded', toUpdateInfo(manifest));
-      return staged;
+      this.#staged = { manifest, tarPath: await this.#deps.stage(tarBytes, manifest) };
+      return this.#emitDownloaded(this.#staged, feedURL);
     } catch (cause) {
       throw this.#emitError(cause);
     }
