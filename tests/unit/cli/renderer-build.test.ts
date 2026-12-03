@@ -87,3 +87,27 @@ describe('devRendererBuild', () => {
     expect(existsSync(join(p.dir, 'dist/renderer/mine.txt'))).toBe(true);
   });
 });
+
+describe('buildRenderer JSX runtime', () => {
+  test('a production build calls the production JSX runtime, never jsxDEV', async () => {
+    // Production React stubs jsxDEV out: a bundle that calls it renders a blank window.
+    const runtime = (name: string): string =>
+      `export const ${name} = (type, props) => ({ type, props });\nexport const Fragment = 'F';\n`;
+    using p = tempProject({
+      'tsconfig.json': '{ "compilerOptions": { "jsx": "react-jsx" } }',
+      'node_modules/react/package.json': JSON.stringify({
+        name: 'react',
+        exports: { './jsx-runtime': './jsx-runtime.js', './jsx-dev-runtime': './jsx-dev.js' },
+      }),
+      'node_modules/react/jsx-runtime.js': `${runtime('jsx')}export const jsxs = jsx;\n`,
+      'node_modules/react/jsx-dev.js': runtime('jsxDEV'),
+      'src/renderer/main.tsx': 'globalThis.view = <div>hi</div>;\n',
+    });
+    const renderer = { entry: 'src/renderer/main.tsx' };
+    const bundle = (): string => readFileSync(join(p.dir, 'dist/renderer/main.js'), 'utf8');
+    await buildRenderer(p.dir, renderer, 'production');
+    expect(bundle()).not.toContain('jsxDEV');
+    await buildRenderer(p.dir, renderer, 'development');
+    expect(bundle()).toContain('jsxDEV');
+  });
+});

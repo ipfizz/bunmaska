@@ -38,7 +38,7 @@ A from-scratch Win32 backend on pure `bun:ffi` - native windows + a cooperative 
 
 ## Requirements (all platforms)
 
-- **[Bun](https://bun.sh) ≥ 1.3** - Bunmaska runs on Bun, not Node.
+- **[Bun](https://bun.sh) ≥ 1.4.2** - Bunmaska runs on Bun, not Node.
 - The system WebKit listed above. **No Chromium is downloaded or bundled, ever.**
 
 Next: [Building & Distribution](/docs/building) - how to package for each of these.

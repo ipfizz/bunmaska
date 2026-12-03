@@ -6,7 +6,7 @@ order: 3
 
 ## Requirements
 
-- **[Bun](https://bun.sh) ≥ 1.3.** Bunmaska runs on Bun, not Node. This is not negotiable; it's the foundation.
+- **[Bun](https://bun.sh) ≥ 1.4.2.** Bunmaska runs on Bun, not Node. This is not negotiable; it's the foundation. The `bunmaska` command and your app both refuse an older Bun (`bun upgrade` fixes it).
 - **macOS, Linux, or Windows.** Each drives WebKit - never Chromium.
   - macOS 13 or later uses AppKit + `WKWebView` via `objc_msgSend`.
   - Linux uses GTK 4 + WebKitGTK 6 via `dlopen` (so `libgtk-4` 4.10+ and `libwebkitgtk-6.0` 2.42+ need to be present - they are on most modern desktops).

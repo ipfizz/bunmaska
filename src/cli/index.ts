@@ -3,7 +3,7 @@
 import { basename, join } from 'node:path';
 import { bunmaskaHome, enginesPath } from '../common/engine-store';
 import { slugifyName } from '../common/manifest';
-import { BUNMASKA_VERSION } from '../common/version';
+import { BUNMASKA_VERSION, bunVersionProblem } from '../common/version';
 import { type DispatchDeps, runBuild } from './build-command';
 import { loadConfig } from './config';
 import { runDevCommand } from './dev-command';
@@ -94,6 +94,11 @@ export const dispatch = async (command: Command, deps: DispatchDeps = {}): Promi
 };
 
 const main = async (): Promise<void> => {
+  const tooOldBun = bunVersionProblem();
+  if (tooOldBun !== undefined) {
+    err(tooOldBun);
+    process.exit(1);
+  }
   const command = parseArgs(process.argv.slice(2));
   process.exit(await dispatch(command));
 };

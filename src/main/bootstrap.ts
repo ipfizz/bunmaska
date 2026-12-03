@@ -1,7 +1,8 @@
 import { makeCancelableEvent } from '../common/cancelable-event';
 import { createLogger } from '../common/logger';
 import { currentPlatform } from '../common/platform';
-import { ELECTRON_COMPAT_VERSION } from '../common/version';
+import { BunmaskaError } from '../common/errors';
+import { bunVersionProblem, ELECTRON_COMPAT_VERSION } from '../common/version';
 import { app } from './api/app';
 import { electronArgv } from './api/app-environment';
 import { markAppReady, setAppShutdownHook, setAppStartHook } from './api/app-lifecycle';
@@ -126,6 +127,11 @@ export const applyElectronProcess = (
   proc.argv.splice(0, proc.argv.length, ...electronArgv(proc.argv, proc.execPath));
 };
 
+// An older Bun than package.json's engines would fail later and obscurely (a blank React window).
+const tooOldBun = bunVersionProblem();
+if (tooOldBun !== undefined) {
+  throw new BunmaskaError(tooOldBun, { code: 'ERR_BUN_VERSION' });
+}
 // At import, so app code (which imports bunmaska first) sees Electron's process from its first line.
 applyElectronProcess(process, app.getAppPath(), app.isPackaged);
 setAppStartHook(app, ensureNativeStarted);
