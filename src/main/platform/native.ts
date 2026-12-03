@@ -94,8 +94,8 @@ export interface NativeWebContents {
   canGoBack(): boolean;
   canGoForward(): boolean;
   /**
-   * Runs in the page world and resolves to the completion value. Only JSON-serializable
-   * results survive (anything else rejects); a throw or a rejected Promise rejects.
+   * Runs in the page world and resolves to the completion value, copied as JSON copies it (a Map
+   * arrives as `{}`, NaN as `null`); a throw, a rejected Promise or a cyclic result rejects.
    */
   executeJavaScript(code: string): Promise<unknown>;
   /** PDF bytes; rejects on Windows (WinCairo has no page-to-PDF call). */

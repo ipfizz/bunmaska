@@ -23,8 +23,8 @@ export const dispatchScript = (envelopeJson: string): string =>
 export type InjectedScriptOptions = {
   readonly preloadScript?: string | undefined;
   readonly frame?: boolean | undefined;
-  /** The world whose `dom-ready` handler the backend registered. */
-  readonly domReadyWorld: 'isolated' | 'page';
+  /** The world whose `dom-ready` handler the backend registered; `none` when it has its own signal. */
+  readonly domReadyWorld: 'isolated' | 'page' | 'none';
   /** Only where the page world IS the bridge world (Windows), see {@link windowControlsScript}. */
   readonly nativeOpChannel?: boolean;
 };

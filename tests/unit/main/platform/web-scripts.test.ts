@@ -33,12 +33,13 @@ describe('injectedScripts', () => {
   });
 
   test('puts the dom-ready script only in the world the backend listens in', () => {
-    const inWorld = (world: 'isolated' | 'page') => {
+    const inWorld = (world: 'isolated' | 'page' | 'none') => {
       const scripts = injectedScripts({ domReadyWorld: world });
       const has = (list: string[]) => list.some((s) => s.includes(DOM_READY_HANDLER_NAME));
       return [has(scripts.isolated), has(scripts.page)];
     };
     expect(inWorld('isolated')).toEqual([true, false]);
     expect(inWorld('page')).toEqual([false, true]);
+    expect(inWorld('none')).toEqual([false, false]);
   });
 });

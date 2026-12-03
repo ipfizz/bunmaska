@@ -1,4 +1,4 @@
-/** How long `executeJavaScript` waits for its out-of-band result, on every backend. */
+/** How long `executeJavaScript` waits for its out-of-band result on the WebKit backends. */
 export const EXEC_TIMEOUT_MS = 120_000;
 
 /**

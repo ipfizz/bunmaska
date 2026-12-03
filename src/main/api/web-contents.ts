@@ -185,8 +185,8 @@ export class WebContents extends EventEmitter {
   }
 
   /**
-   * Resolves to the script's COMPLETION value, a returned Promise awaited; a result JSON cannot
-   * encode rejects. Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects it.
+   * Resolves to the script's COMPLETION value, a returned Promise awaited, copied as JSON copies
+   * it (a Map arrives as `{}`). Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects.
    */
   async executeJavaScript(code: string): Promise<unknown> {
     return this.#native.executeJavaScript(code);

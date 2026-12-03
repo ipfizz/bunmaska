@@ -34,12 +34,12 @@ const ZOOM_STEP = 1.2;
  */
 const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}}}};})();`;
 
-/** One source per world. `dom-ready` comes from CDP, so the shared notifier finds no handler. */
+/** One source per world. `dom-ready` comes from CDP, so no notifier is injected. */
 const documentSources = (options: NativeWindowOptions): { isolated: string; page: string } => {
   const scripts = injectedScripts({
     preloadScript: options.preloadScript,
     frame: options.frame,
-    domReadyWorld: 'page',
+    domReadyWorld: 'none',
   });
   return {
     isolated: [BINDING_SHIM, ...scripts.isolated].join('\n;\n'),
