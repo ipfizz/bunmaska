@@ -1,13 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
-import type { NativeWindow } from '../platform/native';
 import { ensureNativeStarted } from '../bootstrap';
 import { warnInert } from '../member-shims';
-import { engineUserAgent, nativeApp } from '../native-app';
-import type { Rect } from '../platform/native';
+import { nativeApp } from '../native-app';
+import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
-import { isAppQuitting } from './app-lifecycle';
-import { installDevReload, restoredDevBounds, trackDevBounds } from './browser-window-dev';
+import { installDevReload, placeDevWindow, restoredDevBounds } from './browser-window-dev';
 import {
   applyCreationOptions,
   type BrowserWindowOptions,
@@ -16,12 +14,13 @@ import {
   warnReplacedPreferences,
 } from './browser-window-options';
 import {
+  announceWebContents,
+  forwardCloseEvents,
   forwardPageEvents,
   forwardWindowEvents,
   installWindowWiring,
 } from './browser-window-wiring';
 import type { Menu, PopupTarget } from './menu';
-import { session } from './session';
 import {
   type LoadFileOptions,
   markWebContentsDestroyed,
@@ -65,10 +64,9 @@ export class BrowserWindow extends EventEmitter {
 
     this.#resizable = options.resizable ?? true;
     const devBounds = restoredDevBounds(this.id);
-    if (devBounds !== undefined) {
-      options = { ...options, width: devBounds.width, height: devBounds.height };
-    }
-    this.#window = nativeApp().createWindow(nativeWindowOptions(options));
+    const size =
+      devBounds === undefined ? {} : { width: devBounds.width, height: devBounds.height };
+    this.#window = nativeApp().createWindow(nativeWindowOptions({ ...options, ...size }));
     this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
     // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
     forwardPageEvents(this.#window, this);
@@ -77,39 +75,20 @@ export class BrowserWindow extends EventEmitter {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),
       closePopupMenu: () => this.#native.closePopupMenu(),
     });
-    // Only an app's own user agent: pinning the engine's would freeze it across WebKit updates.
-    const userAgent = session.defaultSession.getUserAgent();
-    if (userAgent !== engineUserAgent()) {
-      this.webContents.setUserAgent(userAgent);
-    }
-    app.emit('web-contents-created', makeCancelableEvent(), this.webContents);
-
-    this.#native.onClosed(() => {
-      this.#destroyed = true;
-      markWebContentsDestroyed(this.webContents);
-      registry.delete(this.id);
-      try {
-        this.emit('closed');
-      } finally {
-        try {
-          this.webContents.emit('destroyed');
-        } finally {
-          this.#emitWindowAllClosedIfLast();
-        }
-      }
-    });
-    // Returning true tells the backend to stay open.
-    this.#native.onClose(() => {
-      const event = makeCancelableEvent();
-      this.emit('close', event);
-      return event.defaultPrevented;
-    });
+    announceWebContents(this.webContents);
+    forwardCloseEvents(
+      this.#native,
+      this,
+      () => {
+        this.#destroyed = true;
+        markWebContentsDestroyed(this.webContents);
+        registry.delete(this.id);
+      },
+      () => registry.size === 0,
+    );
     forwardWindowEvents(this.#native, this);
     applyCreationOptions(this, options);
-    if (devBounds !== undefined) {
-      this.#native.setPosition(devBounds.x, devBounds.y);
-    }
-    trackDevBounds(this, () => this.#native.getBounds());
+    placeDevWindow(this, devBounds);
     registry.set(this.id, this);
     app.emit('browser-window-created', makeCancelableEvent(), this);
     // Shown last so the initial `show`/`focus` reach the handlers wired above.
@@ -123,16 +102,6 @@ export class BrowserWindow extends EventEmitter {
       throw objectDestroyedError();
     }
     return this.#window;
-  }
-
-  /** Electron's default: the last close quits unless `window-all-closed` has a listener. */
-  #emitWindowAllClosedIfLast(): void {
-    if (registry.size > 0 || isAppQuitting(app)) {
-      return;
-    }
-    if (!app.emit('window-all-closed')) {
-      app.quit();
-    }
   }
 
   loadURL(url: string): Promise<void> {

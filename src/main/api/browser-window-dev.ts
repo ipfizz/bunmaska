@@ -33,13 +33,19 @@ export const restoredDevBounds = (windowId: number): Rect | undefined =>
       )
     : undefined;
 
-/** Window 1 saves its bounds after every move and resize, for {@link restoredDevBounds}. */
-export const trackDevBounds = (window: BrowserWindow, bounds: () => Rect): void => {
+/**
+ * Moves window 1 to its {@link restoredDevBounds} and saves its bounds after every move and
+ * resize, for the next restart.
+ */
+export const placeDevWindow = (window: BrowserWindow, restored: Rect | undefined): void => {
+  if (restored !== undefined) {
+    window.setPosition(restored.x, restored.y);
+  }
   const statePath = process.env['BUNMASKA_DEV_STATE'];
   if (statePath === undefined || statePath === '' || window.id !== 1) {
     return;
   }
-  const write = makeDevWindowStateWriter(statePath, bounds);
+  const write = makeDevWindowStateWriter(statePath, () => window.getBounds());
   window.on('move', write);
   window.on('resize', write);
 };

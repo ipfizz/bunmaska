@@ -1,9 +1,12 @@
 import { makeCancelableEvent } from '../../common/cancelable-event';
+import { engineUserAgent } from '../native-app';
 import type { NativeNavigationEvent, NativeWindow, WindowEventType } from '../platform/native';
 import { app } from './app';
-import { setAppWindowCloser } from './app-lifecycle';
+import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import type { BrowserWindow } from './browser-window';
 import { installWindowResolver, type PopupTarget } from './menu';
+import { session } from './session';
+import type { WebContents } from './web-contents';
 import { installChildWindowOpener } from './window-open';
 
 /** Non-preventable, re-emitted verbatim from the seam. */
@@ -35,6 +38,49 @@ export const forwardWindowEvents = (native: NativeWindow, window: BrowserWindow)
       }
     });
   }
+};
+
+/** A new window's web contents: the session's user agent, then app's `web-contents-created`. */
+export const announceWebContents = (contents: WebContents): void => {
+  // Only an app's own user agent: pinning the engine's would freeze it across WebKit updates.
+  const userAgent = session.defaultSession.getUserAgent();
+  if (userAgent !== engineUserAgent()) {
+    contents.setUserAgent(userAgent);
+  }
+  app.emit('web-contents-created', makeCancelableEvent(), contents);
+};
+
+/**
+ * Electron's close: `close` may veto; once closed, `closed`, the web contents' `destroyed`, then
+ * the last-window rule (the app quits unless `window-all-closed` has a listener), each running
+ * even when a listener before it throws. `noneLeft` is asked after the listeners, which may open one.
+ */
+export const forwardCloseEvents = (
+  native: NativeWindow,
+  window: BrowserWindow,
+  markClosed: () => void,
+  noneLeft: () => boolean,
+): void => {
+  native.onClosed(() => {
+    markClosed();
+    try {
+      window.emit('closed');
+    } finally {
+      try {
+        window.webContents.emit('destroyed');
+      } finally {
+        if (noneLeft() && !isAppQuitting(app) && !app.emit('window-all-closed')) {
+          app.quit();
+        }
+      }
+    }
+  });
+  // Returning true tells the backend to stay open.
+  native.onClose(() => {
+    const event = makeCancelableEvent();
+    window.emit('close', event);
+    return event.defaultPrevented;
+  });
 };
 
 const ERR_ABORTED = -3;
