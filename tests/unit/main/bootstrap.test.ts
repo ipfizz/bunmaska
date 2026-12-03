@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { type LogRecord, resetLogger, setLogSink } from '../../../src/common/logger';
 import { currentPlatform } from '../../../src/common/platform';
 import { ELECTRON_COMPAT_VERSION } from '../../../src/common/version';
 import { app, resetAppForTesting } from '../../../src/main/api/app';
@@ -14,6 +15,7 @@ import {
   applyElectronProcess,
   ensureNativeStarted,
   reportUncaughtException,
+  reportUnhandledRejection,
   resetBootstrapForTesting,
 } from '../../../src/main/bootstrap';
 import { setNativeAppForTesting } from '../../../src/main/native-app';
@@ -310,6 +312,47 @@ describe("Electron's default uncaughtException handler", () => {
       process.off('uncaughtException', own);
     }
     expect(shown).toEqual([]);
+  });
+});
+
+describe("Electron's default unhandledRejection report", () => {
+  afterEach(() => {
+    setMenuRealizerForTesting(undefined);
+    resetApplicationMenuForTesting();
+    setNativeAppForTesting(undefined);
+    resetBootstrapForTesting();
+    resetLogger();
+  });
+
+  test('is installed when the native app starts, so a stray rejection is not fatal', () => {
+    armInertObservers();
+    setMenuRealizerForTesting(inertMenuRealizer);
+    setNativeAppForTesting(makeNative().native);
+    ensureNativeStarted();
+    expect(process.listeners('unhandledRejection')).toContain(reportUnhandledRejection);
+    resetBootstrapForTesting();
+    expect(process.listeners('unhandledRejection')).not.toContain(reportUnhandledRejection);
+  });
+
+  test("logs the reason like Electron's warning when the app has no handler", () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    reportUnhandledRejection(new Error('lost promise'));
+    expect(records.map((record) => record.level)).toEqual(['error']);
+    expect(records[0]?.message).toContain('Unhandled promise rejection');
+  });
+
+  test("leaves the rejection to the app's own handler", () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    const own = (): void => undefined;
+    process.on('unhandledRejection', own);
+    try {
+      reportUnhandledRejection(new Error('handled elsewhere'));
+    } finally {
+      process.off('unhandledRejection', own);
+    }
+    expect(records).toEqual([]);
   });
 });
 

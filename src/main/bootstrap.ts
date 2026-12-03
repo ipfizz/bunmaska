@@ -30,6 +30,17 @@ export const reportUncaughtException = (error: unknown): void => {
   );
 };
 
+/**
+ * Electron reports a rejection nobody handled and keeps running; Bun would end the process, so a
+ * stray rejected promise would crash an app that ran fine on Electron. @internal
+ */
+export const reportUnhandledRejection = (reason: unknown): void => {
+  if (process.listeners('unhandledRejection').some((l) => l !== reportUnhandledRejection)) {
+    return;
+  }
+  log.error('Unhandled promise rejection', reason);
+};
+
 export const ensureNativeStarted = (): void => {
   if (started) {
     return;
@@ -37,6 +48,9 @@ export const ensureNativeStarted = (): void => {
   started = true;
   if (!process.listeners('uncaughtException').includes(reportUncaughtException)) {
     process.on('uncaughtException', reportUncaughtException);
+  }
+  if (!process.listeners('unhandledRejection').includes(reportUnhandledRejection)) {
+    process.on('unhandledRejection', reportUnhandledRejection);
   }
   const native = nativeApp();
   native.onReady(() => {
@@ -84,6 +98,7 @@ export const ensureNativeStarted = (): void => {
 /** @internal */
 export const resetBootstrapForTesting = (): void => {
   started = false;
+  process.off('unhandledRejection', reportUnhandledRejection);
 };
 
 /** The `process` fields {@link applyElectronProcess} reads and sets. */
