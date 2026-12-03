@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatch } from '../../../src/cli/index';
-import type { BuildOptions, Command } from '../../../src/cli/parse-args';
+import type { BuildOptions, BuildTarget, Command } from '../../../src/cli/parse-args';
 import { captureStdio } from '../../helpers/capture-stdio';
 
 const originalCwd = process.cwd();
@@ -69,6 +69,24 @@ describe('dispatch refuses build options that do not apply, before building', ()
     });
     expect(code).toBe(1);
     expect(built).toEqual([]);
+    expect(streams.err.join('')).toContain(message);
+  });
+});
+
+describe('dispatch refuses a target before the renderer builds', () => {
+  test.each<[BuildTarget, string]>([
+    ['linux', 'not supported on Linux'],
+    ['windows', 'engine.embed needs the pinned engine installed'],
+  ])('%s', async (target, message) => {
+    // A missing renderer entry would fail first if the renderer were built before the refusal.
+    inProjectWithConfig(
+      "export default { engine: { embed: true }, renderer: { entry: 'missing.tsx' } };\n",
+    );
+    let code = -1;
+    const streams = await captureStdio(async () => {
+      code = await dispatch({ kind: 'build', entry: 'app.ts', options: { target } });
+    });
+    expect(code).toBe(1);
     expect(streams.err.join('')).toContain(message);
   });
 });

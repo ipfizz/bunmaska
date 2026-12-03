@@ -2,19 +2,30 @@
 // or the engine store (the baked `engine.id`).
 
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
+import { join, resolve } from 'node:path';
+import { linkApp } from '../common/engine-links';
+import {
+  BUNDLED_ENGINE_DIRNAME,
+  engineDir,
+  enginesPath,
+  isInstalled,
+} from '../common/engine-store';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
   assertIcon,
+  authorName,
+  type BuildRequest,
   compileArgs,
   numericVersion,
   replaceBuildDir,
   stageAppPayload,
+  type TargetBuild,
   targetOutDir,
 } from './build-common';
+import { out } from './io';
+import { resolveProjectEngine } from './project';
 import { runTool } from './run-tool';
 import { buildZipArchive, type ZipEntry } from './zip';
 
@@ -188,4 +199,49 @@ export const buildWindowsApp = async (
   await Bun.write(zip, buildZipArchive(collectZipEntries(layout.appDir, opts.name)));
 
   return { appDir: layout.appDir, exePath: layout.exePath, zip };
+};
+
+/** `bunmaska build --target windows`: the refusals, then the portable dir and .zip. */
+export const windowsBuild = (
+  req: BuildRequest,
+  build: typeof buildWindowsApp = buildWindowsApp,
+): TargetBuild => {
+  const { engineId, embed } = resolveProjectEngine(req.config, 'build', {
+    os: 'windows',
+    arch: 'x64',
+  });
+  let embedEngine = req.options.embedEngine;
+  if (embedEngine === undefined && embed) {
+    const root = enginesPath();
+    if (engineId === 'system' || !isInstalled(root, engineId)) {
+      return {
+        problem:
+          `bunmaska build: engine.embed needs the pinned engine installed (${engineId}); ` +
+          'run bunmaska engine install <engine-id> first.',
+      };
+    }
+    embedEngine = join(engineDir(root, engineId), 'lib');
+    // Builds never launch the engine, so only this link stops a prune from deleting it.
+    linkApp(root, resolve(req.configPath ?? 'bunmaska.config.ts'), engineId);
+  }
+  return {
+    run: async (payload) => {
+      const result = await build({
+        entry: req.entry,
+        name: req.name,
+        engineId,
+        version: req.version,
+        channel: req.channel,
+        publisher: authorName(req.pkg['author']) ?? req.name,
+        ...(req.out !== undefined ? { out: req.out } : {}),
+        ...(req.icon !== undefined ? { icon: req.icon } : {}),
+        ...(embedEngine !== undefined ? { embedEngine } : {}),
+        ...payload,
+      });
+      out(result.appDir);
+      out(result.exePath);
+      out(result.zip);
+      return result.appDir;
+    },
+  };
 };

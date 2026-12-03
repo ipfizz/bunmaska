@@ -14,6 +14,7 @@ import type { BunmaskaConfig } from '../common/config-schema';
 import { classifyPin } from '../common/engine-id';
 import { slugifyName } from '../common/manifest';
 import type { Arch, Platform } from '../common/platform';
+import type { BuildOptions } from './parse-args';
 import {
   type AssetReport,
   bundlePreloadAssets,
@@ -172,6 +173,30 @@ export type AppPayload = {
   /** The config's `assets` globs. */
   readonly assets?: BunmaskaConfig['assets'];
 };
+
+/** What `bunmaska build` settled before any target-specific step. */
+export type BuildRequest = {
+  readonly entry: string;
+  readonly name: string;
+  readonly id: string | undefined;
+  readonly icon: string | undefined;
+  readonly out: string | undefined;
+  readonly version: string;
+  readonly channel: string;
+  readonly config: BunmaskaConfig;
+  readonly configPath: string | undefined;
+  readonly options: BuildOptions;
+  /** The project's package.json. */
+  readonly pkg: Readonly<Record<string, unknown>>;
+};
+
+/** What every target ships beside its executable, built after the targets' refusals. */
+export type TargetPayload = Pick<AppPayload, 'rendererDir' | 'preloads' | 'assets'>;
+
+/** One target's build: a refusal found before anything is built, or the build of its bundle. */
+export type TargetBuild =
+  | { readonly problem: string }
+  | { readonly run: (payload: TargetPayload) => Promise<string> };
 
 const formatSize = (bytes: number): string =>
   bytes < 1024

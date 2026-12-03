@@ -12,14 +12,19 @@ import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  appDescription,
   appSlug,
   assertIcon,
+  type BuildRequest,
   compileApp,
   replaceBuildDir,
   stageAppPayload,
+  type TargetBuild,
   targetOutDir,
 } from './build-common';
-import { packageDeb, tarGz } from './deb';
+import { debMaintainer, packageDeb, tarGz } from './deb';
+import { err, out } from './io';
+import { resolveProjectEngine } from './project';
 
 export type LinuxLayout = {
   readonly appDir: string;
@@ -161,4 +166,52 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   });
 
   return { appDir: layout.appDir, tarball, deb };
+};
+
+/** `bunmaska build --target linux`: the refusals, then the AppDir, tarball and .deb. */
+export const linuxBuild = (
+  req: BuildRequest,
+  build: typeof buildLinuxApp = buildLinuxApp,
+): TargetBuild => {
+  const { engineId, embed } = resolveProjectEngine(req.config, 'build', {
+    os: 'linux',
+    arch: currentArch(),
+  });
+  if (embed) {
+    // Embedding drops the .deb's WebKitGTK Depends, so no engine crashes a clean box.
+    // ponytail: Linux refuses engine.embed; copy the store engine in, as Windows does.
+    return {
+      problem:
+        'bunmaska build: engine.embed is not supported on Linux yet; remove it or set it false.',
+    };
+  }
+  return {
+    run: async (payload) => {
+      if (engineId !== 'system') {
+        // ponytail: Linux pins are dev-only until build-engine.yml packs and publishes an engine.
+        err(
+          `bunmaska build: baking ${engineId}, but no Linux engine is on the engine feed yet: ` +
+            'users who have not installed it themselves run their system WebKitGTK.',
+        );
+      }
+      const maintainer = debMaintainer(req.pkg['author']);
+      const result = await build({
+        entry: req.entry,
+        name: req.name,
+        engineId,
+        version: req.version,
+        channel: req.channel,
+        description: appDescription(req.pkg['description'], req.name),
+        ...(maintainer !== undefined ? { maintainer } : {}),
+        ...(req.id !== undefined ? { id: req.id } : {}),
+        ...(req.out !== undefined ? { out: req.out } : {}),
+        ...(req.icon !== undefined ? { icon: req.icon } : {}),
+        ...payload,
+      });
+      out(result.appDir);
+      out(result.tarball);
+      out(result.deb);
+      return result.appDir;
+    },
+  };
 };

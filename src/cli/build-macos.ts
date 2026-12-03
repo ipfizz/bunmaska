@@ -19,15 +19,19 @@ import {
   type AppPayload,
   appSlug,
   assertIcon,
+  type BuildRequest,
   compileApp,
   replaceBuildDir,
   stageAppPayload,
+  type TargetBuild,
   targetOutDir,
 } from './build-common';
+import { err, out } from './io';
 import { type BuildDmg, buildDmg } from './mac-dmg';
 import { codesignApp, type SignApp } from './mac-codesign';
 import { type ConvertIcon, convertPngToIcns } from './mac-icon';
 import { buildInfoPlist } from './mac-plist';
+import { notarizeApp, notarizeAuthFromEnv } from './notarize';
 
 export const defaultBundleId = (name: string): string => `com.bunmaska.${appSlug(name, undefined)}`;
 
@@ -173,4 +177,51 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
   }
 
   return layout.appDir;
+};
+
+/** The seams a macOS build takes: the builder and its signing, icon, .dmg and notarization steps. */
+export type MacBuildDeps = Pick<BuildMacAppOptions, 'signApp' | 'convertIcon' | 'buildDmg'> & {
+  readonly buildMac?: (opts: BuildMacAppOptions) => Promise<string>;
+  readonly notarize?: (appPath: string) => Promise<void>;
+};
+
+/** `bunmaska build --target macos`: the notarization sign-in, then the signed `.app`. */
+export const macBuild = (req: BuildRequest, deps: MacBuildDeps = {}): TargetBuild => {
+  let notarize: ((appPath: string) => Promise<void>) | undefined;
+  if (req.options.notarize === true) {
+    const auth = notarizeAuthFromEnv(process.env);
+    if (auth === undefined) {
+      err(
+        'bunmaska build: notarization needs BUNMASKA_NOTARIZE_PROFILE (a notarytool keychain ' +
+          'profile) or an App Store Connect API key (BUNMASKA_NOTARIZE_KEY, _KEY_ID, _ISSUER); ' +
+          'an Apple ID password would sit on its command line - see docs. Skipping notarization.',
+      );
+    } else {
+      notarize = deps.notarize ?? ((app: string): Promise<void> => notarizeApp(app, auth));
+    }
+  }
+  const { sign, dmg } = req.options;
+  return {
+    run: async (payload) => {
+      const appPath = await (deps.buildMac ?? buildMacApp)({
+        entry: req.entry,
+        name: req.name,
+        version: req.version,
+        channel: req.channel,
+        ...(req.id !== undefined ? { id: req.id } : {}),
+        ...(req.out !== undefined ? { out: req.out } : {}),
+        ...(req.icon !== undefined ? { icon: req.icon } : {}),
+        ...(sign !== undefined ? { sign } : {}),
+        ...(dmg === true ? { dmg: true } : {}),
+        ...(notarize !== undefined ? { notarize } : {}),
+        ...(deps.signApp !== undefined ? { signApp: deps.signApp } : {}),
+        ...(deps.convertIcon !== undefined ? { convertIcon: deps.convertIcon } : {}),
+        ...(deps.buildDmg !== undefined ? { buildDmg: deps.buildDmg } : {}),
+        ...payload,
+        ...(req.config.mac !== undefined ? { mac: req.config.mac } : {}),
+      });
+      out(appPath);
+      return appPath;
+    },
+  };
 };
