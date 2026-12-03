@@ -52,7 +52,8 @@ const WORKER_SOURCE = `self.onmessage = async function (event) {
           if (data.renderer === undefined) {
             throw new Error(
               "'" + args.path + "' resolves only where bunmaska's renderer sources are on disk. " +
-                'bunmaska build pre-bundles a preload whose path contains "preload"; rename this one to match.'
+                'bunmaska build pre-bundles a preload whose path contains "preload" or that ' +
+                'bunmaska.config lists under "preload"; do either for this one.'
             );
           }
           return { path: data.renderer };

@@ -113,6 +113,8 @@ const collectZipEntries = (rootDir: string, topPrefix: string): ZipEntry[] => {
 export type BuildWindowsAppOptions = {
   /** A built renderer directory to ship as `renderer/` beside the executable. */
   readonly rendererDir?: string;
+  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
+  readonly preloads?: readonly string[];
   readonly entry: string;
   readonly name: string;
   readonly out?: string;
@@ -175,7 +177,8 @@ export const buildWindowsApp = async (
   };
   await compileWindowsBinary(opts.entry, layout.exePath, meta);
 
-  bundlePreloadAssets(opts.entry, layout.appDir, copyAppAssets(opts.entry, layout.appDir));
+  copyAppAssets(opts.entry, layout.appDir);
+  bundlePreloadAssets(opts.entry, layout.appDir, opts.preloads);
   writeAppManifest(layout.appDir, opts.entry, opts.name, opts.version ?? BUNMASKA_VERSION);
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(layout.appDir, 'renderer'), { recursive: true });

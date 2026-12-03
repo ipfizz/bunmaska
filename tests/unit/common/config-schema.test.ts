@@ -79,6 +79,13 @@ describe('validateConfig strictness', () => {
     );
   });
 
+  test('keeps a preload list and rejects anything but an array of strings', () => {
+    expect(validateConfig({ preload: ['src/bridge.js'] }).preload).toEqual(['src/bridge.js']);
+    expect(() => validateConfig({ preload: 'src/bridge.js' })).toThrow(
+      /"preload" must be an array of strings/,
+    );
+  });
+
   test('rejects an array where an object is expected', () => {
     expect(() => validateConfig([])).toThrow(/config must be an object/);
     expect(() => validateConfig({ engine: [] })).toThrow(/"engine" must be an object/);

@@ -308,6 +308,8 @@ export type SignApp = (identity: string, appPath: string) => Promise<void>;
 export type BuildMacAppOptions = {
   /** A built renderer directory to ship as `renderer/` beside the executable. */
   readonly rendererDir?: string;
+  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
+  readonly preloads?: readonly string[];
   readonly entry: string;
   readonly name: string;
   readonly id?: string;
@@ -351,7 +353,8 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
   await compileBinary(opts.entry, layout.executablePath);
   chmodSync(layout.executablePath, 0o755);
 
-  bundlePreloadAssets(opts.entry, layout.macosDir, copyAppAssets(opts.entry, layout.macosDir));
+  copyAppAssets(opts.entry, layout.macosDir);
+  bundlePreloadAssets(opts.entry, layout.macosDir, opts.preloads);
   writeAppManifest(layout.macosDir, opts.entry, opts.name, version);
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(layout.macosDir, 'renderer'), { recursive: true });

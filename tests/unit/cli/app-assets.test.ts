@@ -133,60 +133,88 @@ describe('copyAppAssets', () => {
 });
 
 describe('bundlePreloadAssets', () => {
-  const fakeBundler = (out: string): PreloadBundler => ({ bundle: () => out });
+  const recordingBundler = (): PreloadBundler & { readonly bundled: string[] } => {
+    const bundled: string[] = [];
+    return {
+      bundled,
+      bundle: (path) => {
+        bundled.push(path);
+        return `BUNDLED ${path}`;
+      },
+    };
+  };
 
-  test('bundles a module-using preload.js in place and returns it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
-    writeFileSync(
-      join(dir, 'preload.js'),
-      "import './x.js';\ncontextBridge.exposeInMainWorld('api', {});\n",
+  const tree = (files: Record<string, string>): string => {
+    const root = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
+    for (const [path, contents] of Object.entries(files)) {
+      mkdirSync(join(root, path, '..'), { recursive: true });
+      writeFileSync(join(root, path), contents);
+    }
+    return root;
+  };
+
+  test('bundles every script whose path names a preload, at any depth, to the same path', () => {
+    const root = tree({
+      'src/main.ts': '',
+      'src/preload/index.ts': '',
+      'src/windows/settings-preload.js': '',
+      'src/app.js': '',
+    });
+    const destination = join(root, 'out');
+    const bundler = recordingBundler();
+
+    const bundled = bundlePreloadAssets(join(root, 'src/main.ts'), destination, [], bundler);
+
+    expect(bundled.sort()).toEqual([
+      join('preload', 'index.ts'),
+      join('windows', 'settings-preload.js'),
+    ]);
+    // A .ts preload never ships as an asset, so the bundle lands under its own name.
+    expect(readFileSync(join(destination, 'preload', 'index.ts'), 'utf8')).toBe(
+      `BUNDLED ${join(root, 'src/preload/index.ts')}`,
     );
-    writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+    expect(existsSync(join(destination, 'app.js'))).toBe(false);
+  });
 
-    const rewritten = bundlePreloadAssets(
-      join(dir, 'main.ts'),
-      dir,
-      ['preload.js', 'index.html'],
-      fakeBundler('(() => {})();'),
+  test('skips node_modules, dot directories, tests, type declarations and the build output', () => {
+    const root = tree({
+      'main.ts': '',
+      'node_modules/x/preload.js': '',
+      '.cache/preload.js': '',
+      'preload.test.ts': '',
+      'preload.d.ts': '',
+      'dist/preload.js': '',
+    });
+    const bundler = recordingBundler();
+    expect(bundlePreloadAssets(join(root, 'main.ts'), join(root, 'dist'), [], bundler)).toEqual([]);
+    expect(bundler.bundled).toEqual([]);
+  });
+
+  test('bundles a configured preload whatever its name, and refuses one outside the entry folder', () => {
+    const root = tree({ 'src/main.ts': '', 'src/bridge.js': '', 'other/bridge.js': '' });
+    const destination = join(root, 'out');
+    const entry = join(root, 'src/main.ts');
+    const bundler = recordingBundler();
+
+    expect(bundlePreloadAssets(entry, destination, [join(root, 'src/bridge.js')], bundler)).toEqual(
+      ['bridge.js'],
     );
-
-    expect(rewritten).toEqual(['preload.js']);
-    expect(readFileSync(join(dir, 'preload.js'), 'utf8')).toBe('(() => {})();');
+    expect(() =>
+      bundlePreloadAssets(entry, destination, [join(root, 'other/bridge.js')], bundler),
+    ).toThrow(/beside or below the entry/);
   });
 
   test('resolves preload imports from the source directory, not the copy', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
-    const source = join(root, 'src');
+    const root = tree({
+      'src/main.ts': '// entry',
+      'src/helper.ts': "export const greet = () => 'hi-from-helper';\n",
+      'src/preload.js': "import { greet } from './helper.ts';\nglobalThis.greeting = greet();\n",
+    });
+    const entry = join(root, 'src/main.ts');
     const destination = join(root, 'out');
-    mkdirSync(source, { recursive: true });
-    writeFileSync(join(source, 'main.ts'), '// entry');
-    writeFileSync(join(source, 'helper.ts'), "export const greet = () => 'hi-from-helper';\n");
-    writeFileSync(
-      join(source, 'preload.js'),
-      "import { greet } from './helper.ts';\nglobalThis.greeting = greet();\n",
-    );
-    const entry = join(source, 'main.ts');
+    copyAppAssets(entry, destination);
 
-    const rewritten = bundlePreloadAssets(entry, destination, copyAppAssets(entry, destination));
-
-    expect(rewritten).toEqual(['preload.js']);
+    expect(bundlePreloadAssets(entry, destination)).toEqual(['preload.js']);
     expect(readFileSync(join(destination, 'preload.js'), 'utf8')).toContain('hi-from-helper');
-  });
-
-  test('bundles a plain preload too, and leaves a page script that uses import alone', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'bunmaska-prebundle-'));
-    writeFileSync(join(dir, 'preload.js'), "const { ipcRenderer } = require('electron');\n");
-    writeFileSync(join(dir, 'app.js'), "import './x.js';\n");
-
-    const rewritten = bundlePreloadAssets(
-      join(dir, 'main.ts'),
-      dir,
-      ['preload.js', 'app.js'],
-      fakeBundler('BUNDLED'),
-    );
-
-    expect(rewritten).toEqual(['preload.js']);
-    expect(readFileSync(join(dir, 'preload.js'), 'utf8')).toBe('BUNDLED');
-    expect(readFileSync(join(dir, 'app.js'), 'utf8')).toBe("import './x.js';\n");
   });
 });

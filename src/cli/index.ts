@@ -355,6 +355,7 @@ const runBuild = async (
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
       ...(icon !== undefined ? { icon } : {}),
       ...(rendererDir !== undefined ? { rendererDir } : {}),
+      ...(config.preload !== undefined ? { preloads: config.preload } : {}),
     });
     out(result.appDir);
     out(result.tarball);
@@ -389,6 +390,7 @@ const runBuild = async (
       ...(icon !== undefined ? { icon } : {}),
       ...(embedEngine !== undefined ? { embedEngine } : {}),
       ...(rendererDir !== undefined ? { rendererDir } : {}),
+      ...(config.preload !== undefined ? { preloads: config.preload } : {}),
     });
     out(result.appDir);
     out(result.exePath);
@@ -424,6 +426,7 @@ const runBuild = async (
     ...(deps.convertIcon !== undefined ? { convertIcon: deps.convertIcon } : {}),
     ...(deps.buildDmg !== undefined ? { buildDmg: deps.buildDmg } : {}),
     ...(rendererDir !== undefined ? { rendererDir } : {}),
+    ...(config.preload !== undefined ? { preloads: config.preload } : {}),
   });
   out(appPath);
   await maybeEmitUpdate(feed, appPath, name, 'macos');

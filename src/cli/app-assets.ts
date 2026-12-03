@@ -1,7 +1,19 @@
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { InvalidArgumentError } from '../common/errors';
+import { createLogger } from '../common/logger';
 import { defaultPreloadBundler, type PreloadBundler } from '../common/preload-bundle';
 import { findManifest } from '../main/api/app-metadata';
+
+const log = createLogger('build');
 
 // An allowlist, not a denylist: the entry's directory can hold the update-signing key.
 const RUNTIME_ASSET_EXTENSIONS = new Set(
@@ -70,23 +82,67 @@ export const writeAppManifest = (
   writeFileSync(join(destination, 'package.json'), `${JSON.stringify(manifest)}\n`);
 };
 
-const PRELOAD_ASSET = /^preload\.(?:js|mjs|cjs)$/i;
+// A script whose path names a preload (`preload.js`, `src/preload/index.ts`), never a test or `.d.ts`.
+const isPreloadScript = (relativePath: string): boolean =>
+  /preload/i.test(relativePath) &&
+  /\.[cm]?[jt]s$/i.test(relativePath) &&
+  !/\.(?:test|spec|d)\.[cm]?[jt]s$/i.test(relativePath);
 
-/** Bundle each shipped `preload.*` into a classic IIFE in place (D046). Returns the names rewritten. */
+const findPreloads = (dir: string, root: string, skip: string): string[] => {
+  const found: string[] = [];
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, item.name);
+    if (item.name.startsWith('.') || item.name === 'node_modules' || path === skip) {
+      continue;
+    }
+    if (item.isDirectory()) {
+      found.push(...findPreloads(path, root, skip));
+    } else if (item.isFile() && isPreloadScript(relative(root, path))) {
+      found.push(relative(root, path));
+    }
+  }
+  return found;
+};
+
+/**
+ * Bundle every preload beside or below the entry (a script whose path names a preload, plus
+ * `configured` absolute paths) to the same relative path in `destination`, where a packaged app
+ * injects it as-is: there `electron` cannot resolve at runtime (D046). Returns the paths bundled.
+ */
 export const bundlePreloadAssets = (
   entry: string,
   destination: string,
-  names: readonly string[],
+  configured: readonly string[] = [],
   bundler: PreloadBundler = defaultPreloadBundler,
 ): string[] => {
-  const rewritten: string[] = [];
-  for (const name of names) {
-    if (!PRELOAD_ASSET.test(name)) {
+  const root = dirname(resolve(entry));
+  const named = existsSync(root) ? findPreloads(root, root, resolve(destination)) : [];
+  const listed = configured.map((path) => {
+    const relativePath = relative(root, resolve(path));
+    if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+      throw new InvalidArgumentError(
+        `bunmaska.config preload ${path} must sit beside or below the entry file (${root})`,
+      );
+    }
+    return relativePath;
+  });
+  const bundled: string[] = [];
+  for (const relativePath of new Set([...listed, ...named])) {
+    let code: string;
+    try {
+      code = bundler.bundle(join(root, relativePath));
+    } catch (error) {
+      if (listed.includes(relativePath)) {
+        throw error;
+      }
+      // A name match may be a helper, not a preload; a real one fails again, loudly, at runtime.
+      log.warn(`not pre-bundling ${relativePath}`, error);
       continue;
     }
-    // Bundle the source, not the copy: its imports (e.g. `.ts` helpers) resolve only there.
-    writeFileSync(join(destination, name), bundler.bundle(resolve(dirname(entry), name)));
-    rewritten.push(name);
+    const target = join(destination, relativePath);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, code);
+    bundled.push(relativePath);
   }
-  return rewritten;
+  return bundled;
 };

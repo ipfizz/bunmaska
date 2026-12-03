@@ -92,6 +92,8 @@ const compileLinuxBinary = async (entry: string, outfile: string, arch: Arch): P
 export type BuildLinuxAppOptions = {
   /** A built renderer directory to ship as `renderer/` beside the executable. */
   readonly rendererDir?: string;
+  /** `bunmaska.config` preloads to pre-bundle beyond the ones whose path names a preload. */
+  readonly preloads?: readonly string[];
   readonly entry: string;
   readonly name: string;
   readonly id?: string;
@@ -138,7 +140,8 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);
 
   const assetsDir = dirname(layout.binPath);
-  bundlePreloadAssets(opts.entry, assetsDir, copyAppAssets(opts.entry, assetsDir));
+  copyAppAssets(opts.entry, assetsDir);
+  bundlePreloadAssets(opts.entry, assetsDir, opts.preloads);
   writeAppManifest(assetsDir, opts.entry, opts.name, version);
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(assetsDir, 'renderer'), { recursive: true });

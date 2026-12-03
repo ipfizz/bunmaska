@@ -64,6 +64,8 @@ export type BunmaskaConfig = {
   readonly engine?: BunmaskaEngineConfig;
   /** The renderer build Bunmaska owns (optional; apps with their own bundler skip it). */
   readonly renderer?: BunmaskaRendererConfig;
+  /** Preloads `bunmaska build` must pre-bundle whose path does not contain "preload". */
+  readonly preload?: readonly string[];
 };
 
 /** The config file names searched for, in priority order. */
@@ -144,7 +146,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   const record = assertObject(
     raw,
     '',
-    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer'],
+    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload'],
     source,
   );
   const config: { -readonly [K in keyof BunmaskaConfig]: BunmaskaConfig[K] } = {};
@@ -209,6 +211,14 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
       ...(embed !== undefined ? { embed } : {}),
       ...(feed !== undefined ? { feed } : {}),
     };
+  }
+
+  const preload = record['preload'];
+  if (preload !== undefined) {
+    if (!Array.isArray(preload) || preload.some((path) => typeof path !== 'string')) {
+      throw new InvalidArgumentError(`${source}: "preload" must be an array of strings`);
+    }
+    config.preload = preload as string[];
   }
 
   const renderer = record['renderer'];
