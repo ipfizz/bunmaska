@@ -20,7 +20,13 @@ export type {
   WebPreferences,
 } from './api/browser-window-options';
 export { type LoadFileOptions, WebContents } from './api/web-contents';
-export type { HandlerDetails, WindowOpenHandlerResult } from './api/window-open';
+export type {
+  HandlerDetails,
+  PostBody,
+  Referrer,
+  WindowOpenHandlerResult,
+  WindowOpenHandlerResult as WindowOpenHandlerResponse,
+} from './api/window-open';
 export { webContents } from './api/web-contents-module';
 export { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from './api/ipc-main';
 export { clipboard, type Clipboard } from './api/clipboard';
