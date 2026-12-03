@@ -7,13 +7,16 @@ import { loadOptionalWebKit2 } from './webkit2-ffi';
 const log = createLogger('windows-ui-client');
 
 // WKPageUIClientV6 (x64): a 16-byte base { int version; const void* clientInfo } then 62
-// function pointers; `createNewPage` is V6's first. Unverified on Windows.
+// function pointers; `close` is V0's third, `createNewPage` V6's first. Unverified on Windows.
 const UI_CLIENT_VERSION = 6;
 const UI_CLIENT_SIZE = 512;
+const UI_OFF_CLOSE = 32;
 const UI_OFF_CREATE_NEW_PAGE = 472;
 
 /** What the process-lifetime trampolines call; emptied on dispose (D043). */
 export type UIClientSinks = {
+  /** The page called `window.close()` and WebKit allowed it. */
+  close: (() => void) | undefined;
   /** The page's window.open: the popup's page, built from `configuration`, or NULL. */
   createNewPage: ((configuration: Pointer, url: string) => Pointer | null) | undefined;
 };
@@ -37,10 +40,16 @@ export const setupUIClient = (page: Pointer, sinks: UIClientSinks): JSCallback[]
   if (ui === undefined) {
     if (!warned) {
       warned = true;
-      log.warn('this WebKit has no page UI client: every window.open popup is refused');
+      log.warn(
+        "this WebKit has no page UI client: window.open and the page's window.close() do nothing",
+      );
     }
     return [];
   }
+  const close = new JSCallback(() => sinks.close?.(), {
+    args: [FFIType.ptr, FFIType.ptr],
+    returns: FFIType.void,
+  });
   // WebKit adopts the page returned, so it goes back +1; a throw must never unwind into WebKit.
   const createNewPage = new JSCallback(
     (_page: Pointer, configuration: Pointer, action: Pointer | null): Pointer | null => {
@@ -57,15 +66,16 @@ export const setupUIClient = (page: Pointer, sinks: UIClientSinks): JSCallback[]
       returns: FFIType.ptr,
     },
   );
-  if (createNewPage.ptr === null) {
+  if (close.ptr === null || createNewPage.ptr === null) {
     throw new FFIError('failed to allocate the page UI client trampolines');
   }
   const client = new Uint8Array(UI_CLIENT_SIZE);
   const view = new DataView(client.buffer);
   view.setUint32(0, UI_CLIENT_VERSION, true);
+  view.setBigUint64(UI_OFF_CLOSE, BigInt(close.ptr), true);
   view.setBigUint64(UI_OFF_CREATE_NEW_PAGE, BigInt(createNewPage.ptr), true);
   ui.WKPageSetPageUIClient(page, ptr(client));
-  return [createNewPage];
+  return [close, createNewPage];
 };
 
 /** Detaches the page UI client; first in teardown, as the navigation client (D043). */

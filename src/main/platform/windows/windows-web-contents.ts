@@ -42,6 +42,7 @@ export class WindowsWebContents implements NativeWebContents {
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #windowOpListeners = new Listeners<string>();
   readonly #appNavigations = new AppNavigations();
+  readonly #closeRequests = new Listeners<void>();
   #willNavigate: ((url: string) => boolean) | undefined;
   #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
   #popupWindow: PopupWindowFactory | undefined;
@@ -96,6 +97,7 @@ export class WindowsWebContents implements NativeWebContents {
         },
       ],
       onNavigationEvent: (event) => this.#dispatchNavigation(event),
+      onClose: () => this.#closeRequests.emit(),
       onCreateNewPage: (configuration, url) =>
         askWindowOpen(this.#windowOpenCallback, { url }, (options) => {
           const popup = this.#popupWindow?.(options, configuration);
@@ -131,6 +133,11 @@ export class WindowsWebContents implements NativeWebContents {
       this.#exec.documentReplaced();
     }
     this.#navigationListeners.emit(event);
+  }
+
+  /** @internal The page called `window.close()`. */
+  onCloseRequest(callback: () => void): void {
+    this.#closeRequests.add(callback);
   }
 
   /** @internal How this view's popups get their window; set by the window that hosts it. */

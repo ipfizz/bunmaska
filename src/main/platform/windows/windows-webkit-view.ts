@@ -199,7 +199,8 @@ export interface WebViewOptions {
   readonly messageHandlers: readonly ScriptMessageHandler[];
   /** Navigation lifecycle sink (did-start/commit/finish/fail). */
   readonly onNavigationEvent?: (event: NativeNavigationEvent) => void;
-  /** The page's `window.open` (see {@link UIClientSinks}). */
+  /** The page's `window.close()` and `window.open` (see {@link UIClientSinks}). */
+  readonly onClose?: () => void;
   readonly onCreateNewPage?: (configuration: Pointer, url: string) => Pointer | null;
   /** A popup's configuration from createNewPage: it carries the opener, so the view uses it. */
   readonly configuration?: Pointer;
@@ -255,7 +256,7 @@ export class WindowsWebView {
     const sinks: TrampolineSinks = {
       messages: new Map(options.messageHandlers.map(({ name, onMessage }) => [name, onMessage])),
       navigation: options.onNavigationEvent,
-      ui: { createNewPage: options.onCreateNewPage },
+      ui: { close: options.onClose, createNewPage: options.onCreateNewPage },
     };
     const callbacks: JSCallback[] = [];
     for (const { name } of options.messageHandlers) {
@@ -468,6 +469,7 @@ export class WindowsWebView {
     wkRelease(this.#retainedController);
     this.#sinks.messages.clear();
     this.#sinks.navigation = undefined;
+    this.#sinks.ui.close = undefined;
     this.#sinks.ui.createNewPage = undefined;
     retainTrampolines(this.#callbacks);
   }

@@ -230,7 +230,7 @@ export interface NativeWindow {
   setAlwaysOnTop(flag: boolean): void;
   /**
    * A close REQUEST: consults {@link onClose}, so it can be vetoed. Idempotent. The page's
-   * `window.close()` arrives here too, a tick later (macOS, Linux, Blink; not Windows yet).
+   * `window.close()` arrives here too, a tick later (Windows unverified).
    */
   close(): void;
   /** Closes without consulting {@link onClose}. */

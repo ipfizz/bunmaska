@@ -88,6 +88,8 @@ class WindowsWindow implements NativeWindow {
       const popup = new WindowsWindow(popupOptions, configuration);
       return { window: popup, contents: popup.#webContents };
     });
+    // A request like the title bar's, a tick later: never close inside WebKit's own callback.
+    this.#webContents.onCloseRequest(() => setTimeout(() => this.close(), 0));
     this.#appMenuTarget = {
       setMenuBar: (bar) => this.#native.setMenuBar(bar),
       performWindowAction: (action) => {
