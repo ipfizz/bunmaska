@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -60,6 +61,15 @@ export const copyAppAssets = (entry: string, destination: string): string[] => {
   }
   return copied;
 };
+
+/**
+ * The compile flag naming the entry's folder for the runtime: Bun inlines `__dirname` as that
+ * real build-machine path, and a packaged app maps it onto the copy beside the executable.
+ */
+export const sourceDirDefine = (entry: string): string[] => [
+  '--define',
+  `BUNMASKA_SOURCE_DIR:${JSON.stringify(realpathSync(dirname(resolve(entry))))}`,
+];
 
 const readIfPresent = (path: string): string | undefined =>
   existsSync(path) ? readFileSync(path, 'utf8') : undefined;

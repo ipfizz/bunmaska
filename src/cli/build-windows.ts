@@ -15,7 +15,12 @@ import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
 import { slugifyName } from '../common/manifest';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { bundlePreloadAssets, copyAppAssets, writeAppManifest } from './app-assets';
+import {
+  bundlePreloadAssets,
+  copyAppAssets,
+  sourceDirDefine,
+  writeAppManifest,
+} from './app-assets';
 import { runTool } from './run-tool';
 import { numericVersion } from './build-macos';
 import { buildZipArchive, type ZipEntry } from './zip';
@@ -59,7 +64,15 @@ export const buildCompileArgs = (
   meta: WindowsMetadata,
   host: Platform = currentPlatform(),
 ): string[] => {
-  const args = ['build', entry, '--compile', '--target=bun-windows-x64', '--outfile', outfile];
+  const args = [
+    'build',
+    entry,
+    '--compile',
+    '--target=bun-windows-x64',
+    ...sourceDirDefine(entry),
+    '--outfile',
+    outfile,
+  ];
   // Shrink the binary WITHOUT mangling identifiers: mangling would rename the user
   // app's functions/classes, breaking Function.name, instanceof-by-name, and stack
   // traces at runtime. Whitespace + syntax minification keeps the size win safely.

@@ -180,6 +180,24 @@ describe('resolveAppFile', () => {
     expect(resolveAppFile('B:\\~BUN\\root\\preload.js', APP)).toBe(join(APP, 'preload.js'));
     expect(resolveAppFile('B:/~BUN/root/pages/a.html', APP)).toBe(join(APP, 'pages', 'a.html'));
   });
+
+  test("maps the build's entry folder (a compiled __dirname) onto the shipped files", () => {
+    const source = resolve('/Users/dev/notes/src');
+    expect(resolveAppFile(join(source, 'preload.js'), APP, source)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile(join(source, 'pages', 'a.html'), APP, source)).toBe(
+      join(APP, 'pages', 'a.html'),
+    );
+  });
+
+  test("leaves a path outside the build's entry folder alone, since it never shipped", () => {
+    const source = resolve('/Users/dev/notes/src');
+    for (const outside of [
+      resolve(source, '../assets/a.png'),
+      resolve('/Users/dev/notes/src2/a'),
+    ]) {
+      expect(resolveAppFile(outside, APP, source)).toBe(outside);
+    }
+  });
 });
 
 describe('defaultAppEnvironment - relaunch', () => {

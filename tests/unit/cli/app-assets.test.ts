@@ -4,6 +4,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +16,7 @@ import {
   bundlePreloadAssets,
   copyAppAssets,
   isRuntimeAsset,
+  sourceDirDefine,
   writeAppManifest,
 } from '../../../src/cli/app-assets';
 import {
@@ -129,6 +132,18 @@ describe('copyAppAssets', () => {
 
   test('returns empty when the entry directory is absent', () => {
     expect(copyAppAssets('/no/such/dir/main.ts', tmpdir())).toEqual([]);
+  });
+});
+
+describe('sourceDirDefine', () => {
+  test("bakes the entry folder's real path, the one Bun inlines as __dirname", () => {
+    const root = mkdtempSync(join(tmpdir(), 'bunmaska-source-dir-'));
+    mkdirSync(join(root, 'real dir', 'src'), { recursive: true });
+    symlinkSync(join(root, 'real dir'), join(root, 'link'), 'junction');
+    const [flag, define = ''] = sourceDirDefine(join(root, 'link', 'src', 'main.ts'));
+    expect(flag).toBe('--define');
+    const value = define.slice(define.indexOf(':') + 1);
+    expect(JSON.parse(value)).toBe(realpathSync(join(root, 'real dir', 'src')));
   });
 });
 

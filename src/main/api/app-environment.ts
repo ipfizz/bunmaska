@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { currentPlatform, type Platform } from '../../common/platform';
 import { findManifest, type Manifest, type ManifestReader, readManifest } from './app-metadata';
 import { normalizeLocale, parsePreferredLanguages } from './app-locale';
@@ -45,14 +45,31 @@ const COMPILED_ENTRY = /^(?:\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/;
 /** The embedded folder a compiled entry runs from: its `import.meta.dir`. */
 const EMBEDDED_ROOT = /^(?:\/\$bunfs\/root|[A-Za-z]:[\\/]~BUN[\\/]root)(?=[\\/]|$)/;
 
+/** Defined by `bunmaska build` (`sourceDirDefine`): the entry's folder on the build machine. */
+declare const BUNMASKA_SOURCE_DIR: string | undefined;
+
+/** Bun inlines a compiled module's `__dirname` as this build-machine path, not a runtime one. */
+const BUILD_SOURCE_DIR = typeof BUNMASKA_SOURCE_DIR === 'string' ? BUNMASKA_SOURCE_DIR : undefined;
+
 /**
  * Electron's rule for a `loadFile` or preload path: a relative one resolves against the app's
- * root. A compiled app's own embedded paths map onto the copy the build shipped beside it.
+ * root. A compiled app's own paths (embedded, or its build-time `__dirname`) map onto the copy
+ * the build shipped beside it; one outside the entry's folder never shipped and stays as is.
  */
-export const resolveAppFile = (path: string, appPath: string): string => {
+export const resolveAppFile = (
+  path: string,
+  appPath: string,
+  sourceDir = BUILD_SOURCE_DIR,
+): string => {
   const embedded = EMBEDDED_ROOT.exec(path);
   if (embedded !== null) {
     return join(appPath, ...path.slice(embedded[0].length).split(/[\\/]/));
+  }
+  if (sourceDir !== undefined && isAbsolute(path)) {
+    const inside = relative(sourceDir, path);
+    if (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside)) {
+      return join(appPath, inside);
+    }
   }
   return resolve(appPath, path);
 };

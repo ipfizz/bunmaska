@@ -12,7 +12,12 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
-import { bundlePreloadAssets, copyAppAssets, writeAppManifest } from './app-assets';
+import {
+  bundlePreloadAssets,
+  copyAppAssets,
+  sourceDirDefine,
+  writeAppManifest,
+} from './app-assets';
 import { runTool } from './run-tool';
 
 // The minos `bun build --compile` stamps into the Mach-O (Bun 1.4.2).
@@ -335,6 +340,7 @@ const compileBinary = (entry: string, outfile: string): Promise<void> =>
     'build',
     entry,
     '--compile',
+    ...sourceDirDefine(entry),
     '--outfile',
     outfile,
   ]);

@@ -13,7 +13,12 @@ import { classifyPin } from '../common/engine-id';
 import { slugifyName } from '../common/manifest';
 import { type Arch, currentArch, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { bundlePreloadAssets, copyAppAssets, writeAppManifest } from './app-assets';
+import {
+  bundlePreloadAssets,
+  copyAppAssets,
+  sourceDirDefine,
+  writeAppManifest,
+} from './app-assets';
 import { runTool } from './run-tool';
 import { packageDeb, tarGz } from './deb';
 
@@ -84,6 +89,7 @@ const compileLinuxBinary = async (entry: string, outfile: string, arch: Arch): P
     entry,
     '--compile',
     `--target=bun-linux-${arch}`,
+    ...sourceDirDefine(entry),
     '--outfile',
     outfile,
   ]);
