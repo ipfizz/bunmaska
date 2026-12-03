@@ -2,6 +2,7 @@
 
 import type { Cookie, CookieFilter } from '../../common/cookie-util';
 import type { Rect } from './native';
+import type { DialogBackend } from './services-dialog';
 
 /** Formats for one clipboard change; `image` is PNG bytes. */
 export type ClipboardData = {
@@ -24,56 +25,14 @@ export type ClipboardBackend = {
   clear(): void;
 };
 
-/** Electron message-box severity. Drives the `NSAlert` icon/style on macOS. */
-export type MessageBoxType = 'none' | 'info' | 'error' | 'question' | 'warning';
-
-export type MessageBoxSpec = {
-  readonly message: string;
-  readonly detail: string;
-  readonly buttons: ReadonlyArray<string>;
-  /** Electron's: the button Return picks; `-1` keeps the platform's own default. */
-  readonly defaultId: number;
-  /** The button Esc or a dismissal answers, already resolved with Electron's default rule. */
-  readonly cancelId: number;
-  /** Severity styling; omitted/`none` leaves the default warning style. */
-  readonly type?: MessageBoxType;
-  /** The window to attach the box to (an `NSWindow` on macOS); absent or `0n` for none. */
-  readonly parentWindow?: bigint;
-};
-
-export type OpenDialogSpec = {
-  readonly canChooseFiles: boolean;
-  readonly canChooseDirectories: boolean;
-  readonly allowsMultipleSelection: boolean;
-  /** Show the "New Folder" button so the user can create a directory in-panel. */
-  readonly canCreateDirectories: boolean;
-  /** Directory the panel opens at (`''` = system default / last location). */
-  readonly defaultPath: string;
-  /** Allowed file extensions (without dots); empty means any file. */
-  readonly extensions: ReadonlyArray<string>;
-  /** The window to attach the panel to (an `NSWindow` on macOS); absent or `0n` for none. */
-  readonly parentWindow?: bigint;
-};
-
-export type SaveDialogSpec = {
-  /** Electron's `defaultPath`: a file name, an absolute file path, or a directory to open at. */
-  readonly defaultName: string;
-  /** Allowed file extensions (without dots); empty means any file. */
-  readonly extensions: ReadonlyArray<string>;
-  /** The window to attach the panel to (an `NSWindow` on macOS); absent or `0n` for none. */
-  readonly parentWindow?: bigint;
-};
-
-/** The Promise forms must not block where the OS can help it; the `*Sync` forms block until answered. */
-export type DialogBackend = {
-  showMessageBox(spec: MessageBoxSpec): number | Promise<number>;
-  showOpenDialog(spec: OpenDialogSpec): string[] | Promise<string[]>;
-  showSaveDialog(spec: SaveDialogSpec): string | Promise<string>;
-  showMessageBoxSync(spec: MessageBoxSpec): number;
-  showOpenDialogSync(spec: OpenDialogSpec): string[];
-  showSaveDialogSync(spec: SaveDialogSpec): string;
-};
-
+export type {
+  DialogBackend,
+  MessageBoxResult,
+  MessageBoxSpec,
+  MessageBoxType,
+  OpenDialogSpec,
+  SaveDialogSpec,
+} from './services-dialog';
 /** The API owns parsing and the registry; the backend owns the OS grab and firing `callback`. */
 export type GlobalShortcutBackend = {
   /** `false` where no grab is possible, e.g. Linux without an X11 display. */

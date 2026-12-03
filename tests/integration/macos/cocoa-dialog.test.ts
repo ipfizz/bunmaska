@@ -6,6 +6,7 @@ import {
   buildAlert,
   buildOpenPanel,
   buildSavePanel,
+  isCheckboxChecked,
 } from '../../../src/main/platform/macos/cocoa-dialog';
 import {
   showMessageBox,
@@ -127,9 +128,53 @@ describe.skipIf(currentPlatform() !== 'macos')('cocoa-dialog builders', () => {
     expect([style('warning'), style('error'), style('info')]).toEqual([2n, 2n, 1n]);
   });
 
+  test('a checkbox label shows a checkbox whose state is read back', () => {
+    const alert = buildAlert(
+      alertSpec(['OK'], { checkboxLabel: 'Remember', checkboxChecked: true }),
+    );
+    expect(text(cocoa().msgSend(alert, sel('suppressionButton')), 'title')).toBe('Remember');
+    expect(isCheckboxChecked(alert)).toBe(true);
+    msgSendI64(cocoa().msgSend(alert, sel('suppressionButton')), sel('setState:'), 0n);
+    expect(isCheckboxChecked(alert)).toBe(false);
+    expect(isCheckboxChecked(buildAlert(alertSpec(['OK'])))).toBe(false);
+  });
+
+  test('a textWidth gives the alert an accessory view', () => {
+    const alert = buildAlert(alertSpec(['OK'], { textWidth: 400 }));
+    expect(cocoa().msgSend(alert, sel('accessoryView'))).not.toBe(0n);
+  });
+
+  test("an open panel takes Electron's labels and properties", () => {
+    const panel = buildOpenPanel(
+      openSpec({
+        title: 'Import',
+        buttonLabel: 'Import',
+        message: 'Pick one',
+        showHiddenFiles: true,
+        treatPackageAsDirectory: true,
+        noResolveAliases: true,
+      }),
+    );
+    expect([text(panel, 'title'), text(panel, 'prompt'), text(panel, 'message')]).toEqual([
+      'Import',
+      'Import',
+      'Pick one',
+    ]);
+    expect(flag(panel, 'showsHiddenFiles')).toBe(true);
+    expect(flag(panel, 'treatsFilePackagesAsDirectories')).toBe(true);
+    expect(flag(panel, 'resolvesAliases')).toBe(false);
+  });
+
   test("a multi-part extension allows its last part, as Electron's 'tar.gz' does", () => {
     const panel = buildOpenPanel(openSpec({ extensions: ['tar.gz', 'gz', 'zip'] }));
     expect(strings(cocoa().msgSend(panel, sel('allowedFileTypes')))).toEqual(['gz', 'zip']);
+  });
+
+  test('a save panel takes the name field label and can hide the tags field', () => {
+    const panel = buildSavePanel(saveSpec({ nameFieldLabel: 'Export as:', showsTagField: false }));
+    expect(text(panel, 'nameFieldLabel')).toBe('Export as:');
+    expect(flag(panel, 'showsTagField')).toBe(false);
+    expect(flag(buildSavePanel(saveSpec()), 'showsTagField')).toBe(true);
   });
 
   test('buildSavePanel splits an absolute defaultPath into directory and name, as Electron', () => {
@@ -146,12 +191,37 @@ describe.skipIf(currentPlatform() !== 'macos')('cocoa-dialog builders', () => {
 });
 
 describe.skipIf(currentPlatform() !== 'macos')('cocoa-dialog on a parent window', () => {
-  test('a message box is a sheet on the window and answers with the clicked button', async () => {
+  test('a message box is a sheet on the window and answers with the button and checkbox', async () => {
     const { window, close } = visibleWindow();
     try {
-      const answer = showMessageBox(alertSpec(['OK', 'Cancel'], { parentWindow: window }));
+      const answer = showMessageBox(
+        alertSpec(['OK', 'Cancel'], {
+          checkboxLabel: 'Remember',
+          checkboxChecked: true,
+          parentWindow: window,
+        }),
+      );
       endAttachedSheet(window, 1001n);
-      expect(await withDeadline(answer, 5000)).toBe(1);
+      expect(await withDeadline(answer, 5000)).toEqual({ response: 1, checkboxChecked: true });
+    } finally {
+      close();
+    }
+  });
+
+  test('an aborted signal ends the sheet, answering with cancelId', async () => {
+    const { window, close } = visibleWindow();
+    try {
+      const controller = new AbortController();
+      const answer = showMessageBox(
+        alertSpec(['Save', "Don't Save", 'Cancel'], {
+          cancelId: 2,
+          parentWindow: window,
+          signal: controller.signal,
+        }),
+      );
+      expect(cocoa().msgSend(window, sel('attachedSheet'))).not.toBe(0n);
+      controller.abort();
+      expect(await withDeadline(answer, 5000)).toEqual({ response: 2, checkboxChecked: false });
     } finally {
       close();
     }

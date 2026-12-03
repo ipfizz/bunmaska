@@ -271,7 +271,7 @@ describe("Electron's default uncaughtException handler", () => {
     const fake: DialogBackend = {
       showMessageBox: (spec) => {
         shown.push({ message: spec.message, detail: spec.detail });
-        return 0;
+        return { response: 0, checkboxChecked: false };
       },
       showOpenDialog: () => [],
       showSaveDialog: () => '',

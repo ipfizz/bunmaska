@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { currentPlatform } from '../../../../src/common/platform';
 import type { BrowserWindow } from '../../../../src/main/api/browser-window';
 import { dialog, setDialogBackendForTesting } from '../../../../src/main/api/dialog';
+import { normalizeAccessKey } from '../../../../src/main/api/dialog-options';
 import { setWindowResolverForTesting } from '../../../../src/main/api/menu-popup';
 import type {
   DialogBackend,
+  MessageBoxResult,
   MessageBoxSpec,
   OpenDialogSpec,
   SaveDialogSpec,
@@ -11,7 +14,7 @@ import type {
 
 /** A backend that never shows anything, to spread under the one method a test replaces. */
 const syncOnly: DialogBackend = {
-  showMessageBox: () => 0,
+  showMessageBox: () => ({ response: 0, checkboxChecked: false }),
   showOpenDialog: () => [],
   showSaveDialog: () => '',
   showMessageBoxSync: () => 0,
@@ -33,9 +36,9 @@ beforeEach(() => {
   messageBoxResult = 0;
   openResult = [];
   saveResult = '';
-  const showMessageBox = (spec: MessageBoxSpec): number => {
+  const showMessageBox = (spec: MessageBoxSpec): MessageBoxResult => {
     lastMessageBox = spec;
-    return messageBoxResult;
+    return { response: messageBoxResult, checkboxChecked: spec.checkboxChecked === true };
   };
   const showOpenDialog = (spec: OpenDialogSpec): string[] => {
     lastOpen = spec;
@@ -49,7 +52,7 @@ beforeEach(() => {
     showMessageBox,
     showOpenDialog,
     showSaveDialog,
-    showMessageBoxSync: showMessageBox,
+    showMessageBoxSync: (spec) => showMessageBox(spec).response,
     showOpenDialogSync: showOpenDialog,
     showSaveDialogSync: showSaveDialog,
   });
@@ -60,7 +63,7 @@ afterEach(() => {
 });
 
 describe('dialog.showMessageBox', () => {
-  test('defaults detail to empty, buttons to [OK] and no default button', async () => {
+  test('defaults detail to empty, buttons to [OK], no default button, checkbox or window', async () => {
     await dialog.showMessageBox({ message: 'Hello' });
     expect(lastMessageBox).toEqual({
       message: 'Hello',
@@ -68,6 +71,11 @@ describe('dialog.showMessageBox', () => {
       buttons: ['OK'],
       defaultId: -1,
       cancelId: 0,
+      title: '',
+      checkboxLabel: '',
+      checkboxChecked: false,
+      textWidth: 0,
+      noLink: false,
       parentWindow: 0n,
     });
   });
@@ -118,35 +126,113 @@ describe('dialog.showMessageBox', () => {
     await dialog.showMessageBox({ message: 'm' });
     expect(lastMessageBox?.type).toBeUndefined();
   });
+
+  test("passes Electron's checkbox, title, width and link options to the backend", async () => {
+    const result = await dialog.showMessageBox({
+      message: 'm',
+      title: 'Title',
+      checkboxLabel: "Don't ask again",
+      checkboxChecked: true,
+      textWidth: 300,
+      noLink: true,
+    });
+    expect(lastMessageBox).toMatchObject({
+      title: 'Title',
+      checkboxLabel: "Don't ask again",
+      checkboxChecked: true,
+      textWidth: 300,
+      noLink: true,
+    });
+    expect(result.checkboxChecked).toBe(true);
+  });
+
+  test('rejects checkboxChecked without a checkboxLabel, as Electron does', async () => {
+    await expect(dialog.showMessageBox({ message: 'm', checkboxChecked: true })).rejects.toThrow(
+      TypeError,
+    );
+  });
+
+  test('a signal aborted before the call answers with cancelId and shows nothing', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await dialog.showMessageBox({
+      message: 'm',
+      buttons: ['Save', 'Cancel'],
+      signal: controller.signal,
+    });
+    expect(result).toEqual({ response: 1, checkboxChecked: false });
+    expect(lastMessageBox).toBeUndefined();
+  });
+
+  test("normalizeAccessKeys rewrites the button labels for this OS's access keys", async () => {
+    await dialog.showMessageBox({ message: 'm', buttons: ['&Save'], normalizeAccessKeys: true });
+    expect(lastMessageBox?.buttons).toEqual([normalizeAccessKey('&Save', currentPlatform())]);
+  });
+});
+
+describe('normalizeAccessKey', () => {
+  test("macOS drops a single '&' and keeps '&&' as one", () => {
+    expect(normalizeAccessKey('&Save && Quit', 'macos')).toBe('Save & Quit');
+  });
+
+  test("Linux escapes '_' and turns '&' into GTK's '_' mnemonic", () => {
+    expect(normalizeAccessKey('&Save_as && Quit', 'linux')).toBe('_Save__as & Quit');
+  });
+
+  test('Windows keeps the label as written', () => {
+    expect(normalizeAccessKey('&Save', 'windows')).toBe('&Save');
+  });
 });
 
 describe('dialog.showOpenDialog', () => {
   test('defaults to a single-file picker', async () => {
     await dialog.showOpenDialog();
     expect(lastOpen).toEqual({
+      title: '',
+      buttonLabel: '',
+      message: '',
+      parentWindow: 0n,
       canChooseFiles: true,
       canChooseDirectories: false,
       allowsMultipleSelection: false,
       canCreateDirectories: false,
+      showHiddenFiles: false,
+      noResolveAliases: false,
+      treatPackageAsDirectory: false,
+      promptToCreate: false,
+      dontAddToRecent: false,
       defaultPath: '',
       extensions: [],
-      parentWindow: 0n,
     });
   });
 
-  test('maps properties to panel flags', async () => {
+  test("maps Electron's properties and labels to the panel spec", async () => {
     await dialog.showOpenDialog({
-      properties: ['openDirectory', 'multiSelections', 'createDirectory'],
+      title: 'Import',
+      buttonLabel: 'Import',
+      message: 'Pick a folder',
+      properties: [
+        'openDirectory',
+        'multiSelections',
+        'createDirectory',
+        'showHiddenFiles',
+        'noResolveAliases',
+        'treatPackageAsDirectory',
+      ],
       defaultPath: '/Volumes',
     });
-    expect(lastOpen).toEqual({
+    expect(lastOpen).toMatchObject({
+      title: 'Import',
+      buttonLabel: 'Import',
+      message: 'Pick a folder',
       canChooseFiles: false,
       canChooseDirectories: true,
       allowsMultipleSelection: true,
       canCreateDirectories: true,
+      showHiddenFiles: true,
+      noResolveAliases: true,
+      treatPackageAsDirectory: true,
       defaultPath: '/Volumes',
-      extensions: [],
-      parentWindow: 0n,
     });
   });
 
@@ -185,9 +271,42 @@ describe('dialog.showOpenDialog', () => {
 });
 
 describe('dialog.showSaveDialog', () => {
-  test('passes the default path as the default name', async () => {
+  test('passes the default path as the default name, with the tags field shown', async () => {
     await dialog.showSaveDialog({ defaultPath: 'notes.md' });
-    expect(lastSave).toEqual({ defaultName: 'notes.md', extensions: [], parentWindow: 0n });
+    expect(lastSave).toEqual({
+      title: '',
+      buttonLabel: '',
+      message: '',
+      parentWindow: 0n,
+      defaultName: 'notes.md',
+      extensions: [],
+      nameFieldLabel: '',
+      showsTagField: true,
+      canCreateDirectories: false,
+      showHiddenFiles: false,
+      treatPackageAsDirectory: false,
+      showOverwriteConfirmation: false,
+      dontAddToRecent: false,
+    });
+  });
+
+  test("maps Electron's save options and properties to the panel spec", async () => {
+    await dialog.showSaveDialog({
+      title: 'Export',
+      buttonLabel: 'Export',
+      nameFieldLabel: 'Export as:',
+      showsTagField: false,
+      properties: ['showHiddenFiles', 'createDirectory', 'showOverwriteConfirmation'],
+    });
+    expect(lastSave).toMatchObject({
+      title: 'Export',
+      buttonLabel: 'Export',
+      nameFieldLabel: 'Export as:',
+      showsTagField: false,
+      showHiddenFiles: true,
+      canCreateDirectories: true,
+      showOverwriteConfirmation: true,
+    });
   });
 
   test('forwards filter extensions', async () => {
@@ -318,10 +437,10 @@ describe('dialog.showErrorBox on a rejecting backend', () => {
 });
 
 describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
-  test('flattens a Promise<number> from showMessageBox without double-wrapping', async () => {
+  test('flattens a Promise from showMessageBox without double-wrapping', async () => {
     const asyncBackend: DialogBackend = {
       ...syncOnly,
-      showMessageBox: () => Promise.resolve(2),
+      showMessageBox: () => Promise.resolve({ response: 2, checkboxChecked: false }),
       showOpenDialog: () => Promise.resolve([]),
       showSaveDialog: () => Promise.resolve(''),
     };
@@ -335,7 +454,6 @@ describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
   test('flattens a Promise<string[]> from showOpenDialog', async () => {
     const asyncBackend: DialogBackend = {
       ...syncOnly,
-      showMessageBox: () => Promise.resolve(0),
       showOpenDialog: () => Promise.resolve(['/picked.txt']),
       showSaveDialog: () => Promise.resolve(''),
     };
@@ -349,8 +467,6 @@ describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
   test('flattens a Promise<string> from showSaveDialog', async () => {
     const asyncBackend: DialogBackend = {
       ...syncOnly,
-      showMessageBox: () => Promise.resolve(0),
-      showOpenDialog: () => Promise.resolve([]),
       showSaveDialog: () => Promise.resolve('/out.md'),
     };
     setDialogBackendForTesting(asyncBackend);

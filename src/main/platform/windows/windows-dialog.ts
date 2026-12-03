@@ -285,7 +285,7 @@ const showSaveDialog = (spec: SaveDialogSpec): string => {
 
 // Every Windows dialog runs its own modal loop, so Electron's *Sync forms are the same calls.
 export const windowsDialogBackend: DialogBackend = {
-  showMessageBox,
+  showMessageBox: (spec) => ({ response: showMessageBox(spec), checkboxChecked: false }),
   showOpenDialog,
   showSaveDialog,
   showMessageBoxSync: showMessageBox,

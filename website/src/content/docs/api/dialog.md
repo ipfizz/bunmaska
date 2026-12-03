@@ -32,9 +32,12 @@ console.log(canceled, filePaths);
 ### `dialog.showOpenDialog([options])`
 
 * `options` Object (optional)
-  * `properties` string[] (optional) - Defaults to `['openFile']`. Supported values: `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS). Linux and Windows cannot pick files and folders in one dialog, so there `openDirectory` wins over `openFile`, as in Electron; the Windows folder picker returns a single folder.
+  * `title` string (optional) - The panel's title (macOS so far).
   * `defaultPath` string (optional) - The directory the panel opens in (a file path opens its folder). Honoured everywhere except the Windows folder picker.
+  * `buttonLabel` string (optional) - The confirm button's label (macOS so far).
   * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the selectable extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
+  * `properties` string[] (optional) - Defaults to `['openFile']`. Supported values: `openFile`, `openDirectory`, `multiSelections`, and on macOS `showHiddenFiles`, `createDirectory`, `noResolveAliases` and `treatPackageAsDirectory`. Linux and Windows cannot pick files and folders in one dialog, so there `openDirectory` wins over `openFile`, as in Electron; the Windows folder picker returns a single folder.
+  * `message` string (optional) _macOS_ - Text shown above the panel's fields.
 
 Returns `Promise<Object>`:
 
@@ -74,8 +77,14 @@ const [file] = dialog.showOpenDialogSync({ properties: ['openFile'] }) ?? [];
 ### `dialog.showSaveDialog([options])`
 
 * `options` Object (optional)
+  * `title` string (optional) - The panel's title (macOS so far).
   * `defaultPath` string (optional) - A file name, a full file path, or a folder to open in, as in Electron. Windows takes a name or a full file path, but not a bare folder.
+  * `buttonLabel` string (optional) - The confirm button's label (macOS so far).
   * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
+  * `message` string (optional) _macOS_ - Text shown above the panel's fields.
+  * `nameFieldLabel` string (optional) _macOS_ - The label in front of the file name field.
+  * `showsTagField` boolean (optional) _macOS_ - `false` hides the tags field. Defaults to `true`.
+  * `properties` string[] (optional) - On macOS `showHiddenFiles`, `createDirectory` and `treatPackageAsDirectory`.
 
 Returns `Promise<Object>`:
 
@@ -112,11 +121,18 @@ Returns `string` - the chosen path, or `''` when the dialog is canceled.
   * `defaultId` Integer (optional) - The index of the button Return picks. Unset, it is the first button on macOS and Windows, and none on Linux, as in Electron.
   * `cancelId` Integer (optional) - The index of the button Esc picks, also the answer when the box is dismissed. Defaults to Electron's rule: the first button labelled "Cancel" or "No" (any case), else `1` when `defaultId` is `0`, else `0`. _Windows caveat:_ with two buttons Esc works only when `cancelId` is the second button or a "Cancel"/"No" label (the box then shows OK/Cancel); otherwise it shows Yes/No and Esc does nothing.
   * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS, where `warning` and `error` look alike, as in Electron. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
+  * `title` string (optional) - The box's window title. A macOS alert has no title bar, so it shows none, as in Electron.
+  * `checkboxLabel` string (optional) _macOS_ - Adds a checkbox under the text.
+  * `checkboxChecked` boolean (optional) _macOS_ - The checkbox's initial state. Passing `true` without a `checkboxLabel` rejects with a `TypeError`, as in Electron.
+  * `icon` NativeImage | string (optional) _macOS_ - Shown in place of the app icon.
+  * `textWidth` Integer (optional) _macOS_ - The width of the text in points.
+  * `normalizeAccessKeys` boolean (optional) - Reads `&` in button labels as an access key, as Electron does: it is removed on macOS and becomes GTK's `_` on Linux (`&&` is a literal `&`).
+  * `signal` AbortSignal (optional) - Closes the box as if it was cancelled: on macOS for a box attached to a window, as in Electron, and not yet on Linux and Windows. A signal aborted before the call answers `cancelId` at once.
 
 Returns `Promise<Object>`:
 
 * `response` number - The index of the clicked button.
-* `checkboxChecked` boolean - Always `false`: `checkboxLabel` is not shown.
+* `checkboxChecked` boolean - The checkbox's state when the box closed; `false` without one, and on Linux and Windows.
 
 Shows a message box and resolves with the index of the button the user clicked. Set `defaultId` and `cancelId` on a destructive question, so a reflexive Return or Esc picks the safe button.
 
@@ -137,7 +153,7 @@ if (response === 1) {
 
 ### `dialog.showMessageBoxSync(options)`
 
-* `options` Object - The same as [`showMessageBox`](#dialogshowmessageboxoptions).
+* `options` Object - The same as [`showMessageBox`](#dialogshowmessageboxoptions), without `signal`, `checkboxLabel` and `checkboxChecked`.
 
 Returns `Integer` - the index of the clicked button.
 
@@ -190,7 +206,6 @@ The following Electron `dialog` members are not implemented in the Bunmaska sour
 
 - **`showCertificateTrustDialog`** - no certificate trust/import dialog.
 - **A parent window off macOS** - Linux and Windows accept the leading `BrowserWindow` but open the dialog as a separate window. `setSheetOffset` is not implemented.
-- **macOS security-scoped bookmarks** - no `securityScopedBookmarks` option and no `bookmarks`/`bookmark` fields in the results.
-- **Most option fields** - `title`, `buttonLabel`, `message`/`detail` on file dialogs, `nameFieldLabel`, `showsTagField`, `signal` (AbortSignal), `icon`, `textWidth`, `checkboxLabel`/`checkboxChecked`, `noLink`, and `normalizeAccessKeys` are all unsupported. No checkbox is shown, so `checkboxChecked` in the result is always `false`.
-- **Open-dialog `properties` beyond the basics** - only `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS) are honored. `showHiddenFiles`, `promptToCreate`, `noResolveAliases`, `treatPackageAsDirectory`, and `dontAddToRecent` are not.
+- **macOS security-scoped bookmarks** - `securityScopedBookmarks` is accepted, but no `bookmarks`/`bookmark` fields are returned.
+- **Options Linux and Windows do not map yet** - `title`, `buttonLabel`, `showHiddenFiles` and the checkbox there, and the Windows-only `noLink`, `promptToCreate` and `dontAddToRecent` and the Linux-only `showOverwriteConfirmation`, are accepted and ignored.
 - **Per-filter file-type dropdown** - filters are merged into one flat extension list rather than presented as selectable groups. On macOS a multi-part extension such as `tar.gz` allows its last part (`gz`), as in Electron.

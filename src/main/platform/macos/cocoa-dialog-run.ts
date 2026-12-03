@@ -1,7 +1,7 @@
 import { FFIType } from 'bun:ffi';
-import type { MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
+import type { MessageBoxResult, MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
 import { makeOneShotBlock } from './cocoa-block';
-import { buildAlert, buildOpenPanel, buildSavePanel } from './cocoa-dialog';
+import { buildAlert, buildOpenPanel, buildSavePanel, isCheckboxChecked } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
 import {
   msgSendI64,
@@ -85,18 +85,26 @@ const runAsync = <T>(
     }
   });
 
-/** The clicked button's index; a sheet ended some other way answers like Esc. */
+/** The clicked button's index; a sheet ended by an aborted signal answers like Esc. */
 const buttonIndex = (spec: MessageBoxSpec, response: bigint): number => {
   const index = Number(response - NS_ALERT_FIRST_BUTTON_RETURN);
   return index >= 0 && index < Math.max(spec.buttons.length, 1) ? index : spec.cancelId;
 };
 
-/** Without a window it runs app-modal, as Electron's does. */
-export const showMessageBox = (spec: MessageBoxSpec): Promise<number> => {
+/** Without a window it runs app-modal, as Electron's does, so `signal` cannot end it. */
+export const showMessageBox = (spec: MessageBoxSpec): Promise<MessageBoxResult> => {
   const alert = buildAlert(spec);
-  return runAsync(alert, spec.parentWindow ?? 0n, 'modal', (response) =>
-    buttonIndex(spec, response),
-  );
+  const window = spec.parentWindow ?? 0n;
+  const end = (): void => {
+    msgSendPtr(window, sel('endSheet:'), cocoa().msgSend(alert, sel('window')));
+  };
+  if (canHoldSheet(window)) {
+    spec.signal?.addEventListener('abort', end, { once: true });
+  }
+  return runAsync(alert, window, 'modal', (response) => {
+    spec.signal?.removeEventListener('abort', end);
+    return { response: buttonIndex(spec, response), checkboxChecked: isCheckboxChecked(alert) };
+  });
 };
 
 export const showMessageBoxSync = (spec: MessageBoxSpec): number => {

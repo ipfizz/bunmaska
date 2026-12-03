@@ -280,7 +280,8 @@ const saveDialogRun = (spec: SaveDialogSpec): DialogRun<string> => {
 };
 
 export const linuxDialogBackend: DialogBackend = {
-  showMessageBox: (spec) => showAsync(messageBoxRun(spec)),
+  showMessageBox: (spec) =>
+    showAsync(messageBoxRun(spec)).then((response) => ({ response, checkboxChecked: false })),
   showOpenDialog: (spec) => showAsync(openDialogRun(spec)),
   showSaveDialog: (spec) => showAsync(saveDialogRun(spec)),
   showMessageBoxSync: (spec) => showBlocking(messageBoxRun(spec)),

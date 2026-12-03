@@ -11,7 +11,7 @@ import {
   parseSelectedPaths,
   readFileDialogResult,
 } from '../../../../../src/main/platform/windows/windows-dialog';
-import { defaultCancelId } from '../../../../../src/main/api/dialog';
+import { defaultCancelId } from '../../../../../src/main/api/dialog-options';
 import type { MessageBoxSpec } from '../../../../../src/main/platform/services';
 
 /**

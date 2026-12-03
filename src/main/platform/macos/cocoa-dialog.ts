@@ -1,12 +1,23 @@
 import { statSync } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
-import { nsString } from './cocoa-foundation';
-import { msgSendI64, msgSendPtr, msgSendU8 } from './cocoa-msgsend-variants';
+import { nsDataFromBytes, nsString } from './cocoa-foundation';
+import {
+  msgSendI64,
+  msgSendPtr,
+  msgSendReturnsI64,
+  msgSendReturnsU8,
+  msgSendSize,
+  msgSendU8,
+} from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import type { MessageBoxSpec, MessageBoxType, OpenDialogSpec, SaveDialogSpec } from '../services';
 import type { Handle } from './objc';
 
 // The build* steps are apart from the runners, which block in modal loops CI cannot dismiss.
+
+const NS_CONTROL_STATE_VALUE_ON = 1n;
+
+const sel = (name: string): Handle => cocoa().selectors.get(name);
 
 /** The `NSAlertStyle` Electron gives a message-box `type`; `undefined` keeps NSAlert's own. */
 export const alertStyleForType = (type: MessageBoxType | undefined): bigint | undefined => {
@@ -28,47 +39,44 @@ export const allowedFileTypes = (extensions: ReadonlyArray<string>): string[] =>
 
 /** `[NSArray]` of `NSString`s built incrementally (no varargs) from JS strings. */
 const nsArrayOfStrings = (strings: ReadonlyArray<string>): Handle => {
-  const rt = cocoa();
-  const array = rt.msgSend(rt.classes.get('NSMutableArray'), rt.selectors.get('array'));
+  const array = cocoa().msgSend(cocoa().classes.get('NSMutableArray'), sel('array'));
   for (const s of strings) {
-    msgSendPtr(array, rt.selectors.get('addObject:'), nsString(s));
+    msgSendPtr(array, sel('addObject:'), nsString(s));
   }
   return array;
 };
 
+const setText = (target: Handle, selector: string, text: string | undefined): void => {
+  if (text !== undefined && text.length > 0) {
+    msgSendPtr(target, sel(selector), nsString(text));
+  }
+};
+
 const setDirectory = (panel: Handle, path: string): void => {
-  const rt = cocoa();
-  const url = msgSendPtr(
-    rt.classes.get('NSURL'),
-    rt.selectors.get('fileURLWithPath:'),
-    nsString(path),
-  );
-  msgSendPtr(panel, rt.selectors.get('setDirectoryURL:'), url);
+  const url = msgSendPtr(cocoa().classes.get('NSURL'), sel('fileURLWithPath:'), nsString(path));
+  msgSendPtr(panel, sel('setDirectoryURL:'), url);
 };
 
 /** Build (but do not run) an `NSAlert` for a message box. Returns its handle, +1. */
 export const buildAlert = (spec: MessageBoxSpec): Handle => {
   const rt = cocoa();
-  const alert = rt.msgSend(
-    rt.msgSend(rt.classes.get('NSAlert'), rt.selectors.get('alloc')),
-    rt.selectors.get('init'),
-  );
-  msgSendPtr(alert, rt.selectors.get('setMessageText:'), nsString(spec.message));
-  msgSendPtr(alert, rt.selectors.get('setInformativeText:'), nsString(spec.detail));
+  const alert = rt.msgSend(rt.msgSend(rt.classes.get('NSAlert'), sel('alloc')), sel('init'));
+  msgSendPtr(alert, sel('setMessageText:'), nsString(spec.message));
+  msgSendPtr(alert, sel('setInformativeText:'), nsString(spec.detail));
   const style = alertStyleForType(spec.type);
   if (style !== undefined) {
-    msgSendI64(alert, rt.selectors.get('setAlertStyle:'), style);
+    msgSendI64(alert, sel('setAlertStyle:'), style);
   }
   const buttons = spec.buttons.length > 0 ? spec.buttons : ['OK'];
   for (const title of buttons) {
     // An empty title crashes AppKit (Electron's guard).
-    msgSendPtr(alert, rt.selectors.get('addButtonWithTitle:'), nsString(title || '(empty)'));
+    msgSendPtr(alert, sel('addButtonWithTitle:'), nsString(title || '(empty)'));
   }
   // NSAlert gives Return to the first button and Esc only to one titled "Cancel" (Electron's fix).
-  const nsButtons = rt.msgSend(alert, rt.selectors.get('buttons'));
+  const nsButtons = rt.msgSend(alert, sel('buttons'));
   const setKey = (index: number, key: string): void => {
-    const button = msgSendI64(nsButtons, rt.selectors.get('objectAtIndex:'), BigInt(index));
-    msgSendPtr(button, rt.selectors.get('setKeyEquivalent:'), nsString(key));
+    const button = msgSendI64(nsButtons, sel('objectAtIndex:'), BigInt(index));
+    msgSendPtr(button, sel('setKeyEquivalent:'), nsString(key));
   };
   const inRange = (index: number): boolean => index >= 0 && index < buttons.length;
   if (inRange(spec.defaultId)) {
@@ -78,35 +86,87 @@ export const buildAlert = (spec: MessageBoxSpec): Handle => {
   if (buttons.length > 1 && inRange(spec.cancelId)) {
     setKey(spec.cancelId, '\u001b');
   }
+  if (spec.checkboxLabel !== undefined && spec.checkboxLabel.length > 0) {
+    msgSendU8(alert, sel('setShowsSuppressionButton:'), 1);
+    const checkbox = rt.msgSend(alert, sel('suppressionButton'));
+    msgSendPtr(checkbox, sel('setTitle:'), nsString(spec.checkboxLabel));
+    msgSendI64(checkbox, sel('setState:'), spec.checkboxChecked ? NS_CONTROL_STATE_VALUE_ON : 0n);
+  }
+  if (spec.icon !== undefined) {
+    const data = nsDataFromBytes(spec.icon);
+    const image = msgSendPtr(
+      rt.msgSend(rt.classes.get('NSImage'), sel('alloc')),
+      sel('initWithData:'),
+      data,
+    );
+    rt.msgSend(data, sel('release'));
+    if (image !== 0n) {
+      msgSendPtr(alert, sel('setIcon:'), image);
+      rt.msgSend(image, sel('release'));
+    }
+  }
+  if (spec.textWidth !== undefined && spec.textWidth > 0) {
+    // Electron's way: an empty accessory view as wide as the text should be.
+    const view = rt.msgSend(rt.msgSend(rt.classes.get('NSView'), sel('alloc')), sel('init'));
+    msgSendSize(view, sel('setFrameSize:'), spec.textWidth, 0);
+    msgSendPtr(alert, sel('setAccessoryView:'), view);
+    rt.msgSend(view, sel('release'));
+  }
   return alert;
+};
+
+/** Whether the alert's checkbox is ticked; `false` when it shows none. */
+export const isCheckboxChecked = (alert: Handle): boolean =>
+  msgSendReturnsU8(alert, sel('showsSuppressionButton')) === 1 &&
+  msgSendReturnsI64(cocoa().msgSend(alert, sel('suppressionButton')), sel('state')) ===
+    NS_CONTROL_STATE_VALUE_ON;
+
+/** Electron's SetupDialog, for what open and save panels share. */
+const setUpPanel = (panel: Handle, spec: OpenDialogSpec | SaveDialogSpec): void => {
+  setText(panel, 'setTitle:', spec.title);
+  setText(panel, 'setPrompt:', spec.buttonLabel);
+  setText(panel, 'setMessage:', spec.message);
+  if (spec.showHiddenFiles === true) {
+    msgSendU8(panel, sel('setShowsHiddenFiles:'), 1);
+  }
+  if (spec.treatPackageAsDirectory === true) {
+    msgSendU8(panel, sel('setTreatsFilePackagesAsDirectories:'), 1);
+  }
+  // Before a save panel's name: setting the types can rewrite the name's extension (Electron).
+  if (spec.extensions.length > 0) {
+    const types = nsArrayOfStrings(allowedFileTypes(spec.extensions));
+    msgSendPtr(panel, sel('setAllowedFileTypes:'), types);
+  }
+  // Else the default name's extension is not the saved file's (Electron).
+  msgSendU8(panel, sel('setExtensionHidden:'), 0);
 };
 
 /** Build (but do not run) a configured `NSOpenPanel`. Returns its handle, autoreleased. */
 export const buildOpenPanel = (spec: OpenDialogSpec): Handle => {
-  const rt = cocoa();
-  const panel = rt.msgSend(rt.classes.get('NSOpenPanel'), rt.selectors.get('openPanel'));
-  msgSendU8(panel, rt.selectors.get('setCanChooseFiles:'), spec.canChooseFiles ? 1 : 0);
-  msgSendU8(panel, rt.selectors.get('setCanChooseDirectories:'), spec.canChooseDirectories ? 1 : 0);
-  msgSendU8(
-    panel,
-    rt.selectors.get('setAllowsMultipleSelection:'),
-    spec.allowsMultipleSelection ? 1 : 0,
-  );
-  msgSendU8(panel, rt.selectors.get('setCanCreateDirectories:'), spec.canCreateDirectories ? 1 : 0);
+  const panel = cocoa().msgSend(cocoa().classes.get('NSOpenPanel'), sel('openPanel'));
+  msgSendU8(panel, sel('setCanChooseFiles:'), spec.canChooseFiles ? 1 : 0);
+  msgSendU8(panel, sel('setCanChooseDirectories:'), spec.canChooseDirectories ? 1 : 0);
+  msgSendU8(panel, sel('setAllowsMultipleSelection:'), spec.allowsMultipleSelection ? 1 : 0);
+  msgSendU8(panel, sel('setCanCreateDirectories:'), spec.canCreateDirectories ? 1 : 0);
+  if (spec.noResolveAliases === true) {
+    msgSendU8(panel, sel('setResolvesAliases:'), 0);
+  }
+  setUpPanel(panel, spec);
   if (spec.defaultPath.length > 0) {
     setDirectory(panel, spec.defaultPath);
-  }
-  if (spec.extensions.length > 0) {
-    const types = nsArrayOfStrings(allowedFileTypes(spec.extensions));
-    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), types);
   }
   return panel;
 };
 
 /** Build (but do not run) a configured `NSSavePanel`. Returns its handle, autoreleased. */
 export const buildSavePanel = (spec: SaveDialogSpec): Handle => {
-  const rt = cocoa();
-  const panel = rt.msgSend(rt.classes.get('NSSavePanel'), rt.selectors.get('savePanel'));
+  const panel = cocoa().msgSend(cocoa().classes.get('NSSavePanel'), sel('savePanel'));
+  setText(panel, 'setNameFieldLabel:', spec.nameFieldLabel);
+  msgSendU8(panel, sel('setShowsTagField:'), spec.showsTagField === false ? 0 : 1);
+  if (spec.canCreateDirectories === true) {
+    msgSendU8(panel, sel('setCanCreateDirectories:'), 1);
+  }
+  setUpPanel(panel, spec);
   const path = spec.defaultName;
   if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
     setDirectory(panel, path);
@@ -114,11 +174,7 @@ export const buildSavePanel = (spec: SaveDialogSpec): Handle => {
     if (isAbsolute(path)) {
       setDirectory(panel, dirname(path));
     }
-    msgSendPtr(panel, rt.selectors.get('setNameFieldStringValue:'), nsString(basename(path)));
-  }
-  if (spec.extensions.length > 0) {
-    const types = nsArrayOfStrings(allowedFileTypes(spec.extensions));
-    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), types);
+    msgSendPtr(panel, sel('setNameFieldStringValue:'), nsString(basename(path)));
   }
   return panel;
 };

@@ -31,17 +31,17 @@ export { webContents } from './api/web-contents-module';
 export { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from './api/ipc-main';
 export { clipboard, type Clipboard } from './api/clipboard';
 export { type CrashReport, crashReporter } from './api/crash-reporter';
-export {
-  dialog,
-  type Dialog,
-  type FileFilter,
-  type MessageBoxOptions,
-  type MessageBoxReturnValue,
-  type OpenDialogOptions,
-  type OpenDialogReturnValue,
-  type SaveDialogOptions,
-  type SaveDialogReturnValue,
-} from './api/dialog';
+export { dialog, type Dialog } from './api/dialog';
+export type {
+  FileFilter,
+  MessageBoxOptions,
+  MessageBoxReturnValue,
+  MessageBoxSyncOptions,
+  OpenDialogOptions,
+  OpenDialogReturnValue,
+  SaveDialogOptions,
+  SaveDialogReturnValue,
+} from './api/dialog-options';
 export { type GlobalShortcut, globalShortcut } from './api/global-shortcut';
 export {
   Menu,

@@ -94,6 +94,47 @@ export const guardUnsavedChanges = (win: BrowserWindow): void => {
   });
 };
 
+export const exportReport = async (win: BrowserWindow): Promise<string | undefined> => {
+  const { canceled, filePath, bookmark } = await dialog.showSaveDialog(win, {
+    title: 'Export report',
+    buttonLabel: 'Export',
+    message: 'Choose where to save the report',
+    nameFieldLabel: 'Export as:',
+    showsTagField: false,
+    defaultPath: 'report.pdf',
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    properties: ['createDirectory', 'showHiddenFiles', 'showOverwriteConfirmation'],
+  });
+  return canceled ? bookmark : filePath;
+};
+
+export const importFolder = (win: BrowserWindow): string[] | undefined =>
+  dialog.showOpenDialogSync(win, {
+    title: 'Import',
+    buttonLabel: 'Import',
+    message: 'Pick a folder',
+    properties: ['openDirectory', 'showHiddenFiles', 'treatPackageAsDirectory', 'dontAddToRecent'],
+    securityScopedBookmarks: false,
+  });
+
+export const confirmQuit = async (win: BrowserWindow): Promise<boolean> => {
+  const { response, checkboxChecked } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Quit',
+    message: 'Quit now?',
+    detail: 'Unsaved work is lost.',
+    buttons: ['&Quit', '&Cancel'],
+    normalizeAccessKeys: true,
+    checkboxLabel: "Don't ask again",
+    checkboxChecked: false,
+    icon: join(__dirname, 'icon.png'),
+    textWidth: 300,
+    noLink: true,
+    signal: AbortSignal.timeout(10_000),
+  });
+  return response === 0 && !checkboxChecked;
+};
+
 export const placeUnder = (tray: Tray, win: BrowserWindow): void => {
   tray.on('click', (_event, bounds: Rectangle) => win.setPosition(bounds.x, bounds.y));
 };
