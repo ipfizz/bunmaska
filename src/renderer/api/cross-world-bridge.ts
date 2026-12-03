@@ -20,10 +20,19 @@ import { crossWorldEndpointSource } from './cross-world-endpoint';
  *    though it can only reach functions the preload handed it. This is weaker than Electron's
  *    V8-level boundary; the random channel id only deters accidental collisions.
  *  - Windows runs both scripts in the page world: the same protocol, without the isolation.
+ *  - A key the page's window already has throws, as in Electron, only while page scripts have
+ *    not run: the isolated world cannot see page globals, so a later clash is only logged.
  */
 
 /** The shared globalThis key the isolated side reads the channel id from. */
 export const CHANNEL_GLOBAL_KEY = '__bunmaskaBridgeChannel';
+
+/** Electron's error for an `exposeInMainWorld` key the page's `window` already has. */
+const EXISTING_PROPERTY_ERROR =
+  'Cannot bind an API on top of an existing property on the window object';
+
+/** What the isolated world holds that the page's `window` does not. */
+const BRIDGE_GLOBALS = ['__bunmaska', CHANNEL_GLOBAL_KEY, 'contextBridge'];
 
 /** A per-window random channel id naming the cross-world DOM events. */
 export const generateChannelId = (): string =>
@@ -47,7 +56,7 @@ export const toPageEvent = (channelId: string): string => `${channelId}:page`;
 export const generatePageWorldStub = (channelId: string): string => `(function () {
   var doc = document;
   var CE = CustomEvent;
-  var hasOwn = Object.prototype.hasOwnProperty;
+  var REFUSAL = ${JSON.stringify(EXISTING_PROPERTY_ERROR)};
 ${crossWorldEndpointSource(toPageEvent(channelId), toIsolatedEvent(channelId))}
   // Electron deep-freezes the exposed copy, functions included; typed arrays cannot be frozen.
   function deepFreeze(value) {
@@ -69,12 +78,15 @@ ${crossWorldEndpointSource(toPageEvent(channelId), toIsolatedEvent(channelId))}
   }
 
   // Decode a key once: a second copy's proxies, once collected, would free ids the first still calls.
+  var seen = new Set();
   function onOther(message) {
-    if (
-      message.t !== 'announce' ||
-      typeof message.key !== 'string' ||
-      hasOwn.call(window, message.key)
-    ) {
+    if (message.t !== 'announce' || typeof message.key !== 'string' || seen.has(message.key)) {
+      return;
+    }
+    seen.add(message.key);
+    // Only a key exposed after page scripts ran gets here: the host refuses the rest (Electron).
+    if (message.key in window) {
+      console.error('contextBridge: "' + message.key + '" was not exposed: ' + REFUSAL);
       return;
     }
     Object.defineProperty(window, message.key, {
@@ -99,6 +111,14 @@ export const generateIsolatedHostSource = (channelId: string): string => `(funct
   var g = globalThis;
   var doc = document;
   var CE = g.CustomEvent;
+  var BRIDGE_GLOBALS = ${JSON.stringify(BRIDGE_GLOBALS)};
+  // What the page's window also has: snapshot before the preload adds globals of its own.
+  var preexisting = new Set();
+  for (var o = g; o !== null; o = Object.getPrototypeOf(o)) {
+    Object.getOwnPropertyNames(o).forEach(function (name) {
+      preexisting.add(name);
+    });
+  }
 ${crossWorldEndpointSource(toIsolatedEvent(channelId), toPageEvent(channelId))}
   var surfaces = new Map();
 
@@ -117,6 +137,10 @@ ${crossWorldEndpointSource(toIsolatedEvent(channelId), toPageEvent(channelId))}
     }
     if (surfaces.has(key)) {
       throw new Error('contextBridge: "' + key + '" is already defined in the main world');
+    }
+    // Preloads run before page scripts, so the page's window holds only what both worlds share.
+    if (preexisting.has(key) && BRIDGE_GLOBALS.indexOf(key) === -1) {
+      throw new Error(${JSON.stringify(EXISTING_PROPERTY_ERROR)});
     }
     var names = api !== null && typeof api === 'object' ? Object.keys(api) : [];
     for (var i = 0; i < names.length; i += 1) {

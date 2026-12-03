@@ -60,16 +60,20 @@ type PageWorld = {
 const makePageWorld = (
   doc: MockDocument,
   setTimeoutImpl: (fn: () => void) => unknown = setTimeout,
+  win: Record<string, unknown> = {},
+  errors: unknown[][] = [],
 ): PageWorld => {
-  const win: Record<string, unknown> = {};
   const factory = new Function(
     'window',
     'document',
     'CustomEvent',
     'setTimeout',
+    'console',
     generatePageWorldStub(CHANNEL),
   );
-  factory(win, doc, MockCustomEvent, setTimeoutImpl);
+  factory(win, doc, MockCustomEvent, setTimeoutImpl, {
+    error: (...args: unknown[]) => errors.push(args),
+  });
   return { read: <T>(key: string): T => win[key] as T };
 };
 
@@ -100,6 +104,26 @@ describe('contextBridge.exposeInMainWorld (cross-world)', () => {
     const bridge = createContextBridge(transport(doc));
     bridge.exposeInMainWorld('api', { a: () => 1 });
     expect(() => bridge.exposeInMainWorld('api', { b: () => 2 })).toThrow(/already/i);
+  });
+
+  test("refuses a key the window already has, with Electron's error", () => {
+    const doc = new MockDocument();
+    const bridge = createContextBridge(transport(doc));
+    // The host's world shares WebKit's own globals with the page, so it answers for it.
+    expect(() => bridge.exposeInMainWorld('CustomEvent', { a: 1 })).toThrow(
+      'Cannot bind an API on top of an existing property on the window object',
+    );
+  });
+
+  test('a page global defined before a late expose is kept, and the refusal is logged', async () => {
+    const doc = new MockDocument();
+    const errors: unknown[][] = [];
+    const page = makePageWorld(doc, setTimeout, { api: 'page-owned' }, errors);
+    createContextBridge(transport(doc)).exposeInMainWorld('api', { a: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(page.read<string>('api')).toBe('page-owned');
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0]?.[0])).toContain('Cannot bind an API on top of an existing property');
   });
 
   test('shares the injected host, so a key exposed through both paths collides', () => {

@@ -6,7 +6,8 @@ import type { NativeApplication, NativeWebContents } from '../../../src/main/pla
 /**
  * Electron's contextBridge contract on a real WKWebView, through the injected host: page calls
  * return synchronously, a page callback runs when the preload calls it, nested objects keep
- * their functions, errors and promises cross, and the page still cannot reach `__bunmaska`.
+ * their functions, errors and promises cross, a key the window has is refused, and the page
+ * still cannot reach `__bunmaska`.
  */
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +32,14 @@ window.__bunmaska.exposeInMainWorld('myApi', {
   later: function () { return Promise.resolve('done'); },
   boom: function () { throw new RangeError('kaboom'); },
 });
-window.__bunmaska.exposeInMainWorld('platformName', 'darwin');`;
+window.__bunmaska.exposeInMainWorld('platformName', 'darwin');
+var refusal = 'no throw';
+try {
+  window.__bunmaska.exposeInMainWorld('location', {});
+} catch (error) {
+  refusal = error.message;
+}
+window.__bunmaska.exposeInMainWorld('refusal', refusal);`;
 
 // Page world: a sync-only bridge result that came back as a Promise would serialize as {}.
 const PAGE_SCRIPT = `(function () {
@@ -62,6 +70,7 @@ const PAGE_SCRIPT = `(function () {
       later: later,
       frozen: [Object.isFrozen(api), Object.isFrozen(api.nested.deeper)],
       platformName: window.platformName,
+      refusal: window.refusal,
       bunmaska: typeof window.__bunmaska,
     };
   });
@@ -110,6 +119,7 @@ if (currentPlatform() === 'macos') {
         later: 'done',
         frozen: [true, true],
         platformName: 'darwin',
+        refusal: 'Cannot bind an API on top of an existing property on the window object',
         bunmaska: 'undefined',
       });
     }, 20000);

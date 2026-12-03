@@ -36,6 +36,8 @@ window.app.version; // '1.0.0' (frozen)
 - `apiKey` string - The key to inject the API onto `window` with. The API is accessible on `window[apiKey]`.
 - `api` any - Your API: a function, string, number, boolean, array or object, nested as deep as you like, as in Electron. Exposing a key you already exposed, an object with a top-level member named `__proto__`, `constructor` or `prototype`, or a value the bridge cannot copy (see below) throws a `BunmaskaError` at expose time.
 
+As in Electron, a key the page's `window` already has (`location`, `name`, `open` and the like) throws `Cannot bind an API on top of an existing property on the window object`. The preload can only check `window` as it was before page scripts ran: if you expose a key later and a page script has already defined it, the page keeps its own value and the console logs the refusal.
+
 The page gets a copy of `api`, deep-frozen and fixed at expose time: later changes on the preload side are not reflected, as in Electron. Values cross the same way in both directions - arguments, return values, promise results and the exposed value itself:
 
 - **Functions are proxied.** Calling one runs your preload function right away and returns its result synchronously, as in Electron: `window.app.add(1, 2)` is `3`, not a Promise. A function the page passes in, such as a callback, becomes a proxy in the preload that calls back into the page, so `onUpdate(callback)` works, and so does returning an unsubscribe function. A method runs with `this` set to the object it sits on. Passing the same callback twice gives the preload two different proxies, as in Electron, so remove a listener with the function your `on` returned rather than the callback.
