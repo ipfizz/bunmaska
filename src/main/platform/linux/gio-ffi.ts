@@ -55,6 +55,16 @@ export const GIO_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // () -> GCancellable* (transfer-full: g_object_unref). An operation it is passed to refs it.
+  g_cancellable_new: {
+    args: [],
+    returns: FFIType.pointer,
+  },
+  // (cancellable) -> void. Thread-safe; the operation then completes with G_IO_ERROR_CANCELLED.
+  g_cancellable_cancel: {
+    args: [FFIType.pointer],
+    returns: FFIType.void,
+  },
 } as const;
 
 export const loadGioFFI = libraryAccessor('linux', 'loadGioFFI()', () =>

@@ -1,6 +1,8 @@
 import { JSCallback, type Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
+import { loadGioFFI } from './gio-ffi';
 import { loadGlibFFI } from './glib-ffi';
+import { loadGObjectFFI } from './gobject-ffi';
 
 /** ABI shape for `GAsyncReadyCallback`: `(source, result, user_data) -> void`. */
 export const GASYNC_READY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
@@ -45,6 +47,64 @@ export const runAsyncReady = <T>(
         }
       }),
     );
+  });
+
+/** The GCancellable calls {@link runAsyncReadyWithin} makes; injectable for tests. */
+export type Cancellables = {
+  create(): Pointer | null;
+  cancel(cancellable: Pointer): void;
+  release(cancellable: Pointer): void;
+};
+
+const gioCancellables: Cancellables = {
+  create: () => loadGioFFI().symbols.g_cancellable_new(),
+  cancel: (cancellable) => loadGioFFI().symbols.g_cancellable_cancel(cancellable),
+  release: (cancellable) => loadGObjectFFI().symbols.g_object_unref(cancellable),
+};
+
+/**
+ * {@link runAsyncReady} that answers `fallback` once GLib has not called back within `ms`, and
+ * cancels the operation. The thunk stays retained until GLib does call it: an X11 clipboard
+ * read ignores the cancel and answers only when the selection owner does.
+ */
+export const runAsyncReadyWithin = <T>(
+  ms: number,
+  fallback: T,
+  start: (callbackPtr: Pointer, cancellable: Pointer | null) => void,
+  settle: (result: Pointer) => T | Promise<T>,
+  cancellables: Cancellables = gioCancellables,
+): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    let cancellable = cancellables.create();
+    const release = (): void => {
+      if (cancellable !== null) {
+        cancellables.release(cancellable);
+        cancellable = null;
+      }
+    };
+    const timer = setTimeout(() => {
+      if (cancellable !== null) {
+        cancellables.cancel(cancellable);
+      }
+      release();
+      resolve(fallback);
+    }, ms);
+    const onReady = (result: Pointer): void => {
+      clearTimeout(timer);
+      release();
+      try {
+        resolve(settle(result));
+      } catch (cause) {
+        reject(cause instanceof Error ? cause : new Error(String(cause)));
+      }
+    };
+    try {
+      start(oneShotReady(onReady), cancellable);
+    } catch (cause) {
+      clearTimeout(timer);
+      release();
+      reject(cause instanceof Error ? cause : new Error(String(cause)));
+    }
   });
 
 const MAY_BLOCK_TRUE = 1;

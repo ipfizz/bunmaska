@@ -207,7 +207,7 @@ Open, save, message and error dialogs work on all three, in both Electron forms:
 
 Text, HTML and images work on all three.
 
-Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, where Electron's are synchronous. GTK 4 on Linux can only read the clipboard asynchronously, and Bunmaska keeps one API everywhere, so `await` your reads. Writes stay synchronous.
+Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, where Electron's are synchronous. GTK 4 on Linux can only read the clipboard asynchronously, and Bunmaska keeps one API everywhere, so `await` your reads. On Linux a read whose owner stops answering for five seconds settles with nothing (`''` or an empty image), as Electron's read gives up. Writes stay synchronous.
 
 `write({ text, html, image })` puts several formats on the clipboard at once, and `has(format)` checks for one. The Linux selection clipboard, RTF and bookmarks are not implemented.
 

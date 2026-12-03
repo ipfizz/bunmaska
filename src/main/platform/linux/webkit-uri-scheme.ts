@@ -6,7 +6,7 @@ import type { BuiltProtocolResponse, NativeProtocol, NativeProtocolRequest } fro
 import { loadGioFFI } from './gio-ffi';
 import { loadGlibFFI, readBorrowedString } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
-import { drainStreamBytesAsync, realAsyncStreamReader } from './gtk-clipboard';
+import { drainStreamBytesAsync, realAsyncStreamReader } from './gio-stream';
 import {
   loadSoupFFI,
   SOUP_MESSAGE_HEADERS_ITER_SIZE,
