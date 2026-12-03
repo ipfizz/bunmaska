@@ -43,7 +43,6 @@ import { cancelMenuTracking, popUpMenu } from './cocoa-menu';
 import {
   msgSendF64,
   msgSendI64,
-  msgSendI64Ptr,
   msgSendInitWithContentRect,
   msgSendInitWithFrameConfig,
   msgSendPtr,
@@ -58,7 +57,7 @@ import {
   msgSendSize,
   msgSendU8,
 } from './cocoa-msgsend-variants';
-import { nsDataToBytes } from './cocoa-native-image';
+import { nsDataToBytes, nsImageToPng } from './cocoa-native-image';
 import { createNavigationDelegate } from './cocoa-navigation-delegate';
 import { createMacOSDrain } from './cocoa-run-loop';
 import { primaryDisplayHeight, readBoxed } from './cocoa-screen';
@@ -90,33 +89,6 @@ const APP_EVENT_BUDGET = 256;
 const NS_FULLSCREEN_STYLE_MASK = 16384n;
 /** `NSWindowStyleMaskResizable` (1 << 3). */
 const NS_RESIZABLE_STYLE_MASK = 8n;
-/** `NSBitmapImageFileTypePNG`. */
-const NS_BITMAP_FILE_TYPE_PNG = 4n;
-
-/** Encode an `NSImage` to PNG bytes via `NSBitmapImageRep` (empty on failure). */
-const nsImageToPng = (image: Handle): Uint8Array => {
-  const rt = cocoa();
-  const tiff = rt.msgSend(image, rt.selectors.get('TIFFRepresentation'));
-  if (tiff === 0n) {
-    return new Uint8Array(0);
-  }
-  const rep = msgSendPtr(
-    rt.classes.get('NSBitmapImageRep'),
-    rt.selectors.get('imageRepWithData:'),
-    tiff,
-  );
-  if (rep === 0n) {
-    return new Uint8Array(0);
-  }
-  const props = rt.msgSend(rt.classes.get('NSDictionary'), rt.selectors.get('dictionary'));
-  const png = msgSendI64Ptr(
-    rep,
-    rt.selectors.get('representationUsingType:properties:'),
-    NS_BITMAP_FILE_TYPE_PNG,
-    props,
-  );
-  return nsDataToBytes(png);
-};
 /** `NSFloatingWindowLevel`. */
 const NS_FLOATING_WINDOW_LEVEL = 3n;
 const WK_INJECTION_TIME_AT_DOCUMENT_START = 0n;

@@ -189,6 +189,17 @@ const encode = (handle: NativeImageHandle, type: bigint, properties: Handle): Ui
   return redrawn;
 };
 
+/** PNG bytes of an `NSImage` (empty on failure), through {@link encode}'s RGBA fallback. */
+export const nsImageToPng = (image: Handle): Uint8Array => {
+  const rt = cocoa();
+  const tiff = rt.msgSend(image, rt.selectors.get('TIFFRepresentation'));
+  const rep =
+    tiff === 0n
+      ? 0n
+      : msgSendPtr(rt.classes.get('NSBitmapImageRep'), rt.selectors.get('imageRepWithData:'), tiff);
+  return encode(rep, NS_BITMAP_IMAGE_FILE_TYPE_PNG, 0n);
+};
+
 export const cocoaNativeImageBackend: NativeImageBackend = {
   decode: (source) => (typeof source === 'string' ? decodePath(source) : decodeBuffer(source)),
   encodePng: (handle: NativeImageHandle): Uint8Array =>
