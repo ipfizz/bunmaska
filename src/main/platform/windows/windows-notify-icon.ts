@@ -1,3 +1,4 @@
+import { createLogger } from '../../../common/logger';
 import { loadUser32 } from './win32-ffi';
 import {
   loadShell32,
@@ -45,8 +46,26 @@ const realDeps: NotifyIconDeps = {
   stockIcon: stockAppIcon,
 };
 
+const log = createLogger('windows-notify-icon');
+
 const live = new Set<NotifyIcon>();
 let nextUid = 1;
+let exitHooked = false;
+
+/**
+ * Removes every live icon, at exit too: an icon whose window dies without NIM_DELETE stays in
+ * the notification area until hovered, one more after each run (S10-06). Never throws, since a
+ * throwing 'exit' listener skips the later ones, the engine's terminating hook included (D043).
+ */
+export const removeAllNotifyIcons = (): void => {
+  for (const icon of [...live]) {
+    try {
+      icon.remove();
+    } catch (error) {
+      log.warn('could not remove a notification-area icon', error);
+    }
+  }
+};
 
 /** An icon whose `handler` gets the icon's `callbackMessage` and every other window message. */
 export const createNotifyIcon = (
@@ -54,6 +73,10 @@ export const createNotifyIcon = (
   handler: MessageHandler,
   deps: NotifyIconDeps = realDeps,
 ): NotifyIcon => {
+  if (!exitHooked) {
+    exitHooked = true;
+    process.on('exit', removeAllNotifyIcons);
+  }
   const uid = nextUid++;
   const window = deps.createWindow(handler);
   const send = (operation: number, content: NotifyIconContent): boolean =>

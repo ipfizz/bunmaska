@@ -218,7 +218,7 @@ Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, wher
   - When the desktop's message bus can't be reached, `new Tray()` still works but shows nothing, so the same code runs on every OS.
   - `click` fires when the desktop activates the icon. `setContextMenu` hands the menu to the panel over dbusmenu, so the panel draws it next to the icon, as Electron's does. As in Electron on Linux, after changing a menu item call `setContextMenu` again; check marks move by themselves.
   - `destroy()` removes the icon at once: each tray has its own connection to the message bus, and the panel drops the icon when it closes.
-- **Windows:** icon, tooltip, left-click `click` and a right-click context menu (`TrackPopupMenu`) work. `setTitle` does nothing, because Windows tray icons have no text. Double-click is not reported as its own event.
+- **Windows:** icon, tooltip, left-click `click` and a right-click context menu (`TrackPopupMenu`) work. `setTitle` does nothing, because Windows tray icons have no text. Double-click is not reported as its own event. Tray and notification icons leave the notification area when the app exits, even without `destroy()`.
 
 `click` passes Electron's `(event, bounds, position)`, with `bounds` from `getBounds()`: the icon's screen rectangle on macOS and Windows, all zeros on Linux, as in Electron. `position` is the pointer's screen position (`{ x: 0, y: 0 }` on Linux). The `event` carries no modifier keys.
 

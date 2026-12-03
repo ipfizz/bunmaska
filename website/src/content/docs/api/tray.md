@@ -10,7 +10,7 @@ Platform support is uneven and honest about it:
 
 - **macOS** - fully wired to a real `NSStatusItem`. Works un-bundled (`bun main.ts`). Icon, tooltip, title, context menu, and the `click` event all function.
 - **Linux** - a `StatusNotifierItem` exported over D-Bus (KDE, the GNOME AppIndicator extension, Waybar, swaybar, etc. draw the icon). When no session bus is reachable, the tray is an **inert no-op** rather than a throw - so cross-platform code can construct a `Tray` safely everywhere. `setContextMenu` serves the menu over `com.canonical.dbusmenu`, and the panel draws it next to the icon. As in Electron on Linux, call `setContextMenu` again after changing a menu item; check marks move by themselves. Each tray has its own bus connection, so `destroy()` removes the icon from every panel at once.
-- **Windows** - wired to the notification area via `Shell_NotifyIcon`. Icon, tooltip, left-click `click`, and a right-click context menu (`TrackPopupMenu` at the cursor) all function. `setTitle` is a no-op (Windows tray icons have no inline text). Double-click is not surfaced as its own event.
+- **Windows** - wired to the notification area via `Shell_NotifyIcon`. Icon, tooltip, left-click `click`, and a right-click context menu (`TrackPopupMenu` at the cursor) all function. `setTitle` is a no-op (Windows tray icons have no inline text). Double-click is not surfaced as its own event. When the app exits, its icons leave the notification area even without `destroy()`, as in Electron.
 
 ```ts
 import { app, Menu, Tray } from 'bunmaska';
@@ -95,7 +95,7 @@ tray.setContextMenu(menu);
 
 ### `tray.getBounds()`
 
-Returns `Rectangle` - the icon's position and size in screen coordinates, measured from the top-left of the primary display, as in Electron. A menu bar app uses it to place its window under the icon. _Linux_ can't tell where the panel draws the icon, so there it returns all zeros, as Electron does; so does a destroyed tray. On _Windows_ the values are physical pixels, so they match the rest of the screen only at 100% display scaling.
+Returns `Rectangle` - the icon's position and size in screen coordinates, measured from the top-left of the primary display, as in Electron. A menu bar app uses it to place its window under the icon. _Linux_ can't tell where the panel draws the icon, so there it returns all zeros, as Electron does; so does a destroyed tray. On _Windows_ the values are in DIPs, like the rest of the `screen` coordinates.
 
 ### `tray.destroy()`
 
