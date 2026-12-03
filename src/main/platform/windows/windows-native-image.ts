@@ -14,7 +14,6 @@ import {
 } from './win32-gdiplus-ffi';
 
 const HANDLE_SIZE = 8;
-const DWORD_SIZE = 4;
 /** `IUnknown` vtable slot of `Release` (QueryInterface=0, AddRef=1, Release=2). */
 const IUNKNOWN_RELEASE_SLOT = 2;
 /** `IStream::Seek` follows IUnknown (0-2) and ISequentialStream Read/Write (3-4). */
@@ -32,7 +31,7 @@ export const ensureGdiplus = (): void => {
   const token = new Uint8Array(HANDLE_SIZE);
   const input = new Uint8Array(24); // GdiplusStartupInput
   new DataView(input.buffer).setUint32(0, 1, true); // GdiplusVersion = 1
-  const status = loadGdiplus().symbols.GdiplusStartup(ptr(token), ptr(input), null);
+  const status = loadGdiplus().symbols.GdiplusStartup(token, input, null);
   if (status !== GDIP_OK) {
     throw new FFIError(`nativeImage: GdiplusStartup failed (status ${status})`);
   }
@@ -80,13 +79,11 @@ const streamLength = (stream: bigint): number | undefined => {
 /** Read a GDI+ image's pixel dimensions via the scalar `GdipGetImage{Width,Height}` getters. */
 const dimensions = (handle: bigint): { width: number; height: number } => {
   const gdip = loadGdiplus().symbols;
-  const width = new Uint8Array(DWORD_SIZE);
-  const widthPtr = ptr(width);
-  gdip.GdipGetImageWidth(handle, widthPtr);
-  const height = new Uint8Array(DWORD_SIZE);
-  const heightPtr = ptr(height);
-  gdip.GdipGetImageHeight(handle, heightPtr);
-  return { width: read.u32(widthPtr, 0), height: read.u32(heightPtr, 0) };
+  const width = new Uint32Array(1);
+  gdip.GdipGetImageWidth(handle, width);
+  const height = new Uint32Array(1);
+  gdip.GdipGetImageHeight(handle, height);
+  return { width: width[0] ?? 0, height: height[0] ?? 0 };
 };
 
 /** Wrap a GDI+ image handle (or `0n`) in a {@link DecodedImage}. */
@@ -122,7 +119,7 @@ const decode = (source: string | Uint8Array): DecodedImage => {
     // Empty in, empty out (as Electron); ptr() also rejects a zero-length view.
     return toDecoded(0n);
   }
-  const stream = loadShlwapi().symbols.SHCreateMemStream(ptr(source), source.length);
+  const stream = loadShlwapi().symbols.SHCreateMemStream(source, source.length);
   if (stream === 0n) {
     return toDecoded(0n);
   }
@@ -152,7 +149,7 @@ const encode = (handle: NativeImageHandle, encoderClsid: Uint8Array): Uint8Array
     return new Uint8Array(0);
   }
   const stream = read.u64(streamOut.pointer, 0);
-  if (gdip.GdipSaveImageToStream(handle, stream, ptr(encoderClsid), null) !== GDIP_OK) {
+  if (gdip.GdipSaveImageToStream(handle, stream, encoderClsid, null) !== GDIP_OK) {
     releaseStream(stream);
     return new Uint8Array(0);
   }

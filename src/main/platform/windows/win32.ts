@@ -4,6 +4,7 @@
 
 import { type Pointer, ptr, read } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
+import { keepAlive } from '../keep-alive';
 import type { Rect } from '../native';
 
 /** A NUL-terminated UTF-16LE `LPCWSTR`; the caller keeps it alive across the call. */
@@ -73,17 +74,14 @@ export const registerWindowClass = (
   dv.setBigUint64(40, handles.cursor ?? 0n, true); // hCursor
   dv.setBigUint64(48, handles.background ?? 0n, true); // hbrBackground
   const className = wstr(name);
-  // Only the struct holds this pointer, so nothing else keeps the name alive through the call.
-  liveClassNames.add(className);
   dv.setBigUint64(64, BigInt(ptr(className)), true); // lpszClassName
   dv.setBigUint64(72, handles.smallIcon ?? 0n, true); // hIconSm
-  if (user32.RegisterClassExW(ptr(wc)) === 0) {
+  const atom = user32.RegisterClassExW(ptr(wc));
+  keepAlive([className, wc]); // only the struct points at the name: held until Windows copied it
+  if (atom === 0) {
     throw new FFIError(`RegisterClassExW failed for ${name}`);
   }
 };
-
-/** Class names registered this process; Windows copies each one, so a handful stay referenced. */
-const liveClassNames = new Set<Uint8Array>();
 
 /** A native `RECT` at `offset` of a view built BEFORE the native call wrote into its array. */
 export const readRectView = (view: DataView, offset: number): Rect => {

@@ -1,4 +1,4 @@
-import { type Pointer, ptr } from 'bun:ffi';
+import { type Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { loadWebKit2 } from './webkit2-ffi';
@@ -23,9 +23,7 @@ export const wkStringToJs = (ref: Pointer): string => {
   }
   const buffer = new Uint8Array(size);
   // Returns the byte count written INCLUDING the trailing NUL.
-  const written = Number(
-    wk.symbols.WKStringGetUTF8CStringNonStrict(ref, ptr(buffer), BigInt(size)),
-  );
+  const written = Number(wk.symbols.WKStringGetUTF8CStringNonStrict(ref, buffer, BigInt(size)));
   const length = written > 0 ? written - 1 : 0;
   return new TextDecoder().decode(buffer.subarray(0, length));
 };

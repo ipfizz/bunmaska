@@ -4,6 +4,7 @@ import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FFIError } from '../../../common/errors';
+import { keepAlive } from '../keep-alive';
 import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
 import { CRYPTPROTECT_UI_FORBIDDEN, loadCrypt32 } from './win32-crypt-ffi';
 import { loadKernel32 } from './win32-ffi';
@@ -50,7 +51,9 @@ const dpapiTransform = (
   const inBlob = inputBlob(data);
   const outBlob = new Uint8Array(BLOB_SIZE);
   const outPtr = ptr(outBlob);
-  if (fn(ptr(inBlob), outPtr) === 0) {
+  const ok = fn(ptr(inBlob), outPtr);
+  keepAlive([data, inBlob]); // only the blob points at data: held until DPAPI has read it
+  if (ok === 0) {
     throw new FFIError(`safeStorage: ${label} failed`);
   }
   // Native writes land behind ptr(): read them via read.*, never the JS array (CODEMAP).

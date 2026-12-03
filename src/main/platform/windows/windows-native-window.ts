@@ -1,7 +1,6 @@
-import { ptr } from 'bun:ffi';
 import { isDevRestart } from '../../dev-reload';
 import type { Rect, WindowEventType } from '../native';
-import { readRect, wstr } from './win32';
+import { readRectView, wstr } from './win32';
 import {
   HTCAPTION,
   SW_HIDE,
@@ -233,10 +232,11 @@ export class NativeWin32Window {
     const user32 = loadUser32().symbols;
     if (user32.IsIconic(this.#hwnd) !== 0) {
       const placement = new Uint8Array(WINDOWPLACEMENT_SIZE);
-      new DataView(placement.buffer).setUint32(0, WINDOWPLACEMENT_SIZE, true);
+      const view = new DataView(placement.buffer);
+      view.setUint32(0, WINDOWPLACEMENT_SIZE, true);
       user32.GetWindowPlacement(this.#hwnd, placement);
       // rcNormalPosition is in workspace coords, offset by a top- or left-docked taskbar.
-      const restored = readRect(ptr(placement), RC_NORMAL_POSITION_OFFSET);
+      const restored = readRectView(view, RC_NORMAL_POSITION_OFFSET);
       const { bounds, workArea } = monitorRectsForWindow(this.#hwnd);
       return {
         ...restored,
