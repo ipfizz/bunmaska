@@ -6,8 +6,8 @@ import {
   screen,
   setScreenBackendForTesting,
   startScreenObserving,
-} from '../../../src/main/api/screen';
-import type { RawDisplay, ScreenBackend } from '../../../src/main/platform/services';
+} from '../../../../src/main/api/screen';
+import type { RawDisplay, ScreenBackend } from '../../../../src/main/platform/services';
 
 /**
  * A two-display fake: a primary 1920x1080 at the origin and a secondary

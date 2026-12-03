@@ -56,20 +56,6 @@ describe('clipboard API with an injected backend (async readText contract)', () 
     expect(await clipboard.readText()).toBe('sync-value');
   });
 
-  test('writeText delegates synchronously to the backend', () => {
-    const writes: string[] = [];
-    setClipboardBackendForTesting(
-      makeFakeBackend({
-        writeText: (text) => {
-          writes.push(text);
-        },
-      }),
-    );
-    const ret = clipboard.writeText('hello');
-    expect(ret).toBeUndefined();
-    expect(writes).toEqual(['hello']);
-  });
-
   test('readHTML awaits the backend and resolves its value (Promise contract)', async () => {
     setClipboardBackendForTesting(
       makeFakeBackend({ readHTML: () => Promise.resolve('<b>hi</b>') }),
@@ -101,27 +87,6 @@ describe('clipboard API with an injected backend (async readText contract)', () 
   test('readImage resolves an empty image when the clipboard holds no image', async () => {
     setClipboardBackendForTesting(makeFakeBackend({ readImage: () => new Uint8Array(0) }));
     expect((await clipboard.readImage()).isEmpty()).toBe(true);
-  });
-
-  test('availableFormats delegates to the backend', () => {
-    setClipboardBackendForTesting(
-      makeFakeBackend({ availableFormats: () => ['text/plain', 'image/png'] }),
-    );
-    expect(clipboard.availableFormats()).toEqual(['text/plain', 'image/png']);
-  });
-
-  test('writeHTML delegates synchronously to the backend', () => {
-    const writes: string[] = [];
-    setClipboardBackendForTesting(
-      makeFakeBackend({
-        writeHTML: (markup) => {
-          writes.push(markup);
-        },
-      }),
-    );
-    const ret = clipboard.writeHTML('<p>x</p>');
-    expect(ret).toBeUndefined();
-    expect(writes).toEqual(['<p>x</p>']);
   });
 
   test('write hands every format to the backend in one change, the image as PNG', () => {

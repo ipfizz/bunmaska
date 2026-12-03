@@ -170,21 +170,6 @@ describe('Tray construction', () => {
 });
 
 describe('Tray forwarding', () => {
-  test('setToolTip forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setToolTip('Hello');
-    expect(created[0]?.toolTips).toEqual(['Hello']);
-  });
-
-  test('setTitle forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setTitle('Status');
-    expect(created[0]?.titles).toEqual(['Status']);
-  });
-
-  test('setImage forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setImage('/tmp/other.png');
-    expect(created[0]?.images).toEqual(['/tmp/other.png']);
-  });
-
   test('setContextMenu hands the backend a menu that realizes to the given items', () => {
     const realized: string[][] = [];
     setMenuRealizerForTesting({

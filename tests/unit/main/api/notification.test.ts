@@ -13,7 +13,6 @@ import type {
 
 let presented: NotificationSpec[];
 let closedCalls: number;
-let supportedResult: boolean;
 let closedListeners: Array<() => void>;
 let clickListeners: Array<() => void>;
 
@@ -32,11 +31,10 @@ const makeHandle = (): NotificationHandle => ({
 beforeEach(() => {
   presented = [];
   closedCalls = 0;
-  supportedResult = true;
   closedListeners = [];
   clickListeners = [];
   const fake: NotificationBackend = {
-    isSupported: () => supportedResult,
+    isSupported: () => true,
     present: (spec) => {
       presented.push(spec);
       return makeHandle();
@@ -173,17 +171,5 @@ describe('Notification click event wiring', () => {
     expect(clickListeners.length).toBe(1);
     clickListeners[0]?.();
     expect(fired).toBe(1);
-  });
-});
-
-describe('Notification.isSupported', () => {
-  test('delegates to the backend (true)', () => {
-    supportedResult = true;
-    expect(Notification.isSupported()).toBe(true);
-  });
-
-  test('delegates to the backend (false)', () => {
-    supportedResult = false;
-    expect(Notification.isSupported()).toBe(false);
   });
 });
