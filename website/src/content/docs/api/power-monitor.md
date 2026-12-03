@@ -106,7 +106,7 @@ Returns `number` - seconds since the last user input. `0` if the backend cannot 
 
 * `idleThreshold` number - seconds. A non-finite or negative value returns `'unknown'`.
 
-Returns `'active' | 'idle' | 'locked' | 'unknown'`. Lock wins; otherwise idle time is compared to the threshold, as in Electron. On macOS a running screensaver also counts as locked, as in Electron. On Linux, where idle time is unmeasured, the answer is `'unknown'` unless the session is locked.
+Returns `'active' | 'idle' | 'locked' | 'unknown'`. Lock wins; otherwise idle time is compared to the threshold, as in Electron. On macOS and Windows a running screensaver also counts as locked, as in Electron. Windows checks the lock each time you ask, as Chromium does: the lock screen (or any desktop other than the user's own, such as a UAC prompt) counts as locked, even when the `lock-screen` listener could not be registered. On Linux, where idle time is unmeasured, the answer is `'unknown'` unless the session is locked.
 
 ### `powerMonitor.isOnBatteryPower()`
 

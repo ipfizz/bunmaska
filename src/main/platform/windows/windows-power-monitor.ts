@@ -1,8 +1,9 @@
-import { ptr, read } from 'bun:ffi';
 import { createLogger } from '../../../common/logger';
 import { idleStateFrom } from '../idle-state';
 import { createPowerSourceLatch } from '../power-source';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
+import { fromWide } from './win32';
+import { loadUser32Desktop } from './win32-desktop-ffi';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import { loadWtsapi32, NOTIFY_FOR_THIS_SESSION } from './win32-wts-ffi';
 import { createMessageWindow, type MessageWindow } from './windows-message-window';
@@ -27,6 +28,10 @@ const AC_LINE_OFFLINE = 0;
 const WTS_SESSION_LOCK = 0x7;
 const WTS_SESSION_UNLOCK = 0x8;
 
+const UOI_NAME = 2;
+const DESKTOP_NAME_BYTES = 512;
+const SPI_GETSCREENSAVERRUNNING = 0x0072;
+
 /**
  * Routes a power/session message (`wParam` is the event code) to its handler. The power source
  * is read now as the first reading: PBT_APMPOWERSTATUSCHANGE also repeats at battery-level steps.
@@ -50,10 +55,8 @@ export const powerMessageDispatcher = (
     }
     if (message === WM_WTSSESSION_CHANGE) {
       if (wParam === WTS_SESSION_LOCK) {
-        locked = true;
         handlers.onLockScreen();
       } else if (wParam === WTS_SESSION_UNLOCK) {
-        locked = false;
         handlers.onUnlockScreen();
       }
     }
@@ -68,29 +71,45 @@ export const idleSecondsFromTicks = (now: number, lastInput: number): number =>
 export const isBatteryFromAcLine = (acLineStatus: number): boolean =>
   acLineStatus === AC_LINE_OFFLINE;
 
-let locked = false;
-
 export const windowsGetSystemIdleTime = (): number => {
-  const info = new Uint8Array(LASTINPUTINFO_SIZE);
-  new DataView(info.buffer).setUint32(0, LASTINPUTINFO_SIZE, true);
-  const infoPtr = ptr(info);
-  if (loadUser32().symbols.GetLastInputInfo(infoPtr) === 0) {
+  const info = new Uint32Array([LASTINPUTINFO_SIZE, 0]); // cbSize, dwTime
+  if (loadUser32().symbols.GetLastInputInfo(info) === 0) {
     return 0;
   }
-  return idleSecondsFromTicks(loadKernel32().symbols.GetTickCount(), read.u32(infoPtr, 4));
+  return idleSecondsFromTicks(loadKernel32().symbols.GetTickCount(), info[1] ?? 0);
 };
 
 export const windowsIsOnBatteryPower = (): boolean => {
   const status = new Uint8Array(SYSTEM_POWER_STATUS_SIZE);
-  const statusPtr = ptr(status);
-  if (loadKernel32().symbols.GetSystemPowerStatus(statusPtr) === 0) {
+  if (loadKernel32().symbols.GetSystemPowerStatus(status) === 0) {
     return false;
   }
-  return isBatteryFromAcLine(read.u8(statusPtr, 0));
+  return isBatteryFromAcLine(status[0] ?? 255);
+};
+
+/**
+ * Asked each time, as Chromium does (idle_win.cc), so a lock the WTS listener missed still
+ * counts: locked unless the input desktop is the user's own "Default" (the lock screen's will
+ * not even open) and no screensaver runs.
+ */
+export const windowsSessionLocked = (desktop = loadUser32Desktop().symbols): boolean => {
+  let locked = true;
+  const handle = desktop.OpenInputDesktop(0, 0, 0);
+  if (handle !== 0n) {
+    const name = new Uint8Array(DESKTOP_NAME_BYTES);
+    const needed = new Uint32Array(1);
+    if (desktop.GetUserObjectInformationW(handle, UOI_NAME, name, name.length, needed) !== 0) {
+      locked = fromWide(name).toLowerCase() !== 'default';
+    }
+    desktop.CloseDesktop(handle);
+  }
+  const screensaver = new Int32Array(1);
+  desktop.SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, screensaver, 0);
+  return locked || screensaver[0] !== 0;
 };
 
 export const windowsGetSystemIdleState = (idleThreshold: number): SystemIdleState =>
-  idleStateFrom(windowsGetSystemIdleTime(), idleThreshold, locked);
+  idleStateFrom(windowsGetSystemIdleTime(), idleThreshold, windowsSessionLocked());
 
 /** Lives for the process; never torn down. */
 let observerWindow: MessageWindow | undefined;

@@ -5,7 +5,9 @@ import {
   powerMessageDispatcher,
   WM_POWERBROADCAST,
   WM_WTSSESSION_CHANGE,
+  windowsSessionLocked,
 } from '../../../../../src/main/platform/windows/windows-power-monitor';
+import { wstr } from '../../../../../src/main/platform/windows/win32';
 
 const PBT_APMSUSPEND = 0x0004;
 const PBT_APMRESUMESUSPEND = 0x0007;
@@ -89,5 +91,35 @@ describe('idleSecondsFromTicks / isBatteryFromAcLine', () => {
     expect(isBatteryFromAcLine(0)).toBe(true);
     expect(isBatteryFromAcLine(1)).toBe(false);
     expect(isBatteryFromAcLine(255)).toBe(false);
+  });
+});
+
+describe('windowsSessionLocked', () => {
+  /** user32 as the lock check sees it: the input desktop's name (`null` if it will not open). */
+  const desktopApi = (desktop: string | null, screensaver = false) => ({
+    OpenInputDesktop: () => (desktop === null ? 0n : 7n),
+    GetUserObjectInformationW: (_handle: unknown, _index: unknown, info: unknown) => {
+      (info as Uint8Array).set(wstr(desktop ?? ''));
+      return 1;
+    },
+    CloseDesktop: () => 1,
+    SystemParametersInfoW: (_action: unknown, _param: unknown, running: unknown) => {
+      (running as Int32Array)[0] = screensaver ? 1 : 0;
+      return 1;
+    },
+  });
+
+  test("the user's own desktop is unlocked, whatever its case", () => {
+    expect(windowsSessionLocked(desktopApi('Default'))).toBe(false);
+    expect(windowsSessionLocked(desktopApi('default'))).toBe(false);
+  });
+
+  test('the lock screen is locked, whether its desktop opens under another name or not at all', () => {
+    expect(windowsSessionLocked(desktopApi('Winlogon'))).toBe(true);
+    expect(windowsSessionLocked(desktopApi(null))).toBe(true);
+  });
+
+  test('a running screensaver counts as locked, as in Chromium', () => {
+    expect(windowsSessionLocked(desktopApi('Default', true))).toBe(true);
   });
 });
