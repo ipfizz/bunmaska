@@ -87,6 +87,11 @@ export const GDK_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.i32,
   },
+  // (monitor) -> const char* connector name such as "HDMI-A-1" (BORROWED; NULL when unknown).
+  gdk_monitor_get_connector: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   // (display) -> GdkSeat* (transfer-none).
   gdk_display_get_default_seat: {
     args: [FFIType.pointer],

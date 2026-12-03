@@ -288,7 +288,7 @@ On every OS:
 
 Listing displays with their bounds, scale factor and multi-monitor positions works on all three. Coordinates start at the top-left corner of the primary display.
 
-`screen` is an `EventEmitter`. `display-added`, `display-removed` and `display-metrics-changed` fire when the backend notices a change (AppKit screen-parameter notifications, GTK's monitor `items-changed`, Win32 display-change). On Linux, display ids are list indexes, so a plug/unplug can look like every monitor was removed and added, and a scale-only change may not fire.
+`screen` is an `EventEmitter`. `display-added`, `display-removed` and `display-metrics-changed` fire when the backend notices a change (AppKit screen-parameter notifications, GTK's monitor `items-changed`, Win32 display-change). On Linux, a resolution or scale change fires `display-metrics-changed` too.
 
 - **macOS:** `getCursorScreenPoint()` and `workArea` (the screen minus the menu bar and Dock) are real, and so are `rotation` and `internal`.
 - **Windows:** `getCursorScreenPoint()` and `workArea` (the screen minus the taskbar) are real. `rotation` is always `0` and `internal` is always `false`.
@@ -297,7 +297,7 @@ Listing displays with their bounds, scale factor and multi-monitor positions wor
   - `workArea` equals `bounds`, so desktop panels are not subtracted.
   - `rotation` is always `0` and `internal` is always `false`.
   - GTK 4 has no primary monitor, so `getPrimaryDisplay()` returns the first one.
-  - Display ids are just positions in the list (`0`, `1`, `2` and so on). After a monitor is plugged in or removed, the same id can point to a different display, so don't store them.
+  - Display ids come from the monitor's connector (such as `HDMI-A-1`), so they survive another monitor being plugged in or removed.
   - Fractional scale factors such as `1.5` need GTK 4.14 or later. Older GTK reports a whole number.
 
 ### `powerMonitor`

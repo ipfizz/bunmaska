@@ -115,7 +115,7 @@ screen.on('display-metrics-changed', (_event, display, metrics) => {
 });
 ```
 
-On Linux, display ids are list indexes, so a plug/unplug can look like a remove-plus-add of every monitor rather than a stable identity. On Linux, metrics changes that do not alter the monitor list (for example a scale-factor-only change) may not fire, because GTK 4 only notifies `items-changed` on the monitor model.
+On Linux, a display's id comes from its connector (such as `HDMI-A-1`), so plugging another monitor in or out keeps the other displays' ids, and a resolution or scale change fires `display-metrics-changed`.
 
 ## Structures
 
