@@ -1,4 +1,4 @@
-/** Dev-only window bounds persistence via `BUNMASKA_DEV_STATE`; inert without it. */
+/** Dev-only state in `BUNMASKA_DEV_STATE`: window 1's bounds and the preloads windows bundled. */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Rect } from './platform/native';
@@ -12,6 +12,8 @@ export type DevState = {
   readonly bounds?: Rect;
   /** The size the code asked for when `bounds` were saved: a different ask wins over them. */
   readonly requested?: Size;
+  /** Absolute paths of the preloads this run's windows bundled, for the dev file classifier. */
+  readonly preloads?: readonly string[];
 };
 
 const numbers = (value: unknown, keys: readonly string[]): number[] | undefined => {
@@ -39,12 +41,16 @@ export const parseDevState = (raw: string): DevState => {
   const record = value as Record<string, unknown>;
   const rect = numbers(record['bounds'], ['x', 'y', 'width', 'height']);
   const size = numbers(record['requested'], ['width', 'height']);
+  const preloads = record['preloads'];
   const [x = 0, y = 0, width = 0, height = 0] = rect ?? [];
   return {
     ...(rect !== undefined && width >= 50 && height >= 50
       ? { bounds: { x, y, width, height } }
       : {}),
     ...(size !== undefined ? { requested: { width: size[0] ?? 0, height: size[1] ?? 0 } } : {}),
+    ...(Array.isArray(preloads)
+      ? { preloads: preloads.filter((p): p is string => typeof p === 'string') }
+      : {}),
   };
 };
 
@@ -120,4 +126,14 @@ export const makeDevWindowStateWriter = (
     }, DEV_STATE_WRITE_DEBOUNCE_MS);
     pending.unref?.();
   };
+};
+
+const recorded = new Set<string>();
+
+/** Note a preload a window bundled; the first a run records replaces the last run's list. */
+export const recordDevPreload = (statePath: string, absolutePath: string): void => {
+  if (!recorded.has(absolutePath)) {
+    recorded.add(absolutePath);
+    writeDevState(statePath, { preloads: [...recorded] });
+  }
 };

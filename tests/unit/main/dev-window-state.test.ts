@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DEV_STATE_WRITE_DEBOUNCE_MS,
@@ -7,6 +8,7 @@ import {
   onAnyArea,
   parseDevState,
   readDevState,
+  recordDevPreload,
 } from '../../../src/main/dev-window-state';
 import { tempProject } from '../../helpers/temp-project';
 
@@ -19,10 +21,8 @@ describe('parseDevState', () => {
     expect(parseDevState('{"bounds":{"x":1,"y":2}}')).toEqual({});
     expect(parseDevState('{"bounds":{"x":0,"y":0,"width":10,"height":10}}')).toEqual({});
     expect(
-      parseDevState(
-        '{"bounds":{"x":"a","y":0,"width":300,"height":200},"requested":{"width":9,"height":8}}',
-      ),
-    ).toEqual({ requested: { width: 9, height: 8 } });
+      parseDevState('{"bounds":{"x":"a","y":0,"width":300,"height":200},"preloads":["/p.js",4]}'),
+    ).toEqual({ preloads: ['/p.js'] });
   });
 });
 
@@ -56,5 +56,18 @@ describe('dev window placement', () => {
   test('nothing is restored onto a display that is gone', () => {
     const away = { bounds: { ...bounds, x: 3000 }, requested };
     expect(devPlacement(away, requested, true, displays)).toBeUndefined();
+  });
+});
+
+describe('recordDevPreload', () => {
+  test("replaces the last run's preloads and keeps the saved bounds", () => {
+    using p = tempProject({
+      'state.json': '{"bounds":{"x":1,"y":2,"width":300,"height":200},"preloads":["/old.js"]}',
+    });
+    const statePath = join(p.dir, 'state.json');
+    recordDevPreload(statePath, '/app/preload.js');
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+    expect(state.preloads).toEqual(['/app/preload.js']);
+    expect(state.bounds.width).toBe(300);
   });
 });

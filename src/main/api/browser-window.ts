@@ -4,7 +4,7 @@ import { ensureNativeStarted } from '../bootstrap';
 import { warnInert } from '../member-shims';
 import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
-import { devPlacementFor, installDevReload, placeDevWindow } from './browser-window-dev';
+import { devPlacementFor, placeDevWindow, startDevWindow } from './browser-window-dev';
 import {
   applyCreationOptions,
   type BrowserWindowOptions,
@@ -59,7 +59,7 @@ export class BrowserWindow extends EventEmitter {
     refuseUnsupportedOptions(options);
     warnReplacedPreferences(options);
     ensureNativeStarted();
-    installDevReload(() => BrowserWindow.getAllWindows());
+    startDevWindow(() => BrowserWindow.getAllWindows(), options.webPreferences?.preload);
     this.id = nextId;
     nextId += 1;
 

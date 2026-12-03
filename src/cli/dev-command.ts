@@ -83,7 +83,11 @@ export const runDevCommand = async (
   const { entry } = resolved;
   const log = (message: string): void => out(`bunmaska dev: ${message}`);
   const warn = (message: string): void => err(`bunmaska dev: ${message}`);
-  const project = devProject(dir, config, entry, log, warn);
+  const project = devProject(dir, config, entry, {
+    log,
+    warn,
+    statePath: resolve(dir, DEV_STATE_FILE),
+  });
   // A watcher that cannot recover ends dev: an app left running with dead live reload looks fine.
   let watchStopped: string | undefined;
   let stopForWatch: () => void = () => undefined;

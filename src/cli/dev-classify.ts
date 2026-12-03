@@ -2,6 +2,7 @@
 
 import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { type BunmaskaConfig, CONFIG_FILE_NAMES, rendererOutDir } from '../common/config-schema';
+import { readDevState } from '../main/dev-window-state';
 import { isPreloadScript, isRuntimeAsset } from './app-assets';
 import { importGraph, localAliases } from './dev-graph';
 import { type IgnoreRule, isIgnoredPath, makeIgnore, pathParts } from './dev-watch';
@@ -27,6 +28,16 @@ export type DevProject = {
   readonly log?: (message: string) => void;
 };
 
+export type DevProjectOptions = {
+  readonly log: (message: string) => void;
+  readonly warn?: (message: string) => void;
+  /** The dev state file, where the app's windows record the preloads they bundled. */
+  readonly statePath?: string;
+};
+
+const isOutside = (relPath: string): boolean =>
+  relPath === '..' || relPath.startsWith('../') || isAbsolute(relPath);
+
 /**
  * The config's dev inputs as the root-relative `/` paths watch events carry. They are watched
  * even inside an ignored folder (an outDir under `out/`); one outside the project cannot be.
@@ -35,13 +46,13 @@ export const devProject = (
   dir: string,
   config: BunmaskaConfig,
   entry: string,
-  log: (message: string) => void,
-  warn: (message: string) => void = log,
+  { log, warn = log, statePath }: DevProjectOptions,
 ): DevProject & { readonly ignored: IgnoreRule } => {
+  const toRel = (path: string): string => relative(dir, resolve(dir, path)).split(sep).join('/');
   const watched: string[] = [];
   const rel = (label: string, path: string, watchFolder = false): string => {
-    const relPath = relative(dir, resolve(dir, path)).split(sep).join('/');
-    if (relPath === '..' || relPath.startsWith('../') || isAbsolute(relPath)) {
+    const relPath = toRel(path);
+    if (isOutside(relPath)) {
       warn(`${label} ${path} is outside the project, so edits to it are not watched`);
     } else {
       watched.push(watchFolder ? relPath : posix.dirname(relPath));
@@ -49,7 +60,7 @@ export const devProject = (
     return relPath;
   };
   const renderer = config.renderer;
-  const preloads = (config.preload ?? []).map((path) => rel('preload', path));
+  const configured = (config.preload ?? []).map((path) => rel('preload', path));
   return {
     dir,
     entry: rel('entry', entry),
@@ -62,7 +73,10 @@ export const devProject = (
             copy: (renderer.copy ?? []).map((path) => rel('renderer.copy', path, true)),
           },
         }),
-    preloads: () => preloads,
+    preloads: () => [
+      ...configured,
+      ...(readDevState(statePath).preloads ?? []).map(toRel).filter((p) => !isOutside(p)),
+    ],
     ignored: makeIgnore(watched),
     log,
   };

@@ -4,9 +4,11 @@ import {
   devPlacement,
   makeDevWindowStateWriter,
   readDevState,
+  recordDevPreload as recordPreload,
   type Size,
 } from '../dev-window-state';
 import { app } from './app';
+import { resolveAppFile } from './app-environment';
 import type { BrowserWindow } from './browser-window';
 import { screen } from './screen';
 
@@ -19,8 +21,15 @@ const devStatePath = (): string | undefined => {
   return statePath === undefined || statePath === '' ? undefined : statePath;
 };
 
-/** Once, in dev, so a renderer change live-reloads every window instead of restarting. */
-export const installDevReload = (windows: () => readonly BrowserWindow[]): void => {
+/**
+ * As a window is constructed under dev: its preload is noted (before it bundles, so a broken one
+ * still restarts the app once fixed), and once per process renderer edits start live-reloading.
+ */
+export const startDevWindow = (
+  windows: () => readonly BrowserWindow[],
+  preload: string | undefined,
+): void => {
+  recordDevPreload(preload);
   // Anyone else's stdin may end at once (a relaunch gets /dev/null), quitting the app as it opens.
   if (!isSupervisedDevChild() || devReloadInstalled) {
     return;
@@ -34,6 +43,14 @@ export const installDevReload = (windows: () => readonly BrowserWindow[]): void 
     },
     () => app.quit(),
   );
+};
+
+/** Editing a preload a window bundled, or what it imports, restarts the app. */
+const recordDevPreload = (preload: string | undefined): void => {
+  const statePath = devStatePath();
+  if (statePath !== undefined && preload !== undefined) {
+    recordPreload(statePath, resolveAppFile(preload, app.getAppPath()));
+  }
 };
 
 /** Window 1's size as the code asks for it, and where it reopens after a supervisor restart. */

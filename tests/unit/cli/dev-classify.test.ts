@@ -101,6 +101,24 @@ describe('devClassifier preloads', () => {
     expect(classify('src/bridge-api.js')).toBe('restart');
   });
 
+  test('a preload a window recorded under any name restarts, with what it imports', () => {
+    using p = tempProject({
+      'src/main.ts': '',
+      'src/bridge.js': "require('./api.js');",
+      'src/api.js': '',
+      '.bunmaska-dev-state.json': '{}',
+    });
+    const statePath = join(p.dir, '.bunmaska-dev-state.json');
+    const classify = devClassifier(devProject(p.dir, {}, 'src/main.ts', { log: noop, statePath }));
+    expect(classify('src/api.js')).toBe('reload');
+    p.write(
+      '.bunmaska-dev-state.json',
+      JSON.stringify({ preloads: [join(p.dir, 'src/bridge.js')] }),
+    );
+    expect(classify('src/bridge.js')).toBe('restart');
+    expect(classify('src/api.js')).toBe('restart');
+  });
+
   test('a script whose path names a preload restarts; a renderer scene named so rebuilds', () => {
     using p = tempProject({ 'src/main.ts': '', 'src/renderer/main.ts': '' });
     const classify = classifierFor(p.dir, {
@@ -179,7 +197,9 @@ describe('devProject', () => {
     ['./src/renderer/main.tsx'],
     [join(DIR, 'src/renderer/main.tsx')],
   ])('renderer entry %s rebuilds on a renderer source edit', (entry) => {
-    const classify = devClassifier(devProject(DIR, { renderer: { entry } }, 'src/main.ts', noop));
+    const classify = devClassifier(
+      devProject(DIR, { renderer: { entry } }, 'src/main.ts', { log: noop }),
+    );
     expect(classify('src/renderer/App.tsx')).toBe('rebuild');
     expect(classify('src/main.ts')).toBe('restart');
   });
@@ -190,7 +210,7 @@ describe('devProject', () => {
       outDir: 'out/renderer',
       copy: [join(DIR, 'assets')],
     };
-    const classify = devClassifier(devProject(DIR, { renderer }, 'src/main.ts', noop));
+    const classify = devClassifier(devProject(DIR, { renderer }, 'src/main.ts', { log: noop }));
     expect(classify('assets/sfx/jump.ogg')).toBe('rebuild');
     expect(classify('out/renderer/main.js')).toBe('reload');
     expect(classify('out/main/index.js')).toBe('ignore');
@@ -202,7 +222,7 @@ describe('devProject', () => {
       warned.push(message);
     };
     const renderer = { entry: 'src/renderer/main.ts', copy: ['../shared/assets'] };
-    devProject(DIR, { renderer }, 'src/main.ts', noop, warn);
+    devProject(DIR, { renderer }, 'src/main.ts', { log: noop, warn });
     expect(warned.join('\n')).toContain('renderer.copy ../shared/assets is outside the project');
   });
 
@@ -211,7 +231,7 @@ describe('devProject', () => {
     const log = (message: string): void => {
       logged.push(message);
     };
-    const classify = devClassifier(devProject(DIR, {}, 'src/main.ts', log));
+    const classify = devClassifier(devProject(DIR, {}, 'src/main.ts', { log }));
     expect(classify('bunmaska.config.ts')).toBe('ignore');
     expect(logged.join('\n')).toContain('restart bunmaska dev');
   });
