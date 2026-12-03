@@ -3,7 +3,7 @@ import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow, WindowEventType } from '../../../src/main/platform/native';
 import { pump, pumpUntil } from '../../helpers/gtk-pump';
-import { gtkProbe, requireGtkWindow } from '../../helpers/gtk-window';
+import { fakeWindowManager, gtkProbe, requireGtkWindow } from '../../helpers/gtk-window';
 
 // Real GTK 4 under Xvfb, which has no window manager to grant focus or honour maximize.
 // Every close here is programmatic; the title-bar close-request path is not driven (ponytail:
@@ -109,6 +109,55 @@ describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
     expect(shown).toBe(0);
     window.close();
     app.quit();
+  });
+
+  test('minimize() and restore() each emit their event once and set isMinimized()', async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 200, height: 120, title: 'Minimize', show: true });
+    const seen: string[] = [];
+    window.onWindowEvent('minimize', () => seen.push('minimize'));
+    window.onWindowEvent('restore', () => seen.push('restore'));
+    await pump(100);
+
+    window.minimize();
+    window.minimize();
+    expect(window.isMinimized()).toBe(true);
+    window.restore();
+    window.restore();
+
+    expect(window.isMinimized()).toBe(false);
+    expect(seen).toEqual(['minimize', 'restore']);
+    window.close();
+    app.quit();
+  });
+
+  test("the window manager's minimize and restore reach the window's events", async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 200, height: 120, title: 'WM Minimize', show: true });
+    const seen: string[] = [];
+    window.onWindowEvent('minimize', () => seen.push('minimize'));
+    window.onWindowEvent('restore', () => seen.push('restore'));
+    await pump(200);
+    const wm = fakeWindowManager(requireGtkWindow('WM Minimize'));
+    try {
+      wm.setHidden(true);
+      await pumpUntil(() => seen.length === 1, 3000);
+      expect(seen).toEqual(['minimize']);
+      expect(window.isMinimized()).toBe(true);
+
+      wm.setHidden(false);
+      await pumpUntil(() => seen.length === 2, 3000);
+      expect(seen).toEqual(['minimize', 'restore']);
+      expect(window.isMinimized()).toBe(false);
+    } finally {
+      wm.close();
+      window.close();
+      app.quit();
+    }
   });
 
   test('getBounds of a hidden window reports the size last set', () => {

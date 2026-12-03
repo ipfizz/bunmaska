@@ -18,7 +18,7 @@ import { LinuxWindowMenus } from './linux-window-menus';
 
 const log = createLogger('linux-backend');
 
-/** Title, visibility and minimized state are tracked in JS: GTK 4 has no reliable getters for them. */
+/** Title and visibility are tracked in JS: GTK 4 has no reliable getters for them. */
 export class LinuxWindow implements NativeWindow {
   readonly #window: Pointer;
   readonly #webContents: LinuxWebContents;
@@ -27,7 +27,6 @@ export class LinuxWindow implements NativeWindow {
   readonly #events: LinuxWindowEvents;
   #title: string;
   #visible = false;
-  #minimized = false;
   #defaultWidth: number;
   #defaultHeight: number;
   #closed = false;
@@ -54,6 +53,7 @@ export class LinuxWindow implements NativeWindow {
       view: this.#webContents.view(),
       gtk: () => this.#gtk(),
       close: () => this.close(),
+      minimize: () => this.minimize(),
     });
     this.#events = new LinuxWindowEvents(window, this.#registry, () => this.#requestClose());
     // A request like the title bar's, a tick later: never destroy the view inside its own signal.
@@ -184,7 +184,7 @@ export class LinuxWindow implements NativeWindow {
       gtk.gtk_window_present(this.#window);
     }
     this.#visible = true;
-    this.#minimized = false;
+    this.#events.setMinimized(false);
     this.#events.emit('show');
   }
 
@@ -210,8 +210,11 @@ export class LinuxWindow implements NativeWindow {
   }
 
   minimize(): void {
-    this.#gtk()?.gtk_window_minimize(this.#window);
-    this.#minimized = true;
+    const gtk = this.#gtk();
+    if (gtk !== undefined) {
+      gtk.gtk_window_minimize(this.#window);
+      this.#events.setMinimized(true);
+    }
   }
 
   maximize(): void {
@@ -226,13 +229,17 @@ export class LinuxWindow implements NativeWindow {
     return (this.#gtk()?.gtk_window_is_maximized(this.#window) ?? 0) !== 0;
   }
 
+  /** X11 reports a window manager's minimize; on Wayland only this app's own calls count. */
   isMinimized(): boolean {
-    return this.#minimized; // ponytail: misses WM iconify and never emits minimize/restore; X11 reports it via GdkToplevel notify::state
+    return this.#events.minimized;
   }
 
   restore(): void {
-    this.#gtk()?.gtk_window_unminimize(this.#window);
-    this.#minimized = false;
+    const gtk = this.#gtk();
+    if (gtk !== undefined) {
+      gtk.gtk_window_unminimize(this.#window);
+      this.#events.setMinimized(false);
+    }
   }
 
   isFocused(): boolean {

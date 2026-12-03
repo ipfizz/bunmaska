@@ -129,6 +129,11 @@ export const GTK_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // (GtkNative*) -> GdkSurface* (transfer-none; NULL until the window is realized).
+  gtk_native_get_surface: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   // (printer) -> const char* (transfer-none; translated for the file printer).
   gtk_printer_get_name: {
     args: [FFIType.pointer],
@@ -136,7 +141,6 @@ export const GTK_FFI_SYMBOLS = {
   },
 } as const;
 
-/** GTK 4 has no `gtk_window_is_minimized`: minimized state is tracked in JS. */
 export const loadGtkFFI = libraryAccessor('linux', 'loadGtkFFI()', () =>
   dlopenLinux(LIBGTK_PATH, GTK_FFI_SYMBOLS),
 );

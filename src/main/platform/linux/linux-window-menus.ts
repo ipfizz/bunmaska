@@ -24,6 +24,7 @@ export type MenuHost = {
   /** GTK symbols while the window lives; `undefined` once it is destroyed (freed). */
   readonly gtk: () => ReturnType<typeof loadGtkFFI>['symbols'] | undefined;
   readonly close: () => void;
+  readonly minimize: () => void;
 };
 
 /** One window's copy of the application menu bar, its role items and its context-menu popover. */
@@ -108,7 +109,7 @@ export class LinuxWindowMenus {
         cstr(spec.editingCommand),
       );
     } else if (spec.windowAction === 'minimize') {
-      gtk.gtk_window_minimize(win);
+      this.#host.minimize();
     } else if (spec.windowAction === 'close') {
       this.#host.close();
     } else if (spec.windowAction === 'zoom') {

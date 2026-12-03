@@ -87,6 +87,11 @@ export const GDK_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.i32,
   },
+  // (GdkToplevel*) -> GdkToplevelState flags (MINIMIZED = 1 << 0).
+  gdk_toplevel_get_state: {
+    args: [FFIType.pointer],
+    returns: FFIType.u32,
+  },
   // (GdkTexture*) -> GBytes* (+1, g_bytes_unref) of PNG data. GDK 4.6+.
   gdk_texture_save_to_png_bytes: {
     args: [FFIType.pointer],
