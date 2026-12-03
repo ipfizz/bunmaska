@@ -13,7 +13,7 @@ import {
   msgSendU8,
 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { readFrame, writeFrame } from './cocoa-window-geometry';
+import { contentSize, readFrame, writeFrame } from './cocoa-window-geometry';
 import type { Handle } from './objc';
 
 /** `NSWindowStyleMaskFullScreen` (1 << 14). */
@@ -277,9 +277,12 @@ export class MacOSWindow implements NativeWindow {
     if (view === 0n) {
       return;
     }
+    // The content view is not flipped (its y grows upward), while (x, y) is from its top-left.
+    const flipped = msgSendReturnsU8(view, cocoa().selectors.get('isFlipped')) === 1;
+    const viewY = flipped ? y : contentSize(this.#window).height - y;
     this.#activePopupMenu = menuHandle;
     try {
-      popUpMenu(menuHandle, view, x, y); // BLOCKS until the user picks an item or dismisses.
+      popUpMenu(menuHandle, view, x, viewY); // BLOCKS until the user picks an item or dismisses.
     } finally {
       this.#activePopupMenu = 0n;
     }
