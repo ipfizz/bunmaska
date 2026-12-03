@@ -19,6 +19,7 @@ const LR_DEFAULTSIZE = 0x0040;
 /** A left mouse button release over the tray icon (the activation gesture). */
 const WM_LBUTTONUP = 0x0202;
 const WM_RBUTTONUP = 0x0205;
+const WM_NULL = 0x0000;
 const TPM_RIGHTBUTTON = 0x0002;
 const TPM_RETURNCMD = 0x0100;
 
@@ -44,6 +45,31 @@ export const isTrayContextMenu = (
   lParam: number,
   uid: number,
 ): boolean => message === WM_TRAYICON && wParam === uid && (lParam & 0xffff) === WM_RBUTTONUP;
+
+/** The user32 calls a tray menu makes. */
+type TrayMenuApi = Pick<
+  ReturnType<typeof loadUser32>['symbols'],
+  'GetCursorPos' | 'SetForegroundWindow' | 'TrackPopupMenu' | 'PostMessageW' | 'DestroyMenu'
+>;
+
+/**
+ * Shows `menu` at the cursor for the icon's window, destroys it and returns the chosen command (0
+ * for none). TrackPopupMenu's rule for notification icons: without the foreground, an outside
+ * click never closes the menu (its modal loop holds Bun until then), and the WM_NULL after it
+ * keeps the next right-click's menu from vanishing at once.
+ */
+export const trackTrayMenu = (user32: TrayMenuApi, hwnd: bigint, menu: bigint): number => {
+  const point = new Int32Array(2);
+  user32.GetCursorPos(point);
+  user32.SetForegroundWindow(hwnd);
+  try {
+    const [x = 0, y = 0] = point;
+    return user32.TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, hwnd, null);
+  } finally {
+    user32.PostMessageW(hwnd, WM_NULL, 0n, 0n);
+    user32.DestroyMenu(menu);
+  }
+};
 
 /** An HICON plus whether we own it (the stock default icon is shared and never destroyed). */
 type TrayIcon = { readonly handle: bigint; readonly owned: boolean };
@@ -84,6 +110,9 @@ const releaseIcon = (icon: TrayIcon): void => {
   }
 };
 
+/** A tray menu belongs to no window, so its window roles act on none. */
+const NO_MENU_WINDOW = { setMenuBar: () => undefined, performWindowAction: () => undefined };
+
 export const windowsTrayBackend: TrayBackend = {
   create(image: string): TrayInstance {
     let clickCallback: (() => void) | undefined;
@@ -96,26 +125,10 @@ export const windowsTrayBackend: TrayBackend = {
       if (contextMenu === null) {
         return;
       }
-      const handle = contextMenu.realize();
-      const point = new Uint8Array(8);
-      const pointPtr = ptr(point);
-      loadUser32().symbols.GetCursorPos(pointPtr);
-      const command = loadUser32().symbols.TrackPopupMenu(
-        handle,
-        TPM_RETURNCMD | TPM_RIGHTBUTTON,
-        read.i32(pointPtr, 0),
-        read.i32(pointPtr, 4),
-        0,
-        icon.hwnd,
-        null,
-      );
+      const command = trackTrayMenu(loadUser32().symbols, icon.hwnd, contextMenu.realize());
       if (command !== 0) {
-        windowsMenuRealizer.dispatchMenuCommand(command, {
-          setMenuBar: () => undefined,
-          performWindowAction: () => undefined,
-        });
+        windowsMenuRealizer.dispatchMenuCommand(command, NO_MENU_WINDOW);
       }
-      loadUser32().symbols.DestroyMenu(handle);
     };
 
     const readdMessage = taskbarCreatedMessage();
