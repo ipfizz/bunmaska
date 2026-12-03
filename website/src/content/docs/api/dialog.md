@@ -105,7 +105,7 @@ Returns `string` - the chosen path, or `''` when the dialog is canceled.
   * `buttons` string[] (optional) - Button labels. Defaults to `['OK']`. _Windows caveat:_ custom labels are approximated to the nearest native `MessageBoxW` button set (OK, OK/Cancel, or Yes/No/Cancel) rather than rendered verbatim.
   * `defaultId` Integer (optional) - The index of the button Return picks. Unset, it is the first button on macOS and Windows, and none on Linux, as in Electron.
   * `cancelId` Integer (optional) - The index of the button Esc picks, also the answer when the box is dismissed. Defaults to Electron's rule: the first button labelled "Cancel" or "No" (any case), else `1` when `defaultId` is `0`, else `0`. _Windows caveat:_ with two buttons Esc works only when `cancelId` is the second button or a "Cancel"/"No" label (the box then shows OK/Cancel); otherwise it shows Yes/No and Esc does nothing.
-  * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
+  * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS, where `warning` and `error` look alike, as in Electron. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
 
 Returns `Promise<Object>`:
 
@@ -187,4 +187,4 @@ The following Electron `dialog` members are not implemented in the Bunmaska sour
 - **macOS security-scoped bookmarks** - no `securityScopedBookmarks` option and no `bookmarks`/`bookmark` fields in the results.
 - **Most option fields** - `title`, `buttonLabel`, `message`/`detail` on file dialogs, `nameFieldLabel`, `showsTagField`, `signal` (AbortSignal), `icon`, `textWidth`, `checkboxLabel`/`checkboxChecked`, `noLink`, and `normalizeAccessKeys` are all unsupported. No checkbox is shown, so `checkboxChecked` in the result is always `false`.
 - **Open-dialog `properties` beyond the basics** - only `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS) are honored. `showHiddenFiles`, `promptToCreate`, `noResolveAliases`, `treatPackageAsDirectory`, and `dontAddToRecent` are not.
-- **Per-filter file-type dropdown** - filters are merged into one flat extension list rather than presented as selectable groups.
+- **Per-filter file-type dropdown** - filters are merged into one flat extension list rather than presented as selectable groups. On macOS a multi-part extension such as `tar.gz` allows its last part (`gz`), as in Electron.

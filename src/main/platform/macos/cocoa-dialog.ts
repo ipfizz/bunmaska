@@ -13,20 +13,23 @@ const NS_MODAL_RESPONSE_OK = 1n;
 /** `NSAlertFirstButtonReturn`; subsequent buttons are this + index. */
 const NS_ALERT_FIRST_BUTTON_RETURN = 1000n;
 
-/** The `NSAlertStyle` for an Electron message-box `type`; `undefined` keeps the NSAlert default. */
+/** The `NSAlertStyle` Electron gives a message-box `type`; `undefined` keeps NSAlert's own. */
 export const alertStyleForType = (type: MessageBoxType | undefined): bigint | undefined => {
   switch (type) {
     case 'info':
-    case 'question':
-      return 1n;
-    case 'error':
-      return 2n;
+      return 1n; // NSAlertStyleInformational
     case 'warning':
-      return 0n;
+    case 'error':
+      return 2n; // NSAlertStyleCritical: AppKit has no error icon, so Electron shows both so.
     default:
       return undefined;
   }
 };
+
+/** macOS matches one extension per type, so `tar.gz` allows `gz`, as Electron passes it. */
+export const allowedFileTypes = (extensions: ReadonlyArray<string>): string[] => [
+  ...new Set(extensions.map((extension) => extension.slice(extension.lastIndexOf('.') + 1))),
+];
 
 /** `[NSArray]` of `NSString`s built incrementally (no varargs) from JS strings. */
 const nsArrayOfStrings = (strings: ReadonlyArray<string>): Handle => {
@@ -107,7 +110,8 @@ export const buildOpenPanel = (spec: OpenDialogSpec): Handle => {
     setDirectory(panel, spec.defaultPath);
   }
   if (spec.extensions.length > 0) {
-    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), nsArrayOfStrings(spec.extensions));
+    const types = nsArrayOfStrings(allowedFileTypes(spec.extensions));
+    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), types);
   }
   return panel;
 };
@@ -145,7 +149,8 @@ export const buildSavePanel = (spec: SaveDialogSpec): Handle => {
     msgSendPtr(panel, rt.selectors.get('setNameFieldStringValue:'), nsString(basename(path)));
   }
   if (spec.extensions.length > 0) {
-    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), nsArrayOfStrings(spec.extensions));
+    const types = nsArrayOfStrings(allowedFileTypes(spec.extensions));
+    msgSendPtr(panel, rt.selectors.get('setAllowedFileTypes:'), types);
   }
   return panel;
 };

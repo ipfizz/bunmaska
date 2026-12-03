@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import {
-  alertStyleForType,
   buildAlert,
   buildOpenPanel,
   buildSavePanel,
@@ -76,19 +75,13 @@ if (currentPlatform() === 'macos') {
       expect(buttonKeys(alert)).toEqual(['\r', '\u001b']);
     });
 
-    test('alertStyleForType maps Electron severities to NSAlertStyle', () => {
-      expect(alertStyleForType('info')).toBe(1n);
-      expect(alertStyleForType('question')).toBe(1n);
-      expect(alertStyleForType('warning')).toBe(0n);
-      expect(alertStyleForType('error')).toBe(2n);
-      expect(alertStyleForType('none')).toBeUndefined();
-      expect(alertStyleForType(undefined)).toBeUndefined();
-    });
-
-    test('buildAlert applies the alert style; AppKit reports it back', () => {
-      const alert = buildAlert({ ...alertSpec(['OK']), message: 'Boom', type: 'error' });
-      // NSAlertStyleCritical === 2.
-      expect(msgSendReturnsI64(alert, cocoa().selectors.get('alertStyle'))).toBe(2n);
+    test("a warning gets the critical style, as Electron's does", () => {
+      const style = (type: NonNullable<MessageBoxSpec['type']>): bigint =>
+        msgSendReturnsI64(
+          buildAlert({ ...alertSpec(['OK']), type }),
+          cocoa().selectors.get('alertStyle'),
+        );
+      expect([style('warning'), style('error'), style('info')]).toEqual([2n, 2n, 1n]);
     });
 
     test('buildOpenPanel returns a non-null NSOpenPanel for files', () => {
@@ -125,6 +118,24 @@ if (currentPlatform() === 'macos') {
         extensions: ['png', 'jpg'],
       });
       expect(panel).not.toBe(0n);
+    });
+
+    test("a multi-part extension allows its last part, as Electron's 'tar.gz' does", () => {
+      const rt = cocoa();
+      const panel = buildOpenPanel({
+        canChooseFiles: true,
+        canChooseDirectories: false,
+        allowsMultipleSelection: false,
+        canCreateDirectories: false,
+        defaultPath: '',
+        extensions: ['tar.gz', 'gz', 'zip'],
+      });
+      const types = rt.msgSend(panel, rt.selectors.get('allowedFileTypes'));
+      const count = Number(msgSendReturnsI64(types, rt.selectors.get('count')));
+      const allowed = Array.from({ length: count }, (_, i) =>
+        nsStringToString(msgSendI64(types, rt.selectors.get('objectAtIndex:'), BigInt(i))),
+      );
+      expect(allowed).toEqual(['gz', 'zip']);
     });
 
     test('buildSavePanel returns a non-null NSSavePanel', () => {
