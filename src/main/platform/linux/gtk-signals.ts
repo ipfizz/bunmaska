@@ -11,6 +11,7 @@ import {
   WEBKIT_LOAD_FINISHED,
   WEBKIT_LOAD_STARTED,
 } from './webkitgtk-ffi';
+import { netErrorOfWebKitCode } from '../webkit-net-errors';
 
 const log = createLogger('gtk-signals');
 
@@ -110,7 +111,7 @@ export const makeLoadCallbacks = (
         const message = error === null ? 0 : read.ptr(error, 8);
         onNavigation({
           type: 'did-fail-load',
-          errorCode: error === null ? -1 : read.i32(error, 4),
+          errorCode: error === null ? -1 : netErrorOfWebKitCode(read.i32(error, 4)),
           errorDescription: message === 0 ? '' : new CString(message as Pointer).toString(),
         });
         onNavigation({ type: 'did-stop-loading' });

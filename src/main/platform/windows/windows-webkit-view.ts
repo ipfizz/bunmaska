@@ -6,6 +6,7 @@ import { loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
+import { netErrorOfWebKitCode } from '../webkit-net-errors';
 
 // D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
 // kills a JSCallback WndProc. The C API has no named content world, so every injected script
@@ -101,7 +102,11 @@ const setupNavigationClient = (
     const cb = new JSCallback(
       (_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
         const { code, description } = readWkError(errorRef);
-        onEvent({ type: 'did-fail-load', errorCode: code, errorDescription: description });
+        onEvent({
+          type: 'did-fail-load',
+          errorCode: netErrorOfWebKitCode(code),
+          errorDescription: description,
+        });
         onEvent({ type: 'did-stop-loading' });
       },
       {

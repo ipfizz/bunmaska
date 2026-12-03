@@ -16,7 +16,9 @@ const NET_ERROR_BY_NSURL_CODE: ReadonlyMap<number, number> = new Map([
   [-999, -3], // cancelled: ERR_ABORTED
   [-1001, -7], // timed out: ERR_TIMED_OUT
   [-1003, -105], // cannot find host: ERR_NAME_NOT_RESOLVED
+  [-1004, -102], // cannot connect: ERR_CONNECTION_REFUSED (a dev server not up yet)
   [-1009, -106], // not connected: ERR_INTERNET_DISCONNECTED
+  [-1100, -6], // file does not exist: ERR_FILE_NOT_FOUND
 ]);
 
 const failEvent = (error: Handle): NativeNavigationEvent => {

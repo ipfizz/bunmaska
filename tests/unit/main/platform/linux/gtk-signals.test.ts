@@ -118,16 +118,28 @@ describe('makeLoadCallbacks', () => {
 
   test('a failed load never emits did-finish-load for the FINISHED that follows it', () => {
     const load = record();
-    const error = gError(302, 'Load request cancelled');
+    const error = gError(399, 'Load failed');
     load.emitChanged(WEBKIT_LOAD_STARTED);
     load.emitFailed(error.ptr);
     load.emitChanged(WEBKIT_LOAD_FINISHED);
     load.close();
     expect(load.events).toEqual([
       { type: 'did-start-loading' },
-      { type: 'did-fail-load', errorCode: 302, errorDescription: 'Load request cancelled' },
+      { type: 'did-fail-load', errorCode: 399, errorDescription: 'Load failed' },
       { type: 'did-stop-loading' },
     ]);
+  });
+
+  test("a cancelled load reports Electron's ERR_ABORTED, which never fails a later load", () => {
+    const load = record();
+    const error = gError(302, 'Load request cancelled');
+    load.emitFailed(error.ptr);
+    load.close();
+    expect(load.events[0]).toEqual({
+      type: 'did-fail-load',
+      errorCode: -3,
+      errorDescription: 'Load request cancelled',
+    });
   });
 
   test('the next load after a failure finishes normally', () => {
