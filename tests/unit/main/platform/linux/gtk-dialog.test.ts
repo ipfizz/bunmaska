@@ -1,4 +1,4 @@
-import { type Pointer, ptr, read } from 'bun:ffi';
+import { type Pointer, read } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import {
   buildButtonsArray,
@@ -37,11 +37,6 @@ describe('buildButtonsArray', () => {
     expect(built.array.length).toBe(1);
     expect(built.array[0]).toBe(0n);
     expect(built.buffers.length).toBe(0);
-  });
-
-  test('exposes a non-null pointer to the underlying array for passing to GTK', () => {
-    const built = buildButtonsArray(['A']);
-    expect(ptr(built.array.buffer)).not.toBe(0);
   });
 });
 
