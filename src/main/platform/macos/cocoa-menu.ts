@@ -28,7 +28,7 @@ const setState = (item: Handle, on: boolean): void => {
   msgSendI64(item, cocoa().selectors.get('setState:'), on ? 1n : 0n);
 };
 
-/** Electron semantics: a checkbox flips; a radio turns on and clears its adjacent radios. */
+/** Electron semantics: a checkbox flips; a radio turns on and clears the other radios up to the separators. */
 const toggleChecked = (item: Handle, type: 'checkbox' | 'radio'): void => {
   const rt = cocoa();
   if (type === 'checkbox') {
@@ -41,10 +41,13 @@ const toggleChecked = (item: Handle, type: 'checkbox' | 'radio'): void => {
   const at = (i: number): Handle => msgSendI64(menu, rt.selectors.get('itemAtIndex:'), BigInt(i));
   for (const step of [-1, 1]) {
     for (let i = index + step; i >= 0 && i < count; i += step) {
-      if (clickRegistry.get(at(i))?.type !== 'radio') {
+      const neighbour = at(i);
+      if (msgSendReturnsU8(neighbour, rt.selectors.get('isSeparatorItem')) === 1) {
         break;
       }
-      setState(at(i), false);
+      if (clickRegistry.get(neighbour)?.type === 'radio') {
+        setState(neighbour, false);
+      }
     }
   }
   setState(item, true);

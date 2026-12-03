@@ -255,6 +255,16 @@ if (currentPlatform() === 'macos') {
       expect(itemStates(menu)).toEqual([1n, 0n, 0n, 1n]);
     });
 
+    test('a radio group runs past a normal item to the separator, as the JS model does', () => {
+      const menu = realizeMenu([
+        { label: 'Grid', type: 'radio', enabled: true, checked: true },
+        { label: 'Reset view', type: 'normal', enabled: true, onClick: () => undefined },
+        { label: 'List', type: 'radio', enabled: true, checked: false },
+      ]);
+      performMenuItem(menu, 2);
+      expect(itemStates(menu)).toEqual([0n, 0n, 1n]);
+    });
+
     test('a submenu is realized with its own items', () => {
       const rt = cocoa();
       const menu = realizeMenu([
