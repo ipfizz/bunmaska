@@ -24,6 +24,15 @@ Every script beside or below your entry whose path contains `preload` - `preload
 
 Every build also writes a small `package.json` there with your project's name and version, which is where [`app.getName()`](/docs/api/app) and `app.getVersion()` look in a packaged app.
 
+### Paths in a packaged app
+
+Electron's path idioms work unchanged after `bunmaska build`, however the app is launched:
+
+- [`app.getAppPath()`](/docs/api/app#appgetapppath) is the folder your entry's files ship to (`Contents/MacOS` inside a `.app`), and relative `loadFile` and preload paths resolve against it, so `win.loadFile('index.html')` finds the shipped page. In dev it is your `package.json` folder, so a relative path means the same in both only when the entry sits there too, as in Electron's quick start; otherwise build paths from `__dirname` or `import.meta.dir`.
+- A compiled binary sees `__dirname` as your entry's folder on the build machine and `import.meta.dir` as Bun's embedded `/$bunfs/root`. `loadFile` and `webPreferences.preload` map paths built from either, like `path.join(__dirname, 'preload.js')`, onto the shipped copy. Your own `fs` calls get the raw path, so resolve the files you read yourself against `app.getAppPath()`.
+- `process.resourcesPath` is the same folder, so `app.isPackaged ? process.resourcesPath : __dirname` finds a file that sits beside your entry.
+- Only what sits beside or below your entry ships. A path that climbs out of its folder, like `path.join(__dirname, '../renderer/index.html')`, works in dev and is missing once packaged: keep the entry at the top of what you ship, or let the [`renderer` block](#bundling-your-renderer) build and ship the page.
+
 ## macOS
 
 ```sh
@@ -100,20 +109,17 @@ With that block in place:
 - **`bunmaska build`** builds the renderer first and ships the output as a `renderer/` directory beside the executable, on all three platforms. In dev the output stays in `outDir` (`dist/renderer` by default) under the project, so point `loadFile` at whichever applies:
 
 ```ts
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { app } from 'bunmaska';
 
-const rendererDir = app.isPackaged
-  ? join(dirname(process.execPath), 'renderer')
-  : join(app.getAppPath(), 'dist/renderer');
-win.loadFile(join(rendererDir, 'index.html'));
+win.loadFile(join(app.isPackaged ? 'renderer' : 'dist/renderer', 'index.html'));
 ```
 
 ### Why the output looks the way it does
 
-Two deliberate choices, both forced by how a desktop renderer actually loads. If you bring your own bundler instead, you will need the same two settings:
+Two deliberate choices. If you bring your own bundler instead, only the second needs copying:
 
-- **A classic IIFE bundle, not ES modules.** `loadFile` serves your page over `file://`, and browsers treat `file://` as a null origin - a `<script type="module">` fails the CORS check and silently loads nothing. A classic script has no such rule, so the bundle is one IIFE your `index.html` includes with a plain `<script src>`.
+- **A classic IIFE bundle.** One script your `index.html` includes with a plain `<script src>`. ES modules work as well: a `loadFile` page may load other `file://` URLs, Electron's default, so a Vite build's `<script type="module">` runs unchanged.
 - **`NODE_ENV` follows the command.** `bunmaska dev` defines `process.env.NODE_ENV` as `development` (the React development runtime, warnings and `jsxDEV`); `bunmaska build` defines `production`. Bun picks the matching JSX runtime from that define, so a `react-jsx` tsconfig needs nothing else.
 
 The `renderer` block is optional: apps with their own bundler setup (Vite, etc.) just keep running it themselves and let `bunmaska dev` live-reload on the output writes - `dist/` is watched.

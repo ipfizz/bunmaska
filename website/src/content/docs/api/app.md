@@ -85,7 +85,7 @@ app.exit(1)
 ### `app.relaunch([options])`
 
 * `options` Object (optional)
-  * `args` string[] (optional) - defaults to this launch's arguments (`process.argv` minus the executable, and minus the embedded entry in a packaged app).
+  * `args` string[] (optional) - defaults to this launch's arguments (`process.argv` minus the executable).
   * `execPath` string (optional) - defaults to the current executable.
 
 Relaunches the app when the current instance exits. As in Electron, this does not quit on its own - call `app.quit()` or `app.exit()` afterwards to actually restart.
@@ -99,7 +99,7 @@ app.exit(0)
 
 ### `app.getAppPath()`
 
-Returns `string` - the application directory: in a packaged app, the directory holding the executable; otherwise the directory of the nearest `package.json` above the entry script, or the current working directory if there is none.
+Returns `string` - the application directory: in a packaged app, the folder `bunmaska build` ships your files to, beside the executable (`Contents/MacOS` on macOS); otherwise the directory of the nearest `package.json` above the entry script, or the current working directory if there is none. Relative `loadFile` and preload paths resolve against it, and `process.resourcesPath` is the same folder (see [Building](/docs/building#paths-in-a-packaged-app)).
 
 ```ts
 import { app } from 'bunmaska'

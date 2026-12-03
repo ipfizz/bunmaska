@@ -33,7 +33,7 @@ win.webContents.loadURL('https://example.com');
   * `query` Record<string, string> (optional) - query params serialized into the query string.
   * `search` string (optional) - raw query string; takes precedence over `query`.
 
-Loads a local file. Relative paths are resolved against the current working directory and turned into a `file://` URL. The path is percent-encoded, so file names containing spaces, `#`, or `?` load correctly - which is exactly why a route fragment must go in `options.hash`, **not** inside `filePath` (a `#` in the path is now treated as a literal character in the file name, not a fragment separator).
+Loads a local file. A relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and becomes a `file://` URL; in a packaged app, `__dirname` and `import.meta.dir` paths resolve to the files `bunmaska build` shipped (see [Building](/docs/building#paths-in-a-packaged-app)). The path is percent-encoded, so file names containing spaces, `#`, or `?` load correctly - which is exactly why a route fragment must go in `options.hash`, **not** inside `filePath` (a `#` in the path is now treated as a literal character in the file name, not a fragment separator).
 
 ```ts
 win.webContents.loadFile('renderer/index.html');
@@ -46,6 +46,8 @@ win.webContents.loadFile('renderer/index.html', {
   query: { tab: 'account' },
 });
 ```
+
+The page gets Electron's default `file://` privileges on every engine: it may load other `file://` URLs, so a Vite build's `<script type="module">`, `fetch('./data.json')` and canvas reads of local images work. Universal access stays off, so requests to `http(s)` origins still follow CORS.
 
 A UNC path (`\\server\share\…`) logs a warning: the WebKit file loader ignores the file-URL host, so copy the files locally or serve them over http instead.
 

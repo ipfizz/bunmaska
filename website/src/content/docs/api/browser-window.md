@@ -35,17 +35,11 @@ The supported `options` are a deliberately small subset of Electron's `BrowserWi
 - `resizable` boolean - whether the user can resize the window. Default `true`.
 - `frame` boolean - draw the OS frame/title bar. `false` opens a frameless window.
 - `fullscreen` boolean - open in fullscreen. Default `false`.
-- `webPreferences` object - per-window renderer preferences. The only supported key is `preload`: a path (resolved against the working directory) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. An unreadable path or a preload that fails to bundle throws `InvalidArgumentError`. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-beside-the-executable) for which files it finds.
+- `webPreferences` object - per-window renderer preferences. The only supported key is `preload`: a path (a relative one resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath)) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. An unreadable path or a preload that fails to bundle throws `InvalidArgumentError`. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-beside-the-executable) for which files it finds.
 
 ```ts
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { BrowserWindow } from 'bunmaska';
-
-// The scaffold's pattern: assets sit next to this file in dev and next to the executable when built.
-const assetDir = existsSync(join(import.meta.dir, 'index.html'))
-  ? import.meta.dir
-  : dirname(process.execPath);
 
 const win = new BrowserWindow({
   width: 1024,
@@ -53,7 +47,8 @@ const win = new BrowserWindow({
   title: 'My App',
   frame: false,
   webPreferences: {
-    preload: join(assetDir, 'preload.js'),
+    // Electron's idiom (`__dirname` works too): the same path in dev and in a packaged app.
+    preload: join(import.meta.dir, 'preload.js'),
   },
 });
 ```
@@ -79,7 +74,7 @@ win.loadURL('https://example.com');
 
 `loadFile(filePath: string, options?: LoadFileOptions): void`
 
-Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so relative paths resolve against the current working directory and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns `void`.
+Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so a relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns `void`.
 
 The optional `options` mirror Electron:
 

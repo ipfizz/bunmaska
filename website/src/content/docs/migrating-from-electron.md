@@ -33,6 +33,10 @@ A preload written for Electron's sandbox (the default since Electron 20) runs un
 
 `bunmaska build` pre-bundles every script whose path contains `preload`; list any other in `bunmaska.config.ts` under `preload`. See [Building](/docs/building#what-ships-beside-the-executable).
 
+## Keep your paths
+
+Electron's packaged-app idioms work after `bunmaska build`, however the app is launched: `loadFile('index.html')` and relative preload paths resolve against `app.getAppPath()`, `path.join(__dirname, 'preload.js')` finds the shipped copy, and `process.resourcesPath` is the folder your files ship to, so `app.isPackaged ? process.resourcesPath : __dirname` works. Main also sees `process.type === 'browser'`, `process.versions.electron` (`45.0.0`, the Electron API level Bunmaska targets), `process.defaultApp` in development, and a packaged `process.argv` of `[executable, ...args]`. Only what sits beside or below your entry ships; see [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
+
 ## What ports cleanly
 
 Windows, web contents, IPC, context isolation (macOS and Linux), menus, dialogs, clipboard (incl. images), tray, protocol handlers, power monitoring, `safeStorage`, `nativeImage`, `nativeTheme`, `globalShortcut`, notifications, screen info - across macOS, Linux, and Windows. A handful of cells differ per platform (e.g. custom protocols and `printToPDF`/`capturePage` are engine-blocked on Windows); see the [parity matrix](/docs/migrating/parity) for method-level detail.

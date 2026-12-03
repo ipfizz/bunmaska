@@ -455,6 +455,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`app.setPath` does not require the folder to exist.**
 - **On macOS and Windows, `getPreferredSystemLanguages()` returns a single entry**, the same value as `getLocale()`.
 - **`BrowserWindow.fromId` returns `undefined`** for an unknown id, not `null`.
+- **`process.resourcesPath` is `app.getAppPath()`**, the folder your files ship to, not a `resources` folder holding `app.asar`. A packaged app's `__dirname` is your entry's folder on the build machine: `loadFile` and preloads map it onto the shipped files, your own `fs` calls do not. See [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
 - **`dialog`'s open, save and message methods return Promises** (no `*Sync` variants) and ignore the parent window. `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
