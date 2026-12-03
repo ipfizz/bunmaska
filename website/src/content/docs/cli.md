@@ -63,17 +63,17 @@ The entry defaults to the `entry` in your `bunmaska.config.ts` (the `init` scaff
 
 ## `bunmaska build --update`
 
-Everything `build` does, plus it emits the auto-update feed the runtime `autoUpdater` consumes: an `update.json` manifest, a content-hashed `.tar.zst`, and - with `--update-key` - a detached Ed25519 signature for each (`update.json.sig` and `<artifact>.sig`), four files in all. `--channel` defaults to the config's `updates.channel`, else `stable`. Because there's no 150 MB engine to re-download, updates are tiny.
+Everything `build` does, plus it emits the auto-update feed the runtime `autoUpdater` consumes: an `update.json` manifest, a content-hashed `.tar.zst`, and - with `--update-key` - a detached Ed25519 signature for each (`update.json.sig` and `<artifact>.sig`), four files in all. `--channel` defaults to the config's `updates.channel`, else `stable`. On macOS and Linux there's no 150 MB engine to re-download, so updates are small; a Windows update carries the whole app folder, including an embedded engine. Each target needs its own `--out` directory, since each feed has one `update.json`.
 
 ```sh
-bunmaska build --update --update-key update-signing-key.pem --channel stable
+bunmaska build --update --update-key ~/.bunmaska/keys/my-app/update-signing-key.pem --channel stable
 ```
 
 Without `--update-key` the build prints a loud warning and the feed is **unsigned - the runtime autoUpdater refuses unsigned updates**, so sign anything you intend to ship. The full flow (keygen, hosting, wiring `setFeedURL`) is in [Building & Distribution](/docs/building#auto-updates).
 
 ## `bunmaska keygen`
 
-Generates the Ed25519 update-signing key pair: `update-signing-key.pem` (private - passes to `build --update-key`, never ships in your app) and `update-public-key.pem` (baked into your app via `autoUpdater.setFeedURL({ url, publicKey })`). Refuses to overwrite existing key files; `--out <dir>` picks the destination.
+Generates the Ed25519 update-signing key pair: `update-public-key.pem` in the current folder (baked into your app via `autoUpdater.setFeedURL({ url, publicKey })`) and `update-signing-key.pem` in `~/.bunmaska/keys/<project>/` (private - passes to `build --update-key`, never ships in your app, never goes into git: whoever holds it can sign updates your users install). It prints both paths. Refuses to overwrite existing key files; `--out <dir>` writes both into `<dir>`. The `init` scaffold's `.gitignore` lists `update-signing-key.pem` too.
 
 ```sh
 bunmaska keygen

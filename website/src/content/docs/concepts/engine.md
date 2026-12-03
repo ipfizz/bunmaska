@@ -29,11 +29,11 @@ Pin it per-project in your config:
 import { defineConfig } from "bunmaska/config";
 
 export default defineConfig({
-  engine: { webkit: "webkitgtk-6.0-2.52.4-bunmaska1-linux-x64" },
+  engine: { webkit: "webkit-2-2.52.4-bunmaska1-windows-x64" },
 });
 ```
 
-`engine.webkit` accepts a full engine-id or `"system"` (the default - use the OS WebView, no pinning). The schema also accepts a bare upstream version like `"2.52.4"`, but that is not resolved yet - `build` bakes `system` and warns, so use the full id. At `bunmaska build` the id is baked into Linux and Windows bundles, so the pin travels with the app and is read at launch. macOS ignores the pin: it always runs the system WKWebView today (macOS pinning is on the roadmap). An id names one OS and architecture, and a machine that doesn't match treats the pin as absent (`doctor` and `engine which` say so), so today one pin covers one platform per project. A malformed pin fails the config load.
+`engine.webkit` accepts a full engine-id or `"system"` (the default - use the OS WebView, no pinning). The schema also accepts a bare upstream version like `"2.52.4"`, but that is not resolved yet - `build` bakes `system` and warns, so use the full id. At `bunmaska build` the id is baked into Linux and Windows bundles, so the pin travels with the app and is read at launch. macOS ignores a WebKit pin: it always runs the system WKWebView today (macOS pinning is on the roadmap). Linux pins are for development only for now: the feed publishes no Linux engine yet, so a baked Linux pin is used only on machines where someone installed that engine by hand, and `bunmaska build --target linux` warns about it. An id names one OS and architecture, and a machine that doesn't match treats the pin as absent (`doctor` and `engine which` say so), so today one pin covers one platform per project. A malformed pin fails the config load.
 
 `engine.embed: true` copies the pinned engine into the bundle on Windows (the same thing as `--embed-engine <dir>`, pointed at the store): install it first, or the build stops and tells you to. It is refused on Linux - embedding isn't built there - and does nothing on macOS.
 
@@ -52,9 +52,9 @@ The `upstream` field is the actual WebKit release (the thing that changes how pa
 On Linux and Windows the app reads the engine-id it was **built against** - baked into the bundle from your `bunmaska.config` pin - and resolves that engine from the store.
 
 - **Linux:** if the engine isn't installed, the app **falls back to the system WebKit and says so on stderr** - it still launches, but it tells you the tested-build guarantee isn't being met. Pinning should never be the reason your app won't start.
-- **Windows:** there is no system WebKit to fall back to, so an app with no engine - none embedded, none in the store, no `BUNMASKA_WEBKIT_PATH` - fails to start with an error saying which of those to provide. Embed the engine in anything you ship (see [Shipping Your App](/docs/shipping)).
+- **Windows:** there is no system WebKit to fall back to, so an app with no engine - none embedded, none in the store - fails to start with an error saying which of those to provide. Embed the engine in anything you ship (see [Shipping Your App](/docs/shipping)).
 
-You configure all of this in `bunmaska.config` - there are **no environment variables to set** on macOS and Linux; Windows can also point at an engine with `BUNMASKA_WEBKIT_PATH`. (A few internal overrides exist for tests and ops, the way Playwright has `PLAYWRIGHT_BROWSERS_PATH`; you'll never need them, so they're not documented here.)
+You configure all of this in `bunmaska.config` - there are **no environment variables to set**. (A few internal overrides exist for tests and ops, the way Playwright has `PLAYWRIGHT_BROWSERS_PATH`, and `bunmaska dev` and `run` use them; a built app ignores every one of them and loads only the engine baked into it, from the store in your home folder, so nothing in its environment can make it load another library.)
 
 ## The CLI
 

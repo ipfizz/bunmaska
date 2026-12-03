@@ -364,23 +364,25 @@ There is one session, `session.defaultSession`. `fromPartition('')` returns it; 
 
 Your app can update itself on all three OSes. It doesn't use Squirrel, the update framework Electron relies on. Updating takes three steps.
 
-1. **Check.** `checkForUpdates()` fetches `update.json` from your update feed and compares versions. Unlike Electron, it doesn't download anything. Call `downloadUpdate()` when `update-available` fires.
-2. **Download and verify.** `downloadUpdate()` accepts only an update it can prove came from you.
+1. **Check.** `checkForUpdates()` fetches `update.json` from your update feed and compares versions. As in Electron, a newer version starts downloading on its own (set `autoUpdater.autoDownload = false` to call `downloadUpdate()` yourself).
+2. **Download and verify.** The app accepts only an update it can prove came from you.
    - **Setup:** `bunmaska keygen` makes a key pair, and `bunmaska build --update --update-key <private key>` signs each release.
-   - **Check:** before trusting an update, the app checks a signature on `update.json` and one on the downloaded file, against the public key you pass to `setFeedURL({ url, publicKey })`. The file's size and hash must also equal the ones listed in the signed `update.json`.
-   - **Why:** a hacked or spoofed update server can't push its own code to your users. A feed without valid signatures is refused.
+   - **Check:** the app checks a signature on `update.json`, before it announces the update, and one on the downloaded file, against the public key you pass to `setFeedURL({ url, publicKey })`. The file's size and hash must also equal the ones listed in the signed `update.json`, and its name and channel must be the ones your app was built with.
+   - **Why:** a hacked or spoofed update server can't push its own code to your users, or another app or channel signed with the same key. A feed without valid signatures is refused.
 3. **Install.** `quitAndInstall()` quits your app, then a small helper program swaps in the new version and starts it. If any step of the swap fails, the helper starts the old version again, so users are never left without a working app.
 
 What to know before you ship:
 
 - The install step is tested piece by piece, but our CI doesn't run a complete live update on a real install yet. Test your own update path end to end.
 - `quitAndInstall()` can only replace the app layouts `bunmaska build` produces: the macOS `.app`, the Linux `.tar.gz` folder and the Windows portable folder. Anywhere else it throws without quitting. That includes `bunmaska dev`, `bun main.ts`, and a `.deb` install, whose files belong to the system's package manager. Ship `.deb` updates through your apt repository instead.
-- The swap renames the folder your app lives in, so the user needs write access to it. If they don't have it (for example, the app sits under `C:\Program Files`), the swap fails and the old version starts again.
+- The swap renames the folder your app lives in, so the user needs write access to it. If they don't have it (the app runs from a mounted disk image, from macOS's App Translocation, or from `C:\Program Files`), the app refuses the download and `quitAndInstall()` throws without quitting, both with an `error` that says to move the app.
+- A downloaded update is installed only by `quitAndInstall()`. Electron also installs it the next time the app starts; Bunmaska downloads it again on the next check instead.
 - `checkForUpdates()` rejects, and emits `error`, while the app's version is `0.0.0`. That is what `app.getVersion()` returns when your `package.json` has no `version`. An app that can't tell its own version would reinstall the same update forever, so set `version`.
 - Each feed folder serves one OS and CPU architecture. If its `update.json` is for another OS or architecture, `checkForUpdates()` rejects and emits `error`. Host one folder per OS and architecture, and point `setFeedURL` at the matching one.
 - The feed URL must be `https`. Plain `http` is allowed for `localhost` only, for testing.
 - A `before-quit`, window `close` or `will-quit` listener that cancels the quit keeps the app running. The helper waits and installs once the app does exit.
-- `before-quit-for-update` is not emitted. `update-downloaded` passes a single `{ version, releaseName }` object, without Electron's release notes, date or URL.
+- `before-quit-for-update` is not emitted. `update-downloaded` passes Electron's `(event, releaseNotes, releaseName, releaseDate, updateURL)`, where `releaseNotes` is empty and the date is when the download finished.
+- The feed is Bunmaska's own `update.json`, so `update-electron-app`, update.electronjs.org and `electron-updater` feeds don't work. Electron's `headers` option is not supported; a token in the feed URL's query string is kept on every request.
 
 The full publishing flow is on the [autoUpdater page](/docs/api/auto-updater) and in [Building & Distribution](/docs/building#auto-updates).
 
@@ -470,7 +472,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory.
 - **`safeStorage` has no plaintext fallback**, and its blobs are Bunmaska's own format, so Electron can't read them.
-- **`autoUpdater` doesn't download on its own.** You call `downloadUpdate()`, and `before-quit-for-update` is not emitted.
+- **`autoUpdater` reads Bunmaska's own signed feed**, not Squirrel's or `electron-updater`'s, and `before-quit-for-update` is not emitted.
 - **`MenuItem` properties are read-only** after construction, except `checked`.
 - **A `setWindowOpenHandler` handler always gets `frameName: ''`**, `features` only on macOS, and no `postBody`. Blink refuses every popup.
 - **A cancelled load still emits `did-fail-load` with `-3`**, where Electron emits only `did-fail-provisional-load`. There is no `will-redirect`.
