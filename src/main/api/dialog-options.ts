@@ -13,7 +13,7 @@ export type MessageBoxSyncOptions = {
   readonly message: string;
   /** The alert icon on macOS and Windows; macOS shows `warning` and `error` alike, as Electron does. */
   readonly type?: MessageBoxType;
-  /** Defaults to `['OK']`. Windows ignores the labels and shows OK, OK/Cancel or Yes/No/Cancel by count. */
+  /** Defaults to `['OK']`. Windows ignores the labels and shows OK, OK/Cancel, Yes/No or Yes/No/Cancel. */
   readonly buttons?: ReadonlyArray<string>;
   /** The button Return picks; by default the first (none on Linux), as in Electron. */
   readonly defaultId?: number;
