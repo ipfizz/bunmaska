@@ -1,17 +1,25 @@
-import { randomBytes } from 'node:crypto';
 import { CString, type Pointer } from 'bun:ffi';
-import type { KeyringBackend } from '../services';
+import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
 import { cstr } from '../cstr';
-import { loadLibsecretFFI, secretSchema } from './libsecret-ffi';
+import { APP_ATTRIBUTE, loadLibsecretFFI, secretSchema } from './libsecret-ffi';
 
 // The key is stored as hex: libsecret passwords are NUL-terminated C strings. Env gate and a
 // non-blocking isAvailable per D036.
-// The item is keyed by app name (`secret_password_*` label + identity), so two apps that share a name share a key.
 // ponytail: the *_sync calls block the JS thread on a keyring unlock prompt; prefetch async at app ready.
 
-const LABEL = 'Bunmaska safeStorage key';
-
 const liveKeyringEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_KEYRING'] === '1';
+
+type Item = {
+  readonly schema: Pointer;
+  readonly attribute: Uint8Array | null;
+  readonly value: Uint8Array | null;
+};
+
+/** An app's item is found by its `application` attribute; the legacy one by its schema alone. */
+const itemFor = (identity: KeyIdentity): Item =>
+  identity === LEGACY_SHARED_KEY
+    ? { schema: secretSchema('legacy'), attribute: null, value: null }
+    : { schema: secretSchema('app'), attribute: cstr(APP_ATTRIBUTE), value: cstr(identity) };
 
 const takePassword = (password: Pointer): string => {
   const value = new CString(password).toString();
@@ -20,16 +28,16 @@ const takePassword = (password: Pointer): string => {
 };
 
 /** null when absent or on any error. */
-const lookupHex = (appId: string): string | null => {
+const lookupHex = (item: Item): string | null => {
   const lib = loadLibsecretFFI();
   let result: Pointer | null;
   try {
     result = lib.symbols.secret_password_lookup_sync(
-      secretSchema(),
+      item.schema,
       null,
       null,
-      cstr('application'),
-      cstr(appId),
+      item.attribute,
+      item.value,
       null,
     );
   } catch {
@@ -38,35 +46,22 @@ const lookupHex = (appId: string): string | null => {
   return result === null ? null : takePassword(result);
 };
 
-const storeHex = (hex: string, appId: string): boolean => {
-  const lib = loadLibsecretFFI();
-  try {
-    const ok = lib.symbols.secret_password_store_sync(
-      secretSchema(),
-      null,
-      cstr(LABEL),
-      cstr(hex),
-      null,
-      null,
-      cstr('application'),
-      cstr(appId),
-      null,
-    );
-    return ok !== 0;
-  } catch {
-    return false;
+const storeHex = (appName: string, hex: string): void => {
+  const item = itemFor(appName);
+  const ok = loadLibsecretFFI().symbols.secret_password_store_sync(
+    item.schema,
+    null,
+    cstr(`${appName} Safe Storage`),
+    cstr(hex),
+    null,
+    null,
+    item.attribute,
+    item.value,
+    null,
+  );
+  if (ok === 0) {
+    throw new Error('safeStorage: failed to store key in the Linux keyring');
   }
-};
-
-/** Throws on a malformed stored key: overwriting it would orphan every blob encrypted under it. */
-const decodeKey = (hex: string): Buffer => {
-  const buf = Buffer.from(hex, 'hex');
-  if (buf.length !== 32) {
-    throw new Error(
-      'safeStorage: existing Linux keyring key is malformed; refusing to overwrite it',
-    );
-  }
-  return buf;
 };
 
 export const linuxLibsecretBackend: KeyringBackend = {
@@ -81,17 +76,10 @@ export const linuxLibsecretBackend: KeyringBackend = {
       return false;
     }
   },
-  getOrCreateKey: (appId = 'bunmaska') => {
-    const identity = appId.length > 0 ? appId : 'bunmaska';
-    const existing = lookupHex(identity);
-    if (existing !== null) {
-      return decodeKey(existing);
-    }
-    const fresh = randomBytes(32);
-    if (!storeHex(fresh.toString('hex'), identity)) {
-      throw new Error('safeStorage: failed to store key in the Linux keyring');
-    }
-    const winner = lookupHex(identity);
-    return winner !== null ? decodeKey(winner) : fresh;
+  readKey: (identity) => {
+    const hex = lookupHex(itemFor(identity));
+    return hex === null ? null : Buffer.from(hex, 'hex');
   },
+  // ponytail: libsecret's store replaces an item with the same attributes; there is no add-if-absent.
+  writeKey: (appName, key) => storeHex(appName, key.toString('hex')),
 };

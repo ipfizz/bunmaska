@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { BunmaskaError, InvalidArgumentError } from '../../common/errors';
 import { service } from '../platform/index';
+import { type KeyringBackend, LEGACY_SHARED_KEY } from '../platform/services';
 import { app } from './app';
-import type { KeyringBackend } from '../platform/services';
 
 /**
  * AES-256-GCM under a keyring-held key (a DPAPI-sealed file on Windows), with no plaintext
@@ -65,16 +65,39 @@ const isAvailable = (): boolean => {
   return cachedAvailable;
 };
 
-/** Read the keyring once per process: on Linux it is the one blocking D-Bus call. */
+const checkedKey = (key: Buffer): Buffer => {
+  if (key.length !== KEY_LENGTH) {
+    throw new BunmaskaError(
+      `safeStorage: keyring returned a ${key.length}-byte key, expected ${KEY_LENGTH}`,
+    );
+  }
+  return key;
+};
+
+/**
+ * The app's own key, else a copy of the key alpha builds shared (so their blobs still decrypt;
+ * the old item stays for other apps), else a new one. A failed read throws: minting instead
+ * would replace a key the keyring could not show us and orphan every blob sealed under it.
+ */
+const loadKey = (keyring: KeyringBackend, appName: string): Buffer => {
+  const own = keyring.readKey(appName);
+  if (own !== null) {
+    return checkedKey(own);
+  }
+  const legacy = keyring.readKey(LEGACY_SHARED_KEY);
+  keyring.writeKey(appName, legacy === null ? randomBytes(KEY_LENGTH) : checkedKey(legacy));
+  // Use what the keyring kept: a concurrent first run may have stored its key first (D036).
+  const stored = keyring.readKey(appName);
+  if (stored === null) {
+    throw new BunmaskaError('safeStorage: the keyring did not keep the key it was given');
+  }
+  return checkedKey(stored);
+};
+
+/** Read the keyring once per process: on Linux every read is a blocking D-Bus round trip. */
 const getKey = (): Buffer => {
   if (cachedKey === undefined) {
-    const key = getBackend().getOrCreateKey(app.getName());
-    if (key.length !== KEY_LENGTH) {
-      throw new BunmaskaError(
-        `safeStorage: keyring returned a ${key.length}-byte key, expected ${KEY_LENGTH}`,
-      );
-    }
-    cachedKey = key;
+    cachedKey = loadKey(getBackend(), app.getName());
   }
   return cachedKey;
 };

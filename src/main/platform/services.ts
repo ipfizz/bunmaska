@@ -198,14 +198,20 @@ export type PowerSaveBlockerBackend = {
   release: (handle: NativeBlocker) => void;
 };
 
+/** The one key every alpha build shared; each backend maps it to that old item and never writes it. */
+export const LEGACY_SHARED_KEY: unique symbol = Symbol('bunmaska.safeStorage.legacySharedKey');
+
+/** An app's own key, by `app.getName()`, or the alpha builds' shared one. */
+export type KeyIdentity = string | typeof LEGACY_SHARED_KEY;
+
+/** Primitives only: the lookup and migration order lives once, in api/safe-storage.ts. */
 export type KeyringBackend = {
-  /** MUST be cheap, non-blocking, and never throw. */
+  /** Cheap, never prompts, never throws. */
   isAvailable(): boolean;
-  /**
-   * Exactly 32 bytes, scoped to `appId` so two Bunmaska apps do not share a key.
-   * `appId` may be omitted in tests; backends then use a default identity.
-   */
-  getOrCreateKey(appId?: string): Buffer;
+  /** `null` means no such item. A lookup that failed (locked, prompt dismissed, no service) throws. */
+  readKey(identity: KeyIdentity): Buffer | null;
+  /** Keeps an item that already exists (as far as the OS allows) and throws if the store failed. */
+  writeKey(appName: string, key: Buffer): void;
 };
 
 /** Top-left screen coordinates; backends already report top-left rects, so none is flipped. */

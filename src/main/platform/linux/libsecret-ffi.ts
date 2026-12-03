@@ -5,25 +5,31 @@ import { cstr } from '../cstr';
 import { dlopenLinux } from './glib-ffi';
 
 /**
- * The schema carries ZERO attributes, so every variadic attribute list collapses to one trailing
- * NULL. Every `GError**` is NULL: a NULL/0 return already means absent or failed.
+ * Every variadic attribute list is pinned to one name/value pair and its trailing NULL. A NULL
+ * name ends the list early: that is how the zero-attribute legacy schema is called.
+ * Every `GError**` is NULL: a NULL/0 return already means absent or failed.
  */
 
 const LIBSECRET_PATH = 'libsecret-1.so.0';
-const SCHEMA_NAME = 'dev.bunmaska.safeStorage';
+/** Per-app items. Not the legacy name: a zero-attribute lookup matches every item of its schema. */
+const APP_SCHEMA_NAME = 'dev.bunmaska.safeStorage.app';
+/** The one zero-attribute item every alpha build shared. */
+const LEGACY_SCHEMA_NAME = 'dev.bunmaska.safeStorage';
 /** Tags the secret with the schema name, so a zero-attribute lookup still finds it. */
 const SECRET_SCHEMA_NONE = 0;
 
 /** `SECRET_SCHEMA_ATTRIBUTE_STRING`. */
 export const SECRET_SCHEMA_ATTRIBUTE_STRING = 0;
+/** The app schema's one attribute; its value is `app.getName()`. */
+export const APP_ATTRIBUTE = 'application';
 
 export const LIBSECRET_FFI_SYMBOLS = {
-  // (name, flags, attr_name, attr_type, NULL) -> SecretSchema* (transfer-full).
+  // (name, flags, attr_name|NULL, attr_type, NULL) -> SecretSchema* (transfer-full).
   secret_schema_new: {
     args: [FFIType.cstring, FFIType.i32, FFIType.cstring, FFIType.i32, FFIType.pointer],
     returns: FFIType.pointer,
   },
-  // (schema, collection|null, label, password, cancellable|null, error|null, attr, value, NULL)
+  // (schema, collection|null, label, password, cancellable|null, error|null, attr|NULL, value, NULL)
   secret_password_store_sync: {
     args: [
       FFIType.pointer,
@@ -38,7 +44,7 @@ export const LIBSECRET_FFI_SYMBOLS = {
     ],
     returns: FFIType.i32,
   },
-  // (schema, cancellable|null, error|null, attr, value, NULL) -> gchar*
+  // (schema, cancellable|null, error|null, attr|NULL, value, NULL) -> gchar*
   secret_password_lookup_sync: {
     args: [
       FFIType.pointer,
@@ -57,10 +63,12 @@ export const LIBSECRET_FFI_SYMBOLS = {
   },
 } as const;
 
+export type SchemaKind = 'app' | 'legacy';
+
 const cache: {
   ffi: ReturnType<typeof dlopenLinux<typeof LIBSECRET_FFI_SYMBOLS>> | undefined;
-  schema: Pointer | undefined;
-} = { ffi: undefined, schema: undefined };
+  schemas: Map<SchemaKind, Pointer>;
+} = { ffi: undefined, schemas: new Map() };
 
 const requireLinux = (): void => {
   const platform = currentPlatform();
@@ -81,21 +89,22 @@ export const loadLibsecretFFI = () => {
   return ffi;
 };
 
-/** The shared, zero-attribute `SecretSchema*` (built + cached once). */
-export const secretSchema = (): Pointer => {
-  if (cache.schema !== undefined) {
-    return cache.schema;
+/** The per-app or the legacy zero-attribute `SecretSchema*`, built once and kept forever. */
+export const secretSchema = (kind: SchemaKind): Pointer => {
+  const cached = cache.schemas.get(kind);
+  if (cached !== undefined) {
+    return cached;
   }
   const schema = loadLibsecretFFI().symbols.secret_schema_new(
-    cstr(SCHEMA_NAME),
+    cstr(kind === 'app' ? APP_SCHEMA_NAME : LEGACY_SCHEMA_NAME),
     SECRET_SCHEMA_NONE,
-    cstr('application'),
+    kind === 'app' ? cstr(APP_ATTRIBUTE) : null,
     SECRET_SCHEMA_ATTRIBUTE_STRING,
     null,
   );
   if (schema === null) {
     throw new Error('safeStorage: secret_schema_new() returned null');
   }
-  cache.schema = schema;
+  cache.schemas.set(kind, schema);
   return schema;
 };
