@@ -5,11 +5,7 @@ import type { BunmaskaConfig } from '../common/config-schema';
 import { InvalidArgumentError } from '../common/errors';
 import { DEV_RELOAD_COMMAND } from '../main/dev-reload';
 import { type ChangeAction, devClassifier } from './dev-classify';
-
-export type { ChangeAction } from './dev-classify';
 import { DEV_STATE_FILE, watchTree } from './dev-watch';
-
-export { classifyChange, devClassifier } from './dev-classify';
 
 export const DEV_DEFAULT_ENTRY = 'src/main.ts';
 
@@ -65,7 +61,7 @@ export type DevDeps = {
   readonly debounceMs?: number;
   /** How long a killed child gets to exit before it is force-killed. */
   readonly killGraceMs?: number;
-  /** Defaults to {@link devClassifier} without a renderer. */
+  /** Defaults to {@link devClassifier} for the entry alone. */
   readonly classify?: (relPath: string) => ChangeAction;
   /** Rebuild the configured renderer; also runs before every restart. A throw is logged. */
   readonly rebuild?: () => void | Promise<void>;
@@ -93,7 +89,7 @@ export class DevSupervisor {
     this.#entry = entry;
     this.#deps = deps;
     this.#debounceMs = deps.debounceMs ?? DEV_DEBOUNCE_MS;
-    this.#classify = deps.classify ?? devClassifier(dir, entry);
+    this.#classify = deps.classify ?? devClassifier({ dir, entry });
     this.#child = this.#track(deps.spawn(entry));
     this.#watcher = deps.watch(dir, (relPath) => {
       this.#onChange(relPath);

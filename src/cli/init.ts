@@ -19,7 +19,7 @@ const packageJson = (vars: TemplateVars): string =>
       scripts: {
         start: 'bunmaska run src/main.ts',
         dev: 'bunmaska dev',
-        build: 'bunmaska build --out dist',
+        build: 'bunmaska build --out out',
       },
       dependencies: {
         bunmaska: `^${BUNMASKA_VERSION}`,
@@ -153,6 +153,7 @@ const indexHtml = (vars: TemplateVars): string =>
 
 const gitignore = (): string =>
   `node_modules/
+out/
 dist/
 *.app/
 *.dmg
@@ -180,7 +181,7 @@ bun run dev      # bunmaska dev: runs src/main.ts and reloads on change
 ## Build a distributable
 
 \`\`\`sh
-bun run build    # into dist/: a .app (macOS), AppDir + .deb (Linux) or .zip (Windows)
+bun run build    # into out/<os>-<arch>/: a .app (macOS), AppDir + .deb (Linux) or .zip (Windows)
 \`\`\`
 
 The app's name, bundle id and entry are declared in \`bunmaska.config.ts\`.

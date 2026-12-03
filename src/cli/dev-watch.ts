@@ -2,6 +2,7 @@
 
 import { type Dirent, readdirSync, readFileSync, statSync, watch as fsWatch } from 'node:fs';
 import { resolve } from 'node:path';
+import { isTargetOutDir } from './build-common';
 
 /** The dev window-state file `bunmaska dev` keeps in the project root. */
 export const DEV_STATE_FILE = '.bunmaska-dev-state.json';
@@ -12,15 +13,12 @@ export const DEV_STATE_FILE = '.bunmaska-dev-state.json';
  */
 const IGNORED_ROOT_DIRS: ReadonlySet<string> = new Set(['build', 'out', 'coverage']);
 
-/**
- * Dependencies, dot directories (VCS, editor state), `.app` bundles and the root output dirs.
- * ponytail: `bunmaska build` writes `<os>-<arch>/` folders into the root, which stay
- * watched; `--out` outside the root avoids the churn.
- */
+/** Dependencies, dot directories (VCS, editor state), `.app` bundles and build outputs. */
 const isIgnoredSegment = (name: string, depth: number): boolean =>
   name === 'node_modules' ||
   name.startsWith('.') ||
   name.endsWith('.app') ||
+  isTargetOutDir(name) ||
   (depth === 0 && IGNORED_ROOT_DIRS.has(name));
 
 /** Split a watcher or config path on either separator, dropping `.` segments. */

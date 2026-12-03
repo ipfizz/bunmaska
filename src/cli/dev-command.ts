@@ -1,14 +1,6 @@
-import { relative, resolve, sep } from 'node:path';
-import { type BunmaskaConfig, CONFIG_FILE_NAMES, rendererOutDir } from '../common/config-schema';
 import { loadConfig } from './config';
-import {
-  type ChangeAction,
-  classifyChange,
-  defaultDevDeps,
-  devClassifier as projectClassifier,
-  resolveDevEntry,
-  runDev,
-} from './dev';
+import { defaultDevDeps, resolveDevEntry, runDev } from './dev';
+import { devClassifier, devProject } from './dev-classify';
 import { err, out } from './io';
 import { launchEngineEnv } from './launch';
 import type { Command } from './parse-args';
@@ -25,38 +17,6 @@ const awaitInterrupt = (stop: () => void): Promise<void> =>
     process.once('SIGTERM', onSignal);
   });
 
-/**
- * The dev loop's classifier: the project graph (renderer.copy sources, the entry's
- * imports), renderer output reloads, and a config edit asks for a dev restart.
- */
-export const devClassifier = (
-  dir: string,
-  config: BunmaskaConfig,
-  entry: string,
-  log: (message: string) => void,
-): ((relPath: string) => ChangeAction) => {
-  const renderer = config.renderer;
-  const project = projectClassifier(
-    dir,
-    entry,
-    renderer === undefined
-      ? undefined
-      : { ...renderer, entry: relative(dir, resolve(dir, renderer.entry)) },
-  );
-  const outDir = renderer === undefined ? undefined : resolve(dir, rendererOutDir(renderer)) + sep;
-  return (relPath) => {
-    if (CONFIG_FILE_NAMES.includes(relPath)) {
-      log(`${relPath} changed; restart bunmaska dev to apply it.`);
-      return 'ignore';
-    }
-    // Output writes must reload, not rebuild again: an outDir may sit inside the renderer dir.
-    if (outDir !== undefined && resolve(dir, relPath).startsWith(outDir)) {
-      return classifyChange(relPath);
-    }
-    return project(relPath);
-  };
-};
-
 export const runDevCommand = async (
   command: Extract<Command, { kind: 'dev' }>,
 ): Promise<number> => {
@@ -67,7 +27,7 @@ export const runDevCommand = async (
   const log = (message: string): void => out(message);
   const baseDeps = {
     ...defaultDevDeps(dir, log, launchEngineEnv(config, 'dev')),
-    classify: devClassifier(dir, config, entry, log),
+    classify: devClassifier(devProject(dir, config, entry, log)),
   };
   let deps = baseDeps;
   if (renderer !== undefined) {

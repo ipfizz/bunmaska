@@ -174,8 +174,8 @@ export const writeAppManifest = (
   );
 };
 
-// A script whose path names a preload (`preload.js`, `src/preload/index.ts`), never a test or `.d.ts`.
-const isPreloadScript = (relativePath: string): boolean =>
+/** A script whose path names a preload (`preload.js`, `src/preload/index.ts`), never a test or `.d.ts`. */
+export const isPreloadScript = (relativePath: string): boolean =>
   /preload/i.test(relativePath) &&
   /\.[cm]?[jt]s$/i.test(relativePath) &&
   !/\.(?:test|spec|d)\.[cm]?[jt]s$/i.test(relativePath);

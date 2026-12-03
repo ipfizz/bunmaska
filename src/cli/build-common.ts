@@ -120,6 +120,10 @@ export const assertIcon = (icon: string, os: Platform): void => {
 export const targetOutDir = (out: string, os: Platform, arch: Arch): string =>
   join(out, `${os}-${arch}`);
 
+/** Whether a folder name is one {@link targetOutDir} writes; `bunmaska dev` never watches those. */
+export const isTargetOutDir = (name: string): boolean =>
+  /^(?:macos|linux|windows)-(?:x64|arm64)$/.test(name);
+
 /** Empty `dir` for a new build; only an earlier build, which holds `marker`, is ever deleted. */
 export const replaceBuildDir = (dir: string, marker: string): void => {
   if (existsSync(dir) && readdirSync(dir).length > 0 && !existsSync(marker)) {

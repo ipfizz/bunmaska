@@ -8,7 +8,7 @@ import {
   defaultDevDeps,
   resolveDevEntry,
 } from '../../../src/cli/dev';
-import { type ChangeAction, classifyChange } from '../../../src/cli/dev-classify';
+import type { ChangeAction } from '../../../src/cli/dev-classify';
 import { tempProject } from '../../helpers/temp-project';
 
 describe('resolveDevEntry', () => {
@@ -32,6 +32,17 @@ type HarnessOptions = {
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
+/** A fixed rule for the supervisor's tests: the classifier itself is tested in dev-classify. */
+const byPath = (relPath: string): ChangeAction => {
+  if (relPath.startsWith('node_modules/')) {
+    return 'ignore';
+  }
+  if (relPath.startsWith('src/renderer/')) {
+    return 'rebuild';
+  }
+  return relPath.endsWith('.ts') ? 'restart' : 'reload';
+};
+
 /** A controllable harness over the supervisor's seams. */
 const makeHarness = (opts: HarnessOptions = {}) => {
   const spawns: string[] = [];
@@ -48,7 +59,7 @@ const makeHarness = (opts: HarnessOptions = {}) => {
   const deps: DevDeps = {
     debounceMs: 100,
     ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
-    ...(opts.classify !== undefined ? { classify: opts.classify } : {}),
+    classify: opts.classify ?? byPath,
     ...(opts.rebuild !== undefined
       ? {
           rebuild: () => {
@@ -136,8 +147,6 @@ const makeHarness = (opts: HarnessOptions = {}) => {
 
 const noop = (): void => undefined;
 
-const rendererAt = (relPath: string): ChangeAction => classifyChange(relPath, 'src/renderer');
-
 describe('DevSupervisor', () => {
   test('spawns the entry on construction', () => {
     const h = makeHarness();
@@ -168,7 +177,8 @@ describe('DevSupervisor', () => {
   test('by default an edit to a .js module the entry imports restarts', async () => {
     using p = tempProject({ 'main.js': "require('./ipc.js');", 'ipc.js': '' });
     const h = makeHarness();
-    new DevSupervisor(p.dir, 'main.js', h.deps);
+    const { classify: _fixedRule, ...defaultRule } = h.deps;
+    new DevSupervisor(p.dir, 'main.js', defaultRule);
     h.fire('ipc.js');
     await h.tick();
     expect(h.spawns).toHaveLength(2);
@@ -227,7 +237,7 @@ describe('DevSupervisor', () => {
 
 describe('DevSupervisor rebuild action', () => {
   test('a renderer change rebuilds without restarting or reloading directly', async () => {
-    const h = makeHarness({ classify: rendererAt, rebuild: noop });
+    const h = makeHarness({ rebuild: noop });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
     h.fire('src/renderer/App.tsx');
     await h.tick();
@@ -240,7 +250,6 @@ describe('DevSupervisor rebuild action', () => {
   test('a restart coalesced with a renderer change rebuilds before spawning', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -258,7 +267,6 @@ describe('DevSupervisor rebuild action', () => {
   test('a renderer change during a restart delays the spawn until it is rebuilt', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -277,7 +285,6 @@ describe('DevSupervisor rebuild action', () => {
 
   test('a throwing rebuild is logged and does not wedge later rebuilds', async () => {
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => Promise.reject(new Error('bundler exploded')),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -292,7 +299,6 @@ describe('DevSupervisor rebuild action', () => {
   test('rebuilds requested mid-build run once after it, never concurrently', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -312,7 +318,7 @@ describe('DevSupervisor rebuild action', () => {
   });
 
   test('a rebuild coalesced with a reload wins', async () => {
-    const h = makeHarness({ classify: rendererAt, rebuild: noop });
+    const h = makeHarness({ rebuild: noop });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
     h.fire('dist/renderer/main.js');
     h.fire('src/renderer/App.tsx');
