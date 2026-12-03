@@ -55,6 +55,18 @@ export const builtForOf = (pkg: unknown): BuiltFor | undefined => {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it rejects.
 const UNSAFE_NAME_CHARS = /["%/\\\u0000-\u001f\u007f]/;
 
+/**
+ * Throws unless `name` can be the update's bundle dir: it becomes a path segment in the install
+ * helpers, so no separators, no dot-dirs, nothing cmd.exe expands or unquotes (`"`, `%`, controls).
+ */
+export const assertSafeBundleName = (name: string): void => {
+  if (name === '.' || name === '..' || UNSAFE_NAME_CHARS.test(name)) {
+    throw new Error(
+      `${JSON.stringify(name)} is not a safe bundle name (no / \\ " % or control characters)`,
+    );
+  }
+};
+
 /** Serialize an {@link UpdateManifest} to the pretty JSON written to a feed. */
 export const serializeUpdateManifest = (manifest: UpdateManifest): string =>
   `${JSON.stringify(manifest, null, 2)}\n`;
@@ -97,13 +109,11 @@ export const parseUpdateManifest = (json: string): UpdateManifest => {
   if (arch !== 'x64' && arch !== 'arm64') {
     throw new Error(`update manifest: "arch" must be x64 or arm64 (got ${arch})`);
   }
-  // The name becomes a path segment in the install helper scripts: no separators,
-  // no dot-dirs, and nothing cmd.exe expands or unquotes (`"`, `%`, control chars).
   const name = str('name');
-  if (name === '.' || name === '..' || UNSAFE_NAME_CHARS.test(name)) {
-    throw new Error(
-      `update manifest: "name" is not a safe bundle name (got ${JSON.stringify(name)})`,
-    );
+  try {
+    assertSafeBundleName(name);
+  } catch (error) {
+    throw new Error(`update manifest: "name" ${(error as Error).message}`);
   }
   return {
     name,

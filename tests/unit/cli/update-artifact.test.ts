@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { contentHash, parseUpdateManifest } from '../../../src/common/manifest';
+import {
+  contentHash,
+  parseUpdateManifest,
+  serializeUpdateManifest,
+} from '../../../src/common/manifest';
 import { generateSigningKeyPair, verifyArtifact } from '../../../src/common/signature';
 import {
   buildUpdateManifest,
@@ -154,6 +158,26 @@ describe('emitUpdateArtifact signing', () => {
         },
       ),
     ).rejects.toThrow();
+    expect([...writes.keys()]).toEqual([]);
+  });
+
+  test("refuses to replace another target's update.json in the same out dir", async () => {
+    const writes = new Map<string, string>();
+    const windowsFeed = serializeUpdateManifest(
+      buildUpdateManifest(
+        { ...spec('/out', '/build/My App'), os: 'windows', arch: 'x64' },
+        new Uint8Array([1]),
+      ),
+    );
+    const deps = {
+      tarZst: async () => undefined,
+      readBytes: () => new Uint8Array([1]),
+      writeText: (path: string, text: string) => writes.set(slash(path), text),
+      readText: (path: string) => (slash(path) === '/out/update.json' ? windowsFeed : undefined),
+    };
+    await expect(emitUpdateArtifact(spec('/out', '/build/My App.app'), deps)).rejects.toThrow(
+      /windows-x64 feed/,
+    );
     expect([...writes.keys()]).toEqual([]);
   });
 

@@ -12,6 +12,7 @@ import {
 import { classifyPin, parseEngineId } from '../common/engine-id';
 import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
+import { assertSafeBundleName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
 import { buildLinuxApp, resolveBuildEngineId } from './build-linux';
 import { debMaintainer } from './deb';
@@ -321,17 +322,29 @@ const runBuild = async (
     err('bunmaska build: --update-key and --channel need --update.');
     return 1;
   }
-  // Fail fast on an unusable signing key rather than after the full build.
+  // Fail fast on an unusable signing key or name rather than after the full build.
   let signingKeyPem: string | undefined;
   if (updateKey !== undefined) {
+    let keyType: string | undefined;
     try {
       signingKeyPem = readFileSync(updateKey, 'utf8');
-      createPrivateKey(signingKeyPem);
+      keyType = createPrivateKey(signingKeyPem).asymmetricKeyType;
     } catch {
+      // Reported below.
+    }
+    if (keyType !== 'ed25519') {
       err(
-        `bunmaska build: --update-key ${updateKey} is not a readable private key ` +
-          '(bunmaska keygen writes it as update-signing-key.pem).',
+        `bunmaska build: --update-key ${updateKey} is not a readable Ed25519 private key, the ` +
+          'only kind the autoUpdater verifies (bunmaska keygen writes one as update-signing-key.pem).',
       );
+      return 1;
+    }
+  }
+  if (update === true) {
+    try {
+      assertSafeBundleName(name);
+    } catch (error) {
+      err(`bunmaska build: --update cannot ship this app name: ${(error as Error).message}.`);
       return 1;
     }
   }

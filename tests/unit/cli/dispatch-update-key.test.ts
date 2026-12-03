@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -92,9 +93,13 @@ describe('dispatch build rejects unusable update options before building', () =>
     ['--update-key without --update', { updateKey: 'update-signing-key.pem' }],
     ['--channel without --update', { channel: 'beta' }],
     ['a public key as --update-key', { update: true, updateKey: 'update-public-key.pem' }],
+    ['an RSA key, which no app can verify', { update: true, updateKey: 'rsa.pem' }],
+    ['a name the updater could not install', { update: true, name: '100% Focus' }],
   ])('%s', async (_label, options) => {
     const { root } = setupProject();
     runKeygen(root, { out: () => undefined, err: () => undefined });
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 });
+    writeFileSync(join(root, 'rsa.pem'), rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }));
     let built = false;
     let code = -1;
     await captureStdio(async () => {
