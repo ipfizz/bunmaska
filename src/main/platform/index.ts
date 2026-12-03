@@ -17,7 +17,6 @@ import { linuxPowerSaveBlockerBackend } from './linux/linux-power-save-blocker';
 import { linuxTrayBackend } from './linux/sni-tray';
 import { linuxClearStorageData } from './linux/linux-website-data';
 import * as linuxCookies from './linux/webkit-cookies';
-import { waylandGlobalShortcutBackend } from './linux/wayland-global-shortcut';
 import { linuxGlobalShortcutBackend } from './linux/x11-global-shortcut';
 import { macosGlobalShortcutBackend } from './macos/carbon-global-shortcut';
 import { createMacOSApplication } from './macos/cocoa-backend';
@@ -120,22 +119,7 @@ const SERVICES: Record<Platform, PlatformServices> = {
   linux: {
     clipboard: linuxClipboardBackend,
     dialog: linuxDialogBackend,
-    globalShortcut: {
-      isSupported: () =>
-        linuxGlobalShortcutBackend.isSupported() || waylandGlobalShortcutBackend.isSupported(),
-      register: (accelerator, callback) =>
-        linuxGlobalShortcutBackend.isSupported()
-          ? linuxGlobalShortcutBackend.register(accelerator, callback)
-          : waylandGlobalShortcutBackend.register(accelerator, callback),
-      unregister: (accelerator) => {
-        linuxGlobalShortcutBackend.unregister(accelerator);
-        waylandGlobalShortcutBackend.unregister(accelerator);
-      },
-      unregisterAll: () => {
-        linuxGlobalShortcutBackend.unregisterAll();
-        waylandGlobalShortcutBackend.unregisterAll();
-      },
-    },
+    globalShortcut: linuxGlobalShortcutBackend,
     menu: linuxMenuRealizer,
     nativeImage: gdkNativeImageBackend,
     nativeTheme: {

@@ -50,7 +50,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
 | `nativeImage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Windows ignores JPEG quality.](#nativeimage) |
 | `nativeTheme` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Forcing light or dark with `themeSource` restyles the page on macOS only.](#nativetheme) |
-| `globalShortcut` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Linux prefers X11; Wayland is a best-effort portal. Media keys work on Windows and Linux, not macOS.](#globalshortcut) |
+| `globalShortcut` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Linux works under X11 only. Media keys work on Windows and Linux, not macOS.](#globalshortcut) |
 | `shell` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Linux can't highlight the file in its folder.](#shell) |
 | `protocol` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [Custom schemes like `app://` serve on macOS and Linux. Not possible on Windows today.](#protocol) |
 | `screen` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Hot-plug events fire. Linux can't read the cursor or work area.](#screen) |
@@ -264,7 +264,7 @@ System-wide shortcuts that fire even when your app is not focused.
 
 - **macOS:** works, even when the app is not packaged.
 - **Windows:** works.
-- **Linux:** prefers X11 (`XGrabKey`). Under X11, shortcuts fire regardless of NumLock and CapsLock. On a Wayland session with a session bus, `register` falls back to the `org.freedesktop.portal.GlobalShortcuts` portal: it returns `true` and stores the callback, but the CreateSession handshake is incomplete, so the key may never fire. Check the return value and keep an in-app shortcut as a fallback.
+- **Linux:** works under X11 only. Linux desktops run on one of two display systems, X11 or Wayland, and Ubuntu and Fedora default to Wayland. Under Wayland, `isSupported()` is `false`, `register` returns `false` and nothing is grabbed, even through XWayland. Supporting Wayland means asking the desktop for permission through its global-shortcuts portal, which Bunmaska doesn't do yet. Check the return value of `register` and offer an in-app shortcut as a fallback. Under X11, shortcuts fire regardless of NumLock and CapsLock.
 - **Every OS:** media and volume keys (`MediaPlayPause`, `VolumeUp` and friends) parse. Windows (`RegisterHotKey` media VKs) and Linux X11 (`XF86Audio*` keysyms) can grab them. Carbon cannot grab those NX_SYSDEFINED keys, so `register` returns `false` for them on macOS. The numpad keys and `Insert` work. An accelerator that can't be parsed makes `register` return `false` instead of throwing.
 
 ### `shell`
@@ -442,7 +442,7 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 **Linux**
 
 - A real `getSystemIdleTime` (today it is always `0`).
-- A complete Wayland global-shortcuts portal bind (today `register` may return `true` without the key ever firing).
+- Global shortcuts under Wayland (today `register` returns `false` there).
 - Menu keyboard shortcuts.
 - The minimized state, and the `minimize` and `restore` events.
 - The cursor position and the work area in `screen`.
