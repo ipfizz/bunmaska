@@ -1,4 +1,5 @@
 import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
+import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,16 +18,19 @@ const BLOB_PBDATA_OFFSET = 8;
 /** The one key file every alpha build shared. */
 const LEGACY_KEY_FILE = 'safestorage.key';
 
-const sanitizeAppId = (appId: string): string =>
-  appId.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 64) || 'app';
+/** Distinct names get distinct files: a name that had to be escaped or cut also carries its hash. */
+export const keyFileName = (identity: KeyIdentity): string => {
+  if (identity === LEGACY_SHARED_KEY) {
+    return LEGACY_KEY_FILE;
+  }
+  const safe = identity.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 64);
+  const hash = createHash('sha256').update(identity).digest('hex').slice(0, 16);
+  return `safestorage.${safe === identity ? safe : `${safe}-${hash}`}.key`;
+};
 
 /** Per user and app, in `BUNMASKA_HOME` or `~/.bunmaska`: where alpha builds kept theirs. */
-const keyFilePath = (identity: KeyIdentity): string => {
-  const home = process.env['BUNMASKA_HOME'] ?? join(homedir(), '.bunmaska');
-  const file =
-    identity === LEGACY_SHARED_KEY ? LEGACY_KEY_FILE : `safestorage.${sanitizeAppId(identity)}.key`;
-  return join(home, file);
-};
+const keyFilePath = (identity: KeyIdentity): string =>
+  join(process.env['BUNMASKA_HOME'] ?? join(homedir(), '.bunmaska'), keyFileName(identity));
 
 /** Build an input `DATA_BLOB` pointing at `data` (kept alive by the caller). */
 const inputBlob = (data: Uint8Array): Uint8Array => {

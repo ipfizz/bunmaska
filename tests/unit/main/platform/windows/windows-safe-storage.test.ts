@@ -2,12 +2,30 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LEGACY_SHARED_KEY } from '../../../../../src/main/platform/services';
 import {
+  keyFileName,
   readSealedKey,
   writeSealedKey,
 } from '../../../../../src/main/platform/windows/windows-safe-storage';
 
 const identity = (bytes: Uint8Array): Uint8Array => bytes;
+
+test('every app name gets its own key file, apart from the one alpha builds shared', () => {
+  const names = [
+    'MyApp',
+    'My App',
+    'My_App',
+    'My  App',
+    '日記',
+    'メモ',
+    'x'.repeat(80),
+    'x'.repeat(81),
+  ];
+  const files = [keyFileName(LEGACY_SHARED_KEY), ...names.map(keyFileName)];
+  expect(files[0]).toBe('safestorage.key');
+  expect(new Set(files).size).toBe(files.length);
+});
 
 describe('sealed key files', () => {
   let dir: string | undefined;
