@@ -54,6 +54,39 @@ export const GDK_PIXBUF_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // gboolean is i32, never bool.
+  gdk_pixbuf_get_has_alpha: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
+  // (colorspace, gboolean has_alpha, bits_per_sample, width, height) -> GdkPixbuf* (uninitialized pixels)
+  gdk_pixbuf_new: {
+    args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32],
+    returns: FFIType.pointer,
+  },
+  // (GdkPixbuf*, guint32 pixel as 0xRRGGBBAA)
+  gdk_pixbuf_fill: {
+    args: [FFIType.pointer, FFIType.u32],
+    returns: FFIType.void,
+  },
+  // (src, dest, dest_x, dest_y, dest_w, dest_h, offset_x, offset_y, scale_x, scale_y, GdkInterpType, overall_alpha)
+  gdk_pixbuf_composite: {
+    args: [
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.i32,
+      FFIType.i32,
+      FFIType.i32,
+      FFIType.i32,
+      FFIType.f64,
+      FFIType.f64,
+      FFIType.f64,
+      FFIType.f64,
+      FFIType.i32,
+      FFIType.i32,
+    ],
+    returns: FFIType.void,
+  },
   // (GdkPixbuf*, gchar** buffer /*out*/, gsize* buffer_size /*out*/, type, char** keys /*null*/, char** vals /*null*/, GError** error) -> gboolean
   gdk_pixbuf_save_to_bufferv: {
     args: [
