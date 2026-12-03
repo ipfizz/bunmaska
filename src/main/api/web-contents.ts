@@ -97,10 +97,7 @@ export class WebContents extends EventEmitter {
     return this.#view;
   }
 
-  /**
-   * Resolves on the main frame's `did-finish-load`; rejects as Electron does, with `errno`, `code`
-   * and `url` (ERR_ABORTED when another navigation replaces it). Ignoring it is safe.
-   */
+  /** Settles on the main frame's load, rejecting with Electron's `errno`/`code`/`url`; safe to ignore. */
   loadURL(url: string): Promise<void> {
     const native = this.#native;
     const loaded = this.#loads.begin(url, native.getURL(), protocol.getRegisteredSchemes());
@@ -197,16 +194,20 @@ export class WebContents extends EventEmitter {
     return nativeImage.createFromBuffer(await this.#native.capturePage());
   }
 
-  /** Resolves to the key {@link removeInsertedCSS} needs to remove the block. */
-  async insertCSS(css: string): Promise<string> {
+  /** Resolves to the key {@link removeInsertedCSS} needs to remove the sheet; ignoring it is safe. */
+  insertCSS(css: string): Promise<string> {
     this.#cssCounter += 1;
     const key = `bunmaska-inserted-css-${this.id}-${this.#cssCounter}`;
-    await this.#loads.track(this.#native.executeJavaScript(buildInsertCssScript(key, css)));
-    return key;
+    return markHandled(this.#cssScript(buildInsertCssScript(key, css)).then(() => key));
   }
 
-  async removeInsertedCSS(key: string): Promise<void> {
-    await this.#loads.track(this.#native.executeJavaScript(buildRemoveCssScript(key)));
+  removeInsertedCSS(key: string): Promise<void> {
+    return markHandled(this.#cssScript(buildRemoveCssScript(key)));
+  }
+
+  /** At once, as Electron's: unlike executeJavaScript, no wait for the load. */
+  async #cssScript(script: string): Promise<void> {
+    await this.#loads.track(this.#native.executeJavaScript(script));
   }
 
   /** `1` is 100%. */

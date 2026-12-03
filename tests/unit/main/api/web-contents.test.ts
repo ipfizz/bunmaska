@@ -222,6 +222,18 @@ describe('WebContents.insertCSS / removeInsertedCSS', () => {
     expect(css()).toEqual(['body { color: red; }', 'p { margin: 0; }']);
   });
 
+  test('an ignored insertCSS cut off by a closing window is not an unhandled rejection', async () => {
+    const { native } = makeFakeNative();
+    const wc = new WebContents({
+      ...native,
+      executeJavaScript: () => new Promise(() => undefined),
+    });
+    void wc.insertCSS('a {}');
+    void wc.removeInsertedCSS('k');
+    markWebContentsDestroyed(wc);
+    await flush();
+  });
+
   test('removeInsertedCSS drops only the stylesheet with that key', async () => {
     const { wc, css } = page();
     const first = await wc.insertCSS('a {}');
