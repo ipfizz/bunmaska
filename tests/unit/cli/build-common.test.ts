@@ -3,11 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  assertIcon,
   compileArgs,
   numericVersion,
   replaceBuildDir,
   resolveBuildEngineId,
 } from '../../../src/cli/build-common';
+import { makeTinyPng } from '../../fixtures/tiny-png';
 
 const ENGINE_ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
@@ -91,5 +93,26 @@ describe('replaceBuildDir', () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'bunmaska-replace-')), 'new', 'My App');
     replaceBuildDir(dir, join(dir, 'engine.id'));
     expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe('assertIcon', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bunmaska-icon-'));
+  const icon = (name: string, bytes: Uint8Array | string): string => {
+    writeFileSync(join(dir, name), bytes);
+    return join(dir, name);
+  };
+
+  test('accepts a file of a type the target ships, by its bytes', () => {
+    expect(() => assertIcon(icon('logo.png', makeTinyPng()), 'linux')).not.toThrow();
+    expect(() =>
+      assertIcon(icon('logo.ico', new Uint8Array([0, 0, 1, 0, 1])), 'windows'),
+    ).not.toThrow();
+  });
+
+  test('refuses a missing file, a type the target cannot use, and bytes of another type', () => {
+    expect(() => assertIcon(join(dir, 'gone.png'), 'linux')).toThrow(/not found/);
+    expect(() => assertIcon(icon('logo.icns', 'icns....'), 'linux')).toThrow(/\.png/);
+    expect(() => assertIcon(icon('fake.png', 'not an image'), 'macos')).toThrow(/not a PNG/);
   });
 });

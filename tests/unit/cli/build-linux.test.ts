@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -91,5 +91,17 @@ describe('buildLinuxApp', () => {
     await expect(buildLinuxApp({ entry: 'missing.ts', name: 'X', out })).rejects.toThrow(
       /at least 2 characters/,
     );
+  });
+});
+
+describe('buildLinuxApp icon', () => {
+  test('refuses a bad icon before clearing or compiling anything', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'bunmaska-linux-icon-'));
+    const icon = join(out, 'logo.png');
+    writeFileSync(icon, 'not an image');
+    await expect(buildLinuxApp({ entry: 'missing.ts', name: 'Demo', out, icon })).rejects.toThrow(
+      /not a PNG/,
+    );
+    expect(existsSync(join(out, 'linux-x64'))).toBe(false);
   });
 });

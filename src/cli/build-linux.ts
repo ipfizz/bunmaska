@@ -1,7 +1,6 @@
 import {
   chmodSync,
   copyFileSync,
-  existsSync,
   mkdirSync,
   readdirSync,
   statSync,
@@ -14,6 +13,7 @@ import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  assertIcon,
   compileApp,
   replaceBuildDir,
   stageAppPayload,
@@ -105,6 +105,9 @@ export type BuildLinuxAppResult = {
 };
 
 export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLinuxAppResult> => {
+  if (opts.icon !== undefined) {
+    assertIcon(opts.icon, 'linux');
+  }
   const arch = opts.arch ?? currentArch();
   const outRoot = opts.out ?? process.cwd();
   const out = targetOutDir(outRoot, 'linux', arch);
@@ -136,9 +139,6 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   );
 
   if (opts.icon !== undefined) {
-    if (!existsSync(opts.icon)) {
-      throw new Error(`bunmaska build: icon not found: ${opts.icon}`);
-    }
     mkdirSync(dirname(layout.iconPath), { recursive: true });
     copyFileSync(opts.icon, layout.iconPath);
   }

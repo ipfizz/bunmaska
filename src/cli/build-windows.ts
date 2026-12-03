@@ -8,6 +8,7 @@ import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  assertIcon,
   compileArgs,
   numericVersion,
   replaceBuildDir,
@@ -129,12 +130,7 @@ export const buildWindowsApp = async (
   const layout = windowsLayout(out, opts.name);
 
   if (opts.icon !== undefined) {
-    if (!existsSync(opts.icon)) {
-      throw new Error(`bunmaska build: icon not found: ${opts.icon}`);
-    }
-    if (!opts.icon.toLowerCase().endsWith('.ico')) {
-      throw new Error(`bunmaska build: --icon for Windows must be a .ico file (got ${opts.icon})`);
-    }
+    assertIcon(opts.icon, 'windows');
   }
 
   // Validate before the slow compile so a bad path fails fast.

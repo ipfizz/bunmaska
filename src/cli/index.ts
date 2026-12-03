@@ -14,7 +14,7 @@ import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
 import { assertSafeBundleName, slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
-import { resolveBuildEngineId } from './build-common';
+import { ICON_TYPES, resolveBuildEngineId } from './build-common';
 import { buildLinuxApp } from './build-linux';
 import { debMaintainer } from './deb';
 import { type BuildMacAppOptions, buildMacApp } from './build-macos';
@@ -136,13 +136,6 @@ const BUILD_HOSTS: Readonly<Record<BuildTarget, readonly Platform[]>> = {
   macos: ['macos'],
   linux: ['macos', 'linux'],
   windows: ['macos', 'linux', 'windows'],
-};
-
-/** The icon types each target's builder can ship. */
-const ICON_EXTENSIONS: Readonly<Record<BuildTarget, readonly string[]>> = {
-  macos: ['.icns', '.png'],
-  linux: ['.png'],
-  windows: ['.ico'],
 };
 
 /** Notarizes a built .app (zip, submit --wait, staple). */
@@ -324,7 +317,7 @@ const runBuild = async (
   const name = command.options.name ?? config.name ?? deriveName(entry);
   const id = command.options.id ?? config.id;
   let icon = command.options.icon ?? config.icon;
-  const iconTypes = ICON_EXTENSIONS[target];
+  const iconTypes = ICON_TYPES[target];
   if (icon !== undefined && !iconTypes.includes(extname(icon).toLowerCase())) {
     // One config serves every target, so only an explicit --icon of the wrong type is an error.
     if (command.options.icon !== undefined) {

@@ -1,14 +1,16 @@
 import {
   chmodSync,
-  copyFileSync,
-  existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
+  readFileSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative } from 'node:path';
 import type { BunmaskaMacConfig } from '../common/config-mac';
 import { slugifyName } from '../common/manifest';
@@ -16,6 +18,7 @@ import { currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   type AppPayload,
+  assertIcon,
   compileApp,
   replaceBuildDir,
   stageAppPayload,
@@ -108,7 +111,26 @@ export type BuildMacAppOptions = Omit<AppPayload, 'version'> & {
   readonly mac?: BunmaskaMacConfig;
 };
 
+/** The `.icns` to ship, converted from a PNG before a build clears or compiles anything. */
+const readyIcon = async (icon: string, convert: ConvertIcon): Promise<Uint8Array> => {
+  assertIcon(icon, 'macos');
+  if (!icon.toLowerCase().endsWith('.png')) {
+    return readFileSync(icon);
+  }
+  const work = mkdtempSync(join(tmpdir(), 'bunmaska-icns-'));
+  try {
+    await convert(icon, join(work, 'icon.icns'));
+    return readFileSync(join(work, 'icon.icns'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+};
+
 export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => {
+  const icns =
+    opts.icon === undefined
+      ? undefined
+      : await readyIcon(opts.icon, opts.convertIcon ?? convertPngToIcns);
   const outRoot = opts.out ?? process.cwd();
   const out = targetOutDir(outRoot, 'macos', currentArch());
   const bundleId = opts.id ?? defaultBundleId(opts.name);
@@ -125,27 +147,16 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
   stageAppPayload(layout.resourcesDir, { ...opts, version }, { os: 'macos', outRoot });
   moveDylibsToFrameworks(layout);
 
-  let iconFile: string | undefined;
-  if (opts.icon !== undefined) {
-    if (!existsSync(opts.icon)) {
-      throw new Error(`bunmaska build: icon not found: ${opts.icon}`);
-    }
-    if (opts.icon.toLowerCase().endsWith('.png')) {
-      const convertIcon = opts.convertIcon ?? convertPngToIcns;
-      await convertIcon(opts.icon, layout.iconPath);
-    } else {
-      copyFileSync(opts.icon, layout.iconPath);
-    }
-    // CFBundleIconFile is the base name WITHOUT extension, per macOS convention.
-    iconFile = opts.name;
+  if (icns !== undefined) {
+    writeFileSync(layout.iconPath, icns);
   }
-
   const plist = buildInfoPlist({
     ...opts.mac,
     name: opts.name,
     bundleId,
     version,
-    ...(iconFile !== undefined ? { iconFile } : {}),
+    // CFBundleIconFile is the base name WITHOUT extension, per macOS convention.
+    ...(icns !== undefined ? { iconFile: opts.name } : {}),
   });
   writeFileSync(layout.infoPlistPath, plist);
 

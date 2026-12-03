@@ -1,7 +1,15 @@
 /** Steps every `bunmaska build` target shares. */
 
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { extname, join, relative } from 'node:path';
 import type { BunmaskaConfig } from '../common/config-schema';
 import { classifyPin } from '../common/engine-id';
 import type { Arch, Platform } from '../common/platform';
@@ -42,6 +50,37 @@ export const resolveBuildEngineId = (
   webkitPin !== undefined && classifyPin(webkitPin, target).kind === 'usable'
     ? webkitPin
     : 'system';
+
+/** The icon types each target ships. */
+export const ICON_TYPES: Readonly<Record<Platform, readonly string[]>> = {
+  macos: ['.icns', '.png'],
+  linux: ['.png'],
+  windows: ['.ico'],
+};
+
+const ICON_MAGIC: Readonly<Record<string, readonly number[]>> = {
+  '.png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  '.icns': [0x69, 0x63, 0x6e, 0x73],
+  '.ico': [0x00, 0x00, 0x01, 0x00],
+};
+
+/** Run before a build clears or compiles anything, so a bad icon never costs the last good build. */
+export const assertIcon = (icon: string, os: Platform): void => {
+  if (!existsSync(icon)) {
+    throw new Error(`bunmaska build: icon not found: ${icon}`);
+  }
+  const ext = extname(icon).toLowerCase();
+  if (!ICON_TYPES[os].includes(ext)) {
+    throw new Error(
+      `bunmaska build: a ${os} icon must be ${ICON_TYPES[os].join(' or ')} (got ${icon})`,
+    );
+  }
+  const magic = ICON_MAGIC[ext] ?? [];
+  const head = readFileSync(icon).subarray(0, magic.length);
+  if (!magic.every((byte, i) => head[i] === byte)) {
+    throw new Error(`bunmaska build: ${icon} is not a ${ext.slice(1).toUpperCase()} file`);
+  }
+};
 
 /** Each target builds into its own `<out>/<os>-<arch>`, so targets never mix files or feeds. */
 export const targetOutDir = (out: string, os: Platform, arch: Arch): string =>
