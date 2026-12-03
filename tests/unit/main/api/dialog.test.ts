@@ -98,14 +98,24 @@ describe('dialog.showOpenDialog', () => {
     });
   });
 
-  test('flattens filters into the union of extensions, dropping *', async () => {
+  test('flattens filters into the deduped union of their extensions', async () => {
     await dialog.showOpenDialog({
       filters: [
         { name: 'Images', extensions: ['png', 'jpg'] },
-        { name: 'All', extensions: ['*'] },
+        { name: 'Web', extensions: ['png', 'webp'] },
       ],
     });
-    expect(lastOpen?.extensions).toEqual(['png', 'jpg']);
+    expect(lastOpen?.extensions).toEqual(['png', 'jpg', 'webp']);
+  });
+
+  test("an 'All Files' (*) filter lets every file be picked", async () => {
+    await dialog.showOpenDialog({
+      filters: [
+        { name: 'Images', extensions: ['png', 'jpg'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    });
+    expect(lastOpen?.extensions).toEqual([]);
   });
 
   test('reports canceled when no paths are returned', async () => {

@@ -28,7 +28,7 @@ console.log(canceled, filePaths);
 * `options` Object (optional)
   * `properties` string[] (optional) - Defaults to `['openFile']`. Supported values: `openFile`, `openDirectory`, `multiSelections`, and `createDirectory` (macOS). Linux and Windows cannot pick files and folders in one dialog, so there `openDirectory` wins over `openFile`, as in Electron; the Windows folder picker returns a single folder.
   * `defaultPath` string (optional) - The directory the panel opens in (a file path opens its folder). Honoured everywhere except the Windows folder picker.
-  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the selectable extensions are the union of every filter's `extensions`.
+  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the selectable extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
 
 Returns `Promise<Object>`:
 
@@ -57,7 +57,7 @@ if (!result.canceled) {
 
 * `options` Object (optional)
   * `defaultPath` string (optional) - A file name, a full file path, or a folder to open in, as in Electron. Windows takes a name or a full file path, but not a bare folder.
-  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`.
+  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
 
 Returns `Promise<Object>`:
 
@@ -128,9 +128,9 @@ dialog.showErrorBox('Export failed', 'Could not write to the selected folder.');
 ### FileFilter
 
 * `name` string - The label shown for this filter group.
-* `extensions` string[] - Allowed extensions, without dots or wildcards (e.g. `'png'`, not `'.png'` or `'*.png'`). Use `'*'` to mean "any file"; it is dropped from the effective extension set rather than expanded.
+* `extensions` string[] - Allowed extensions, without dots or wildcards (e.g. `'png'`, not `'.png'` or `'*.png'`). Use `'*'` to mean "any file".
 
-Bunmaska flattens all of a dialog's filters into a single deduped extension list and passes that to the native panel - it does not render a per-group filter dropdown the way Electron does. The `'*'` wildcard entries are stripped, so a filter list that contains a `'*'` group effectively allows everything.
+Bunmaska flattens all of a dialog's filters into a single deduped extension list and passes that to the native panel - it does not render a per-group filter dropdown the way Electron does. A filter list that contains a `'*'` group (Electron's usual `{ name: 'All Files', extensions: ['*'] }`) allows every file, since the union with "any file" is any file.
 
 ## Not in Bunmaska (yet)
 

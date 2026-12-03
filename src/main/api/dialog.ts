@@ -33,7 +33,7 @@ export type OpenDialogOptions = {
   >;
   /** The folder to open in, or a file path's folder; the Windows folder picker ignores it. */
   readonly defaultPath?: string;
-  /** The selectable extensions are the UNION of every filter's. */
+  /** The selectable extensions are the union of every filter's; any file once one holds `*`. */
   readonly filters?: ReadonlyArray<FileFilter>;
 };
 
@@ -45,24 +45,16 @@ export type OpenDialogReturnValue = {
 export type SaveDialogOptions = {
   /** A file name, a full file path, or on macOS and Linux a folder to open in. */
   readonly defaultPath?: string;
-  /** The allowed extensions are the UNION of every filter's. */
+  /** The allowed extensions are the union of every filter's; any file once one holds `*`. */
   readonly filters?: ReadonlyArray<FileFilter>;
 };
 
-/** Deduped, with the `*` wildcard dropped. */
+/** Deduped; `[]` (any file) when a filter holds the `*` wildcard, as Electron's 'All Files'. */
 export const flattenFilterExtensions = (filters?: ReadonlyArray<FileFilter>): string[] => {
-  if (filters === undefined) {
+  if (filters === undefined || filters.some((filter) => filter.extensions.includes('*'))) {
     return [];
   }
-  const seen = new Set<string>();
-  for (const filter of filters) {
-    for (const ext of filter.extensions) {
-      if (ext !== '*') {
-        seen.add(ext);
-      }
-    }
-  }
-  return [...seen];
+  return [...new Set(filters.flatMap((filter) => filter.extensions))];
 };
 
 export type SaveDialogReturnValue = {
