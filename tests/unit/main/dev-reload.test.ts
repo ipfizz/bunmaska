@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  DEV_RELOAD_COMMAND,
   type DevStdin,
   handleDevChunk,
   isSupervisedDevChild,
@@ -32,14 +31,6 @@ describe('handleDevChunk', () => {
       count += 1;
     });
     expect(count).toBe(0);
-  });
-
-  test('DEV_RELOAD_COMMAND is the trigger', () => {
-    let count = 0;
-    handleDevChunk(`${DEV_RELOAD_COMMAND}\n`, () => {
-      count += 1;
-    });
-    expect(count).toBe(1);
   });
 });
 

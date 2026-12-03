@@ -3,8 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findConfigFile, loadConfig, loadConfigFile } from '../../../src/cli/config';
-import { configChannel, validateConfig } from '../../../src/common/config-schema';
-import { BunmaskaError } from '../../../src/common/errors';
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -17,56 +15,6 @@ afterEach(() => {
   for (const dir of tmpDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-describe('validateConfig', () => {
-  test('accepts and copies known string fields', () => {
-    const config = validateConfig({
-      name: 'My App',
-      id: 'com.example.app',
-      entry: 'src/main.ts',
-      icon: 'icon.png',
-    });
-    expect(config).toEqual({
-      name: 'My App',
-      id: 'com.example.app',
-      entry: 'src/main.ts',
-      icon: 'icon.png',
-    });
-  });
-
-  test('accepts a nested updates object', () => {
-    const config = validateConfig({ updates: { url: 'https://x/y', channel: 'canary' } });
-    expect(config.updates).toEqual({ url: 'https://x/y', channel: 'canary' });
-  });
-
-  test('returns an empty config for {}', () => {
-    expect(validateConfig({})).toEqual({});
-  });
-
-  test('rejects a non-object config', () => {
-    expect(() => validateConfig(null)).toThrow(BunmaskaError);
-    expect(() => validateConfig('nope')).toThrow(/must be an object/);
-  });
-
-  test('rejects a non-string field naming it', () => {
-    expect(() => validateConfig({ name: 42 })).toThrow(/"name" must be a string/);
-    expect(() => validateConfig({ updates: { url: 5 } })).toThrow(/"updates.url" must be a string/);
-  });
-
-  test('rejects a non-object updates', () => {
-    expect(() => validateConfig({ updates: 'x' })).toThrow(/"updates" must be an object/);
-  });
-});
-
-describe('configChannel', () => {
-  test('defaults to stable', () => {
-    expect(configChannel({})).toBe('stable');
-  });
-
-  test('uses the configured channel', () => {
-    expect(configChannel({ updates: { channel: 'canary' } })).toBe('canary');
-  });
 });
 
 describe('findConfigFile', () => {

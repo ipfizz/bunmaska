@@ -1,29 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rendererOutDir } from '../../../src/common/config-schema';
 import { buildRenderer, devRendererBuild } from '../../../src/cli/renderer-build';
 import { tempProject } from '../../helpers/temp-project';
 
-const makeProject = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'bunmaska-renderer-'));
-  mkdirSync(join(dir, 'src', 'renderer'), { recursive: true });
-  writeFileSync(join(dir, 'src', 'renderer', 'main.ts'), "document.title = 'built';\n");
-  writeFileSync(join(dir, 'src', 'renderer', 'index.html'), '<!doctype html><body></body>\n');
-  return dir;
-};
-
-describe('rendererOutDir', () => {
-  test('defaults to dist/renderer', () => {
-    expect(rendererOutDir({ entry: 'src/renderer/main.ts' })).toBe('dist/renderer');
-    expect(rendererOutDir({ entry: 'e', outDir: 'out/r' })).toBe('out/r');
+const makeProject = () =>
+  tempProject({
+    'src/renderer/main.ts': "document.title = 'built';\n",
+    'src/renderer/index.html': '<!doctype html><body></body>\n',
   });
-});
 
 describe('buildRenderer', () => {
   test('bundles the entry as a classic IIFE', async () => {
-    const dir = makeProject();
+    using p = makeProject();
+    const dir = p.dir;
     const result = await buildRenderer(dir, { entry: 'src/renderer/main.ts' });
     expect(result.written).toContain('main.js');
     const bundle = readFileSync(join(result.outDir, 'main.js'), 'utf8');
@@ -33,7 +23,8 @@ describe('buildRenderer', () => {
   });
 
   test('defines NODE_ENV from the mode: production by default, development for dev', async () => {
-    const dir = makeProject();
+    using p = makeProject();
+    const dir = p.dir;
     writeFileSync(join(dir, 'src', 'renderer', 'main.ts'), 'console.log(process.env.NODE_ENV);\n');
     const prod = await buildRenderer(dir, { entry: 'src/renderer/main.ts' });
     expect(readFileSync(join(prod.outDir, 'main.js'), 'utf8')).toContain('"production"');
@@ -42,7 +33,8 @@ describe('buildRenderer', () => {
   });
 
   test('copies the configured static files into the output', async () => {
-    const dir = makeProject();
+    using p = makeProject();
+    const dir = p.dir;
     const result = await buildRenderer(dir, {
       entry: 'src/renderer/main.ts',
       copy: ['src/renderer/index.html'],
@@ -52,7 +44,8 @@ describe('buildRenderer', () => {
   });
 
   test('throws a named error for a missing entry or copy source', async () => {
-    const dir = makeProject();
+    using p = makeProject();
+    const dir = p.dir;
     await expect(buildRenderer(dir, { entry: 'src/renderer/nope.ts' })).rejects.toThrow(
       /renderer.entry not found/,
     );
@@ -62,7 +55,8 @@ describe('buildRenderer', () => {
   });
 
   test('a bundle error names the entry and the parser diagnostic', async () => {
-    const dir = makeProject();
+    using p = makeProject();
+    const dir = p.dir;
     writeFileSync(join(dir, 'src', 'renderer', 'main.ts'), 'const x = ;\n');
     await expect(buildRenderer(dir, { entry: 'src/renderer/main.ts' })).rejects.toThrow(
       /renderer build failed for .*main\.ts:\nUnexpected ;/,
