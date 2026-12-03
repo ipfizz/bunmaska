@@ -23,7 +23,7 @@ import type { NativeMenuItemSpec } from '../../../../../src/main/platform/servic
  * integration test.
  */
 
-type Call = { fn: string; args: unknown[] };
+type Call = { fn: string; args: unknown[]; ret?: bigint };
 
 /** A fake pointer is just a tagged number so identity comparisons work. */
 let nextPtr = 1000;
@@ -41,7 +41,7 @@ const makeFakeBindings = (): { bindings: Bindings; calls: Call[] } => {
   const bindings: Bindings = {
     gMenuNew: () => {
       const p = fakePtr();
-      calls.push({ fn: 'gMenuNew', args: [] });
+      calls.push({ fn: 'gMenuNew', args: [], ret: p });
       return p;
     },
     gMenuAppend: (menu, label, detailed) => {
@@ -63,18 +63,21 @@ const makeFakeBindings = (): { bindings: Bindings; calls: Call[] } => {
       const p = fakePtr();
       lastNewAction = p;
       lastNewActionName = name;
-      calls.push({ fn: 'gSimpleActionNew', args: [name] });
+      calls.push({ fn: 'gSimpleActionNew', args: [name], ret: p });
       return p;
     },
     gSimpleActionNewStatefulBool: (name, state) => {
       const p = fakePtr();
       lastNewAction = p;
       lastNewActionName = name;
-      calls.push({ fn: 'gSimpleActionNewStatefulBool', args: [name, state] });
+      calls.push({ fn: 'gSimpleActionNewStatefulBool', args: [name, state], ret: p });
       return p;
     },
     gSimpleActionSetEnabled: (action, enabled) => {
       calls.push({ fn: 'gSimpleActionSetEnabled', args: [action, enabled] });
+    },
+    gSimpleActionSetState: (action, state) => {
+      calls.push({ fn: 'gSimpleActionSetState', args: [action, state] });
     },
     gActionMapAddAction: (group, action) => {
       // Record the action under its name so activate() can find it.
@@ -340,6 +343,43 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
   });
 });
 
+describe('check marks (fake bindings)', () => {
+  const checkbox = (state: { checked: boolean }): NativeMenuItemSpec => ({
+    label: 'Wrap',
+    type: 'checkbox',
+    enabled: true,
+    checked: state.checked,
+    isChecked: () => state.checked,
+    onClick: () => {
+      state.checked = !state.checked;
+    },
+  });
+
+  test("a click moves the check mark in every live realization to the item's state", () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const spec = checkbox({ checked: false });
+    const first = realizeForWindow([spec], () => undefined);
+    realizeForWindow([spec], () => undefined);
+    const actions = calls.filter((c) => c.fn === 'gSimpleActionNewStatefulBool').map((c) => c.ret);
+    bindings.activateAction(first.group, detailedAction(first.actionNames[0] as string), null);
+    const states = calls
+      .filter((c) => c.fn === 'gSimpleActionSetState' && actions.includes(c.args[0] as bigint))
+      .map((c) => c.args);
+    expect(states).toEqual(actions.map((action) => [action, true]));
+  });
+
+  test("a menu realized later shows the item's current state, not the old snapshot", () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const state = { checked: true };
+    const spec = checkbox(state);
+    state.checked = false;
+    linuxMenuRealizer.realize([spec]);
+    expect(calls.find((c) => c.fn === 'gSimpleActionNewStatefulBool')?.args[1]).toBe(false);
+  });
+});
+
 describe('realizeForWindow (per-window role wiring)', () => {
   const role = (label: string, extra: Partial<NativeMenuItemSpec>): NativeMenuItemSpec => ({
     label,
@@ -379,6 +419,7 @@ describe('realizeForWindow (per-window role wiring)', () => {
     const copy = role('Copy', { role: 'copy', editingCommand: 'Copy' });
     const handle = linuxMenuRealizer.realize([copy, role('Open', { onClick: () => undefined })]);
     const original = getMenuEntry(handle);
+    const realized = calls.length;
     const dispatched: NativeMenuItemSpec[] = [];
     const entry = rewireForWindow(handle, (s) => dispatched.push(s));
     bindings.activateAction(
@@ -388,8 +429,8 @@ describe('realizeForWindow (per-window role wiring)', () => {
     );
     expect(dispatched).toEqual([copy]);
     expect(getMenuEntry(handle)).toBeUndefined();
-    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
-    expect(unrefs).toEqual([original?.model, original?.group]);
+    const unrefs = calls.slice(realized).filter((c) => c.fn === 'unref');
+    expect(unrefs.slice(0, 2).map((c) => c.args[0])).toEqual([original?.model, original?.group]);
     expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(0);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(1);
@@ -414,10 +455,14 @@ describe('shared app-menu state', () => {
     ];
     const handle = linuxMenuRealizer.realize(specs);
     const entry = getMenuEntry(handle);
+    const realized = calls.length;
     linuxMenuRealizer.setApplicationMenu(handle);
     expect(getCurrentAppMenu()?.specs).toBe(specs);
     expect(getMenuEntry(handle)).toBeUndefined();
-    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
+    const unrefs = calls
+      .slice(realized)
+      .filter((c) => c.fn === 'unref')
+      .map((c) => c.args[0]);
     expect(unrefs).toEqual([entry?.model, entry?.group]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(1);

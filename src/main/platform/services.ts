@@ -62,6 +62,8 @@ export type NativeMenuItemSpec = {
   readonly visible?: boolean;
   /** Initial check mark of a checkbox/radio item; absent means unchecked. */
   readonly checked?: boolean;
+  /** The item's live check mark (Electron flips `checked` on a click); `checked` is a snapshot. */
+  readonly isChecked?: () => boolean;
   /** Electron's accelerator string (`'CmdOrCtrl+Q'`); each realizer parses it for its OS. */
   readonly accelerator?: string;
   /** Electron's role name; a realizer with a native action for it uses that over `onClick`. */

@@ -179,7 +179,7 @@ On every OS:
 
 The application menu bar and context menus work on all three. `click(menuItem, window, event)` receives the focused window, as in Electron. The `event` argument is empty: no modifier keys, no `triggeredByAccelerator`.
 
-Checkbox and radio items toggle themselves. After a `MenuItem` is built, only `checked` can change. `label` and `enabled` are read-only, so to change one, build the menu again and set it again.
+Checkbox and radio items toggle themselves. On Windows the menu bar keeps showing the old check mark until you set the menu again; Linux radio items look like checkboxes. After a `MenuItem` is built, only `checked` can change. `label` and `enabled` are read-only, so to change one, build the menu again and set it again.
 
 On macOS, an app that sets no menu gets Electron's default one once it is ready: the app, File, Edit, View and Window menus. So Cmd+Q, copy/paste and Cmd+R work out of the box. Call `Menu.setApplicationMenu` (even with `null`) before `ready` to skip it. Linux and Windows get no default menu bar, where Electron gives you one.
 

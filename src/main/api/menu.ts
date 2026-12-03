@@ -109,7 +109,7 @@ const activate = (item: MenuItem, siblings: readonly MenuItem[]): void => {
       other.checked = other === item;
     }
   }
-  // ponytail: Linux/Windows menu bars show the old check mark until the next setApplicationMenu; re-realize them here
+  // ponytail: Windows menu bars show the old check mark until the next setApplicationMenu; sync them from isChecked
   item.click?.(item, currentWindowResolver()?.focusedWindow(), {});
 };
 
@@ -122,6 +122,7 @@ const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSp
     type: item.type,
     enabled: item.enabled,
     checked: item.checked,
+    ...(item.type === 'checkbox' || item.type === 'radio' ? { isChecked: () => item.checked } : {}),
     ...(item.visible ? {} : { visible: false }),
     ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
     ...(item.role !== undefined ? roleSpecFields(item.role) : {}),

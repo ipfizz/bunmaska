@@ -183,6 +183,16 @@ describe('Menu checkbox/radio items', () => {
     expect(menu.items[0]?.checked).toBe(false);
   });
 
+  test("a realizer reads a radio group's live check marks after a click", () => {
+    const menu = Menu.buildFromTemplate([
+      { label: 'A', type: 'radio', checked: true },
+      { label: 'B', type: 'radio' },
+    ]);
+    realizeMenu(menu);
+    realized?.[1]?.onClick?.();
+    expect(realized?.map((spec) => spec.isChecked?.())).toEqual([false, true]);
+  });
+
   test('clicking a radio checks it and clears the rest of its separator-bounded group', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'A', type: 'radio', checked: true },

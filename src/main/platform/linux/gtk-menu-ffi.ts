@@ -44,6 +44,11 @@ export const GMENU_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
   },
+  // (action, value /*GVariant*; a floating ref is sunk*/) -> void
+  g_simple_action_set_state: {
+    args: [FFIType.pointer, FFIType.pointer],
+    returns: FFIType.void,
+  },
   // (action_map /*GActionMap*/, action /*GAction*/) -> void
   g_action_map_add_action: {
     args: [FFIType.pointer, FFIType.pointer],
