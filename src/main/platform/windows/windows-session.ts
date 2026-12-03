@@ -2,6 +2,7 @@ import { FFIType, JSCallback, type Pointer } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import type { SessionBackend } from '../services';
 import { loadWebKit2 } from './webkit2-ffi';
+import { appDataStore } from './windows-data-store';
 
 /**
  * Resolve when one async WK removal fires its completion. The JSCallback goes into the
@@ -41,7 +42,7 @@ export const windowsSessionBackend: SessionBackend = {
   // this WebKit2.dll may not export (check WKWebsiteDataStoreRemoveLocalStorage).
   async clearStorageData(): Promise<void> {
     const wk = loadWebKit2().symbols;
-    const store = wk.WKWebsiteDataStoreGetDefaultDataStore();
+    const store = appDataStore() ?? wk.WKWebsiteDataStoreGetDefaultDataStore();
     const cookieStore = wk.WKWebsiteDataStoreGetHTTPCookieStore(store);
     const owned: JSCallback[] = [];
     await Promise.all([

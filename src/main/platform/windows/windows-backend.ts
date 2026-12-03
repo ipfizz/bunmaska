@@ -22,6 +22,7 @@ import {
   scaleAt,
   windowScale,
 } from './windows-screen';
+import { setUserDataPath } from './windows-data-store';
 import { setAppUserModelId } from './windows-shell';
 import { WindowsWebContents } from './windows-web-contents';
 
@@ -443,6 +444,10 @@ export class WindowsApplication implements NativeApplication {
 
   setAppUserModelId(id: string): void {
     setAppUserModelId(id);
+  }
+
+  setUserDataPath(path: string): void {
+    setUserDataPath(path);
   }
 
   /** WebCore's frozen Windows default (UserAgentWin.cpp), with no application name appended. */

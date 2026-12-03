@@ -358,6 +358,7 @@ There is one session, `session.defaultSession`. `fromPartition('')` returns it; 
   - Windows clears cookies and Cache API storage (`caches`) only, not the HTTP cache, local storage or IndexedDB.
   - On every OS, passing the `origin` or `storages` options rejects rather than quietly clearing everything.
 - **macOS, in development:** every Bunmaska app you run unpackaged (`bunmaska dev`, `bun main.ts`) shares one cookie jar and one set of web storage, across all your projects, because they all run as the same `bun` process. Logins and `localStorage` from one project show up in another. A packaged `.app` gets its own.
+- **Windows:** cookies and web storage live in a `WebKit` folder under `app.getPath('userData')`, one per app, as Electron keeps them under `userData`. As in Electron, set a custom `userData` path before the app is ready.
 
 ### `autoUpdater`
 

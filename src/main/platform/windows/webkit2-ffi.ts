@@ -173,6 +173,9 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
   return library;
 });
 
+/** `(WKWebsiteDataStoreConfigurationRef, WKStringRef path) -> void`. */
+const SET_PATH = { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void } as const;
+
 /**
  * Symbols added without a Windows machine to try them on, each group bound apart: in
  * {@link loadWebKit2}'s table a symbol this build lacks fails the whole engine, here only its
@@ -197,6 +200,25 @@ export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional
     // (page, const WKPageStateClientBase*); NULL clears it.
     pageState: bind({
       WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+    }),
+    // The app's own data store (windows-data-store.ts).
+    dataStore: bind({
+      WKWebsiteDataStoreConfigurationCreate: { args: [], returns: FFIType.ptr },
+      WKWebsiteDataStoreConfigurationSetGeneralStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetLocalStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetIndexedDBDatabaseDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetNetworkCacheDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetCacheStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetServiceWorkerRegistrationDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetMediaKeysStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetWebSQLDatabaseDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetResourceLoadStatisticsDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetCookieStorageFile: SET_PATH,
+      WKWebsiteDataStoreCreateWithConfiguration: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKPageConfigurationSetWebsiteDataStore: {
+        args: [FFIType.ptr, FFIType.ptr],
+        returns: FFIType.void,
+      },
     }),
     // (page, double): the page's device pixel ratio, which follows the window's monitor.
     backingScale: bind({

@@ -9,6 +9,7 @@ import { deliverWindowsInputEvent, heldButtonsAfter } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
 import { windowScale } from './windows-screen';
 import { netErrorOf } from '../webkit-net-errors';
+import { appDataStore } from './windows-data-store';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
 import { clearUIClient, setupUIClient, type UIClientSinks } from './windows-ui-client';
 
@@ -24,7 +25,7 @@ const retainTrampolines = (callbacks: readonly JSCallback[]): void => {
   retainedTrampolines.push(...callbacks);
 };
 
-/** One process pool for every view, never freed. Cookies live in the default WebsiteDataStore. */
+/** One process pool for every view, never freed; web data lives in {@link appDataStore}. */
 let sharedContext: Pointer | null = null;
 const sharedWebKitContext = (): Pointer => {
   if (sharedContext !== null) {
@@ -283,6 +284,10 @@ export class WindowsWebView {
       throw new FFIError('WKPageConfigurationCreate returned NULL');
     }
     s.WKPageConfigurationSetContext(pageConfig, context);
+    const store = appDataStore();
+    if (store !== null) {
+      loadOptionalWebKit2().dataStore?.WKPageConfigurationSetWebsiteDataStore(pageConfig, store);
+    }
     s.WKPageConfigurationSetUserContentController(pageConfig, controller);
     // Electron's default file:// privileges; universal access (CORS for http too) stays off.
     const preferences = s.WKPreferencesCreate();
