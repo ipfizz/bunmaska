@@ -75,9 +75,15 @@ describe('a throwing handler never unwinds into GLib', () => {
 });
 
 describe('makeLoadCallbacks', () => {
+  // GError domains are process-local quarks; these stand in for g_quark_to_string.
+  const DOMAINS = ['', 'WebKitNetworkError', 'g-io-error-quark'];
+
   const record = () => {
     const events: NativeNavigationEvent[] = [];
-    const { changed, failed } = makeLoadCallbacks((event) => events.push(event));
+    const { changed, failed } = makeLoadCallbacks(
+      (event) => events.push(event),
+      (quark) => DOMAINS[quark] ?? '',
+    );
     const loadChanged = nativeCall(changed, LOAD_CHANGED_CB_DEF);
     const loadFailed = nativeCall(failed, LOAD_FAILED_CB_DEF);
     return {
@@ -92,11 +98,11 @@ describe('makeLoadCallbacks', () => {
   };
 
   /** A hand-built 64-bit `GError { GQuark domain; gint code; gchar *message }`. */
-  const gError = (code: number, message: string): { ptr: Pointer; keep: unknown[] } => {
+  const gError = (code: number, message: string, domain = 1): { ptr: Pointer; keep: unknown[] } => {
     const text = Buffer.from(`${message}\0`);
     const buf = new ArrayBuffer(16);
     const view = new DataView(buf);
-    view.setUint32(0, 1, true);
+    view.setUint32(0, domain, true);
     view.setInt32(4, code, true);
     view.setBigUint64(8, BigInt(ptr(text)), true);
     return { ptr: ptr(buf), keep: [text, buf] };
@@ -140,6 +146,14 @@ describe('makeLoadCallbacks', () => {
       errorCode: -3,
       errorDescription: 'Load request cancelled',
     });
+  });
+
+  test("a GIO error is read in its own domain: a refused connection is Chromium's -102", () => {
+    const load = record();
+    const error = gError(39, 'Connection refused', 2);
+    load.emitFailed(error.ptr);
+    load.close();
+    expect(load.events[0]).toMatchObject({ type: 'did-fail-load', errorCode: -102 });
   });
 
   test('the next load after a failure finishes normally', () => {

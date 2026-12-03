@@ -6,7 +6,7 @@ import { loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
-import { netErrorOfWebKitCode } from '../webkit-net-errors';
+import { netErrorOf } from '../webkit-net-errors';
 
 // D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
 // kills a JSCallback WndProc. The C API has no named content world, so every injected script
@@ -64,17 +64,24 @@ const NAV_OFF_DID_COMMIT = 64; // didCommitNavigation
 const NAV_OFF_DID_FINISH = 72; // didFinishNavigation
 const NAV_OFF_DID_FAIL = 80; // didFailNavigation (error)
 
-/** Read a `WKErrorRef` into a code + localized description (for did-fail-load). */
+/** A copied `WKStringRef` as a JS string, released; `''` for NULL. */
+const takeWkString = (ref: Pointer | null): string => {
+  const text = ref !== null ? wkStringToJs(ref) : '';
+  wkRelease(ref);
+  return text;
+};
+
+/** Read a `WKErrorRef` into Electron's did-fail-load code and the engine's description. */
 const readWkError = (errorRef: Pointer | null): { code: number; description: string } => {
   if (errorRef === null) {
     return { code: -1, description: '' };
   }
   const wk = loadWebKit2().symbols;
-  const code = wk.WKErrorGetErrorCode(errorRef);
-  const descRef = wk.WKErrorCopyLocalizedDescription(errorRef);
-  const description = descRef !== null ? wkStringToJs(descRef) : '';
-  wkRelease(descRef);
-  return { code, description };
+  const domain = takeWkString(wk.WKErrorCopyDomain(errorRef));
+  return {
+    code: netErrorOf(domain, wk.WKErrorGetErrorCode(errorRef)),
+    description: takeWkString(wk.WKErrorCopyLocalizedDescription(errorRef)),
+  };
 };
 
 /** Register the page navigation client; returns its trampolines for D043 retention. */
@@ -102,11 +109,7 @@ const setupNavigationClient = (
     const cb = new JSCallback(
       (_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
         const { code, description } = readWkError(errorRef);
-        onEvent({
-          type: 'did-fail-load',
-          errorCode: netErrorOfWebKitCode(code),
-          errorDescription: description,
-        });
+        onEvent({ type: 'did-fail-load', errorCode: code, errorDescription: description });
         onEvent({ type: 'did-stop-loading' });
       },
       {

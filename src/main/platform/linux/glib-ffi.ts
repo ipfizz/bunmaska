@@ -83,6 +83,11 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.cstring],
     returns: FFIType.u32,
   },
+  // (GQuark) -> const gchar* (BORROWED, never free; NULL for 0).
+  g_quark_to_string: {
+    args: [FFIType.u32],
+    returns: FFIType.pointer,
+  },
   // (domain:GQuark, code:gint, message) -> GError* (transfer-full; g_error_free).
   g_error_new_literal: {
     args: [FFIType.u32, FFIType.i32, FFIType.cstring],

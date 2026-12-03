@@ -63,6 +63,7 @@ const WEBKIT2_SYMBOLS = {
 
   // ── Errors (for did-fail-load) ───────────────────────────────────────────
   WKErrorGetErrorCode: { args: [FFIType.ptr], returns: FFIType.i32 },
+  WKErrorCopyDomain: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKErrorCopyLocalizedDescription: { args: [FFIType.ptr], returns: FFIType.ptr },
 
   // ── User content: document-start injection + the renderer->main bridge ────

@@ -11,7 +11,7 @@ import {
   WEBKIT_LOAD_FINISHED,
   WEBKIT_LOAD_STARTED,
 } from './webkitgtk-ffi';
-import { netErrorOfWebKitCode } from '../webkit-net-errors';
+import { netErrorOf } from '../webkit-net-errors';
 
 const log = createLogger('gtk-signals');
 
@@ -74,6 +74,12 @@ export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
     NOTIFY_CB_DEF,
   );
 
+/** A GError domain's name (`WebKitNetworkError`, `g-io-error-quark`, ...). */
+const quarkName = (quark: number): string => {
+  const name = loadGlibFFI().symbols.g_quark_to_string(quark);
+  return name === null ? '' : new CString(name).toString();
+};
+
 /**
  * `load-changed` + `load-failed` handlers sharing one failed flag: WebKitGTK always
  * emits `load-changed` FINISHED right after `load-failed`, and that FINISHED must
@@ -81,6 +87,7 @@ export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
  */
 export const makeLoadCallbacks = (
   onNavigation: (event: NativeNavigationEvent) => void,
+  domainOf: (quark: number) => string = quarkName,
 ): { readonly changed: JSCallback; readonly failed: JSCallback } => {
   let failed = false;
   const changed = new JSCallback(
@@ -111,7 +118,8 @@ export const makeLoadCallbacks = (
         const message = error === null ? 0 : read.ptr(error, 8);
         onNavigation({
           type: 'did-fail-load',
-          errorCode: error === null ? -1 : netErrorOfWebKitCode(read.i32(error, 4)),
+          errorCode:
+            error === null ? -1 : netErrorOf(domainOf(read.u32(error, 0)), read.i32(error, 4)),
           errorDescription: message === 0 ? '' : new CString(message as Pointer).toString(),
         });
         onNavigation({ type: 'did-stop-loading' });
