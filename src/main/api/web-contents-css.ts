@@ -1,8 +1,10 @@
 // insertCSS adopts a constructed stylesheet: a page's `style-src` governs <style> elements, not
 // these, and the script is one expression, so a CSP without 'unsafe-eval' lets it run too.
 
-/** Marks an adopted sheet with its key; the page-world wrapper keeps it while the sheet is adopted. */
-const KEY_MARK = "Symbol.for('bunmaska.insertedCSS')";
+// The sheets live in one page-world Map, never in an expando on their wrappers: WebKit may collect a
+// wrapper between insert and remove and hand back a fresh one, so a tag on it would vanish and the
+// sheet could never be removed (seen on CI's macOS).
+const REGISTRY = "(globalThis[Symbol.for('bunmaska.insertedCSS')] ??= new Map())";
 
 export const buildInsertCssScript = (key: string, css: string): string =>
   `(() => {
@@ -11,7 +13,7 @@ export const buildInsertCssScript = (key: string, css: string): string =>
   if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in document) {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
-    sheet[${KEY_MARK}] = key;
+    ${REGISTRY}.set(key, sheet);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     return;
   }
@@ -24,8 +26,11 @@ export const buildInsertCssScript = (key: string, css: string): string =>
 export const buildRemoveCssScript = (key: string): string =>
   `(() => {
   const key = ${JSON.stringify(key)};
-  if ('adoptedStyleSheets' in document) {
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s[${KEY_MARK}] !== key);
+  const sheets = ${REGISTRY};
+  const sheet = sheets.get(key);
+  if (sheet !== undefined) {
+    sheets.delete(key);
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
   }
   for (const el of document.querySelectorAll('style[data-bunmaska-css-key]')) {
     if (el.getAttribute('data-bunmaska-css-key') === key) {
