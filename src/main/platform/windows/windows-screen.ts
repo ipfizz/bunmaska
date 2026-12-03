@@ -1,7 +1,7 @@
-import { FFIType, JSCallback, ptr, read } from 'bun:ffi';
+import { FFIType, JSCallback } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
-import { readRect } from './win32';
+import { readRectView } from './win32';
 import { loadUser32, loadUser32Dpi } from './win32-ffi';
 import { dpiScale, monitorAt, rectToDip, rectToPhysical, type ScaledMonitor } from './windows-dpi';
 import { loadShcore, MDT_EFFECTIVE_DPI } from './win32-shcore-ffi';
@@ -52,13 +52,14 @@ export type MonitorRects = { readonly bounds: Rect; readonly workArea: Rect };
 
 const readMonitorInfo = (hMonitor: bigint): MonitorRects & { readonly primary: boolean } => {
   const mi = new Uint8Array(MONITORINFO_SIZE);
-  new DataView(mi.buffer).setUint32(0, MONITORINFO_SIZE, true); // cbSize
-  const miPtr = ptr(mi);
-  loadUser32().symbols.GetMonitorInfoW(hMonitor, miPtr);
+  // View first, then the array itself to the call: no ptr() value can outlive mi (S09-01).
+  const view = new DataView(mi.buffer);
+  view.setUint32(0, MONITORINFO_SIZE, true); // cbSize
+  loadUser32().symbols.GetMonitorInfoW(hMonitor, mi);
   return {
-    bounds: readRect(miPtr, RC_MONITOR_OFFSET),
-    workArea: readRect(miPtr, RC_WORK_OFFSET),
-    primary: (read.u32(miPtr, DW_FLAGS_OFFSET) & MONITORINFOF_PRIMARY) !== 0,
+    bounds: readRectView(view, RC_MONITOR_OFFSET),
+    workArea: readRectView(view, RC_WORK_OFFSET),
+    primary: (view.getUint32(DW_FLAGS_OFFSET, true) & MONITORINFOF_PRIMARY) !== 0,
   };
 };
 
