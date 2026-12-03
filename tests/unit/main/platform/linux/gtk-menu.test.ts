@@ -394,32 +394,36 @@ describe('shared app-menu state', () => {
     expect(getCurrentAppMenu()).toBeUndefined();
   });
 
-  test('setApplicationMenu stores the realized model + group as the current menu', () => {
-    const { bindings } = makeFakeBindings();
+  test('setApplicationMenu keeps the specs and releases the realization no window shows', async () => {
+    const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);
-    const handle = linuxMenuRealizer.realize([
+    const specs: NativeMenuItemSpec[] = [
       { label: 'App', type: 'normal', enabled: true, onClick: () => undefined },
-    ]);
-    linuxMenuRealizer.setApplicationMenu(handle);
-    const current = getCurrentAppMenu();
+    ];
+    const handle = linuxMenuRealizer.realize(specs);
     const entry = getMenuEntry(handle);
-    expect(current?.model).toBe(entry?.model as bigint);
-    expect(current?.group).toBe(entry?.group as bigint);
+    linuxMenuRealizer.setApplicationMenu(handle);
+    expect(getCurrentAppMenu()?.specs).toBe(specs);
+    expect(getMenuEntry(handle)).toBeUndefined();
+    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
+    expect(unrefs).toEqual([entry?.model, entry?.group]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(1);
   });
 
   test('setApplicationMenu tells live windows about a new menu and about null', () => {
     const { bindings } = makeFakeBindings();
     setBindingsForTesting(bindings);
-    const seen: Array<bigint | undefined> = [];
-    const unsubscribe = onAppMenuChanged((menu) => seen.push(menu?.model));
-    const first = linuxMenuRealizer.realize([]);
-    const second = linuxMenuRealizer.realize([]);
-    linuxMenuRealizer.setApplicationMenu(first);
+    const seen: Array<string | undefined> = [];
+    const unsubscribe = onAppMenuChanged((menu) => seen.push(menu?.specs[0]?.label));
+    const bar = (label: string): bigint =>
+      linuxMenuRealizer.realize([{ label, type: 'submenu', enabled: true, submenu: [] }]);
+    linuxMenuRealizer.setApplicationMenu(bar('First'));
     linuxMenuRealizer.setApplicationMenu(null);
-    linuxMenuRealizer.setApplicationMenu(second);
+    linuxMenuRealizer.setApplicationMenu(bar('Second'));
     unsubscribe();
-    linuxMenuRealizer.setApplicationMenu(first);
-    expect(seen).toEqual([first, undefined, second]);
+    linuxMenuRealizer.setApplicationMenu(bar('Third'));
+    expect(seen).toEqual(['First', undefined, 'Second']);
   });
 
   test('throws if setApplicationMenu is given an unknown handle', () => {

@@ -63,9 +63,8 @@ export type MenuEntry = {
 
 const menuEntries = new Map<bigint, MenuEntry>();
 
+/** Only the specs: every window realizes its own bar from them (D039). */
 export type CurrentAppMenu = {
-  readonly model: bigint;
-  readonly group: bigint;
   readonly specs: ReadonlyArray<NativeMenuItemSpec>;
 };
 
@@ -265,24 +264,29 @@ export const realizeForWindow = (
 ): MenuEntry => realizeCore(items, dispatchRole);
 
 /**
- * Re-realize `handle` with its role items dispatching to one window, and release the original.
- * Only for a handle no widget ever showed: its actions are unreachable, so closing its thunks
- * cannot race a click.
+ * Release `handle`'s realization, keeping its specs. Only for a handle no widget ever showed:
+ * its actions are unreachable, so closing its thunks cannot race a click.
  */
-export const rewireForWindow = (
-  handle: bigint,
-  dispatchRole: (spec: NativeMenuItemSpec) => void,
-): MenuEntry | undefined => {
-  const original = menuEntries.get(handle);
-  if (original === undefined) {
+const releaseUnshown = (handle: bigint): MenuEntry | undefined => {
+  const entry = menuEntries.get(handle);
+  if (entry === undefined) {
     return undefined;
   }
   menuEntries.delete(handle);
   const b = bindings();
-  b.unref(original.model);
-  b.unref(original.group);
-  deferCallbackClose(original.retained);
-  return realizeCore(original.specs, dispatchRole);
+  b.unref(entry.model);
+  b.unref(entry.group);
+  deferCallbackClose(entry.retained);
+  return entry;
+};
+
+/** Re-realize a never-shown `handle` with its role items dispatching to one window. */
+export const rewireForWindow = (
+  handle: bigint,
+  dispatchRole: (spec: NativeMenuItemSpec) => void,
+): MenuEntry | undefined => {
+  const original = releaseUnshown(handle);
+  return original === undefined ? undefined : realizeCore(original.specs, dispatchRole);
 };
 
 /** Also swaps (or, for `null`, removes) the bars of live windows, as Electron does on Linux. */
@@ -290,11 +294,11 @@ const setApplicationMenu = (menuHandle: bigint | null): void => {
   if (menuHandle === null) {
     currentAppMenu = undefined;
   } else {
-    const entry = menuEntries.get(menuHandle);
+    const entry = releaseUnshown(menuHandle);
     if (entry === undefined) {
       throw new Error(`setApplicationMenu: unknown menu handle ${menuHandle}`);
     }
-    currentAppMenu = { model: entry.model, group: entry.group, specs: entry.specs };
+    currentAppMenu = { specs: entry.specs };
   }
   for (const listener of [...appMenuListeners]) {
     listener(currentAppMenu);
