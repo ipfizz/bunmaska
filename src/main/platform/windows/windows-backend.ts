@@ -27,6 +27,8 @@ const SWP_NOMOVE = 0x0002;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
+/** A style swap's repositioning; without SWP_NOACTIVATE it would raise and focus the window. */
+const FULLSCREEN_SWP = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
 /** `hWndInsertAfter` sentinels for {@link NativeWindow.setAlwaysOnTop}. */
 const HWND_TOPMOST = 0xffffffffffffffffn; // (HWND)-1
 const HWND_NOTOPMOST = 0xfffffffffffffffen; // (HWND)-2
@@ -191,7 +193,7 @@ class WindowsWindow implements NativeWindow {
       0,
       0,
       0,
-      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
     );
   }
 
@@ -243,8 +245,11 @@ class WindowsWindow implements NativeWindow {
     loadUser32().symbols.ShowWindow(this.#hwnd(), SW_MAXIMIZE);
   }
 
+  /** SW_RESTORE would also show and activate a window that is not maximized. */
   unmaximize(): void {
-    loadUser32().symbols.ShowWindow(this.#hwnd(), SW_RESTORE);
+    if (this.isMaximized()) {
+      loadUser32().symbols.ShowWindow(this.#hwnd(), SW_RESTORE);
+    }
   }
 
   isMaximized(): boolean {
@@ -269,13 +274,13 @@ class WindowsWindow implements NativeWindow {
       const m = monitorRectsForWindow(hwnd).bounds;
       const fullscreenStyle = BigInt((WS_POPUP | WS_CLIPCHILDREN) >>> 0);
       user32.SetWindowLongPtrW(hwnd, GWL_STYLE, keepVisibility(fullscreenStyle, this.#savedStyle));
-      user32.SetWindowPos(hwnd, 0n, m.x, m.y, m.width, m.height, SWP_NOZORDER | SWP_FRAMECHANGED);
+      user32.SetWindowPos(hwnd, 0n, m.x, m.y, m.width, m.height, FULLSCREEN_SWP);
     } else if (!flag && this.#fullscreen) {
       this.#fullscreen = false;
       const current = user32.GetWindowLongPtrW(hwnd, GWL_STYLE);
       user32.SetWindowLongPtrW(hwnd, GWL_STYLE, keepVisibility(this.#savedStyle, current));
       const b = this.#savedBounds;
-      user32.SetWindowPos(hwnd, 0n, b.x, b.y, b.width, b.height, SWP_NOZORDER | SWP_FRAMECHANGED);
+      user32.SetWindowPos(hwnd, 0n, b.x, b.y, b.width, b.height, FULLSCREEN_SWP);
     }
   }
 
