@@ -18,8 +18,10 @@ const invoke = (id: number, channel: string, ...args: unknown[]): InvokeEnvelope
 const event: IpcMainEvent = { sender: {} as WebContents, reply: () => undefined };
 
 let ipc: IpcMainImpl;
+let listenerErrors: unknown[];
 beforeEach(() => {
-  ipc = new IpcMainImpl();
+  listenerErrors = [];
+  ipc = new IpcMainImpl((error) => listenerErrors.push(error));
 });
 
 describe('ipcMain.on / dispatch send', () => {
@@ -66,6 +68,36 @@ describe('ipcMain.on / dispatch send', () => {
     await ipc.dispatch(send('e'), event);
     await ipc.dispatch(send('e'), event);
     expect(count).toBe(1);
+  });
+
+  test('removeListener with the original function cancels a once listener', async () => {
+    let count = 0;
+    const onReady = (): void => {
+      count += 1;
+    };
+    ipc.once('renderer-ready', onReady);
+    ipc.removeListener('renderer-ready', onReady);
+    await ipc.dispatch(send('renderer-ready'), event);
+    expect(count).toBe(0);
+  });
+
+  test('a function registered twice runs twice, as on an EventEmitter', async () => {
+    let count = 0;
+    const fn = (): void => {
+      count += 1;
+    };
+    ipc.on('e', fn).addListener('e', fn);
+    await ipc.dispatch(send('e'), event);
+    expect(count).toBe(2);
+    expect(ipc.off('e', fn).listenerCount('e')).toBe(1);
+  });
+
+  test("a renderer channel named 'error' reaches its listener without EventEmitter's special case", async () => {
+    const calls: unknown[] = [];
+    ipc.on('error', (_e, value) => calls.push(value));
+    await ipc.dispatch(send('error', 'payload'), event);
+    await ipc.dispatch(send('newListener', 'ignored'), event);
+    expect(calls).toEqual(['payload']);
   });
 });
 
@@ -141,30 +173,36 @@ describe('ipcMain.handle / dispatch invoke', () => {
     expect(reply).toMatchObject({ ok: false });
   });
 
-  test('handle replaces a prior handler for the same channel (one handler per channel)', async () => {
+  test('a second handler for a channel throws, as in Electron', async () => {
     ipc.handle('x', () => 1);
-    ipc.handle('x', () => 2);
-    expect(await ipc.dispatch(invoke(6, 'x'), event)).toMatchObject({ ok: true, result: 2 });
+    expect(() => ipc.handle('x', () => 2)).toThrow(
+      "Attempted to register a second handler for 'x'",
+    );
+    expect(() => ipc.handleOnce('x', () => 2)).toThrow(/second handler/);
+    expect(await ipc.dispatch(invoke(6, 'x'), event)).toMatchObject({ ok: true, result: 1 });
   });
 });
 
 describe('ipcMain dispatch containment', () => {
-  test('a throwing listener does not reject dispatch and later listeners still run', async () => {
+  test('a throwing listener is reported as uncaught, and later listeners still run', async () => {
     let later = 0;
+    const bug = new Error('listener bug');
     ipc.on('e', () => {
-      throw new Error('listener bug');
+      throw bug;
     });
     ipc.on('e', () => {
       later += 1;
     });
     expect(await ipc.dispatch(send('e'), event)).toBeUndefined();
     expect(later).toBe(1);
+    expect(listenerErrors).toEqual([bug]);
   });
 
   test('an args array too large to spread does not reject a send', async () => {
     ipc.on('e', () => undefined);
     const huge: SendEnvelope = { kind: 'send', channel: 'e', args: new Array(1e6) };
     expect(await ipc.dispatch(huge, event)).toBeUndefined();
+    expect(listenerErrors).toHaveLength(1);
   });
 
   test('a handler throwing a non-printable value still replies with an error', async () => {

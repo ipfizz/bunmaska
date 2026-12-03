@@ -1,4 +1,6 @@
+import { EventEmitter } from 'node:events';
 import { createLogger } from '../../common/logger';
+import { reportCallbackError } from '../../common/report-error';
 import type { InvokeEnvelope, ReplyEnvelope, SendEnvelope } from '../ipc/ipc-protocol';
 import type { WebContents } from './web-contents';
 
@@ -25,44 +27,50 @@ const describeError = (error: unknown): string => {
 type Listener = (event: IpcMainEvent, ...args: readonly unknown[]) => void;
 type Handler = (event: IpcMainInvokeEvent, ...args: readonly unknown[]) => unknown;
 
-export class IpcMainImpl {
-  readonly #listeners = new Map<string, Set<Listener>>();
+/** Electron's `ipcMain`: an EventEmitter (D023) whose events are the renderer's channels. */
+export class IpcMainImpl extends EventEmitter {
   readonly #handlers = new Map<string, Handler>();
+  readonly #onListenerError: (error: unknown) => void;
 
-  on(channel: string, listener: Listener): this {
-    const set = this.#listeners.get(channel) ?? new Set<Listener>();
-    set.add(listener);
-    this.#listeners.set(channel, set);
-    return this;
+  /** `onListenerError` receives a listener's throw; by default it becomes an uncaught exception. */
+  constructor(onListenerError: (error: unknown) => void = reportCallbackError) {
+    super();
+    this.#onListenerError = onListenerError;
   }
 
-  once(channel: string, listener: Listener): this {
-    const wrapper: Listener = (event, ...args) => {
-      this.removeListener(channel, wrapper);
-      listener(event, ...args);
-    };
-    return this.on(channel, wrapper);
+  override on(channel: string, listener: Listener): this {
+    return super.on(channel, listener);
   }
 
-  removeListener(channel: string, listener: Listener): this {
-    this.#listeners.get(channel)?.delete(listener);
-    return this;
+  override addListener(channel: string, listener: Listener): this {
+    return super.addListener(channel, listener);
   }
 
-  removeAllListeners(channel?: string): this {
-    if (channel === undefined) {
-      this.#listeners.clear();
-    } else {
-      this.#listeners.delete(channel);
+  override once(channel: string, listener: Listener): this {
+    return super.once(channel, listener);
+  }
+
+  override removeListener(channel: string, listener: Listener): this {
+    return super.removeListener(channel, listener);
+  }
+
+  override off(channel: string, listener: Listener): this {
+    return super.off(channel, listener);
+  }
+
+  #assertNoHandler(channel: string): void {
+    if (this.#handlers.has(channel)) {
+      throw new Error(`Attempted to register a second handler for '${channel}'`);
     }
-    return this;
   }
 
   handle(channel: string, handler: Handler): void {
+    this.#assertNoHandler(channel);
     this.#handlers.set(channel, handler);
   }
 
   handleOnce(channel: string, handler: Handler): void {
+    this.#assertNoHandler(channel);
     const wrapper: Handler = (event, ...args) => {
       this.#handlers.delete(channel);
       return handler(event, ...args);
@@ -80,11 +88,12 @@ export class IpcMainImpl {
     event: IpcMainEvent,
   ): Promise<ReplyEnvelope | undefined> {
     if (envelope.kind === 'send') {
-      for (const listener of [...(this.#listeners.get(envelope.channel) ?? [])]) {
+      // Never emit(): a renderer-chosen 'error' or 'newListener' must not hit EventEmitter's cases.
+      for (const listener of this.rawListeners(envelope.channel) as Listener[]) {
         try {
-          listener(event, ...envelope.args);
+          listener.call(this, event, ...envelope.args);
         } catch (error) {
-          log.error(`ipcMain listener for '${envelope.channel}' threw`, error);
+          this.#onListenerError(error);
         }
       }
       return undefined;
