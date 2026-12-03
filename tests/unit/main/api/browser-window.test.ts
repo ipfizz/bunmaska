@@ -925,6 +925,15 @@ describe('App-level window events', () => {
     expect(appExitCodes()).toEqual([0]);
   });
 
+  test("app.quit finishes when one window's closed listener closes another", () => {
+    const main = new BrowserWindow();
+    const prefs = new BrowserWindow();
+    main.on('closed', () => prefs.close());
+    app.quit();
+    expect(prefs.isDestroyed()).toBe(true);
+    expect(appExitCodes()).toEqual([0]);
+  });
+
   test('a close veto during app.quit keeps the window and cancels the quit', () => {
     const dirty = new BrowserWindow();
     dirty.on('close', (event: { preventDefault(): void }) => event.preventDefault());

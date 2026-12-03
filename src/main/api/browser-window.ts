@@ -375,7 +375,10 @@ export class BrowserWindow extends EventEmitter {
 
 setAppWindowCloser(app, () => {
   for (const window of BrowserWindow.getAllWindows()) {
-    window.close();
+    // A close or closed listener may already have closed a later window of the snapshot.
+    if (!window.isDestroyed()) {
+      window.close();
+    }
   }
   return registry.size === 0;
 });
