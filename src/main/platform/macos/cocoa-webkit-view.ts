@@ -107,33 +107,25 @@ const closeMediaPresentations = (webview: Handle): void => {
   }
 };
 
-/** `popup` is the configuration WebKit passed for a window.open; the view must be built from it. */
-export const attachWebKitView = (
+type ContentsRef = () => MacOSWebContents | undefined;
+
+/** The isolated world's message handlers and every document-start script; returns the handlers' removal. */
+const installBridge = (
   window: Handle,
+  controller: Handle,
   options: NativeWindowOptions,
-  requestClose: () => void,
-  popup?: Handle,
-): MacOSViewHost & { readonly webView: Handle } => {
-  const rt = cocoa();
-  const configuration = createConfiguration(options, popup);
-
-  // The handlers exist before the web view, so they reach its contents late-bound.
-  let contents: MacOSWebContents | undefined;
-  const userContentController = rt.msgSend(
-    configuration,
-    rt.selectors.get('userContentController'),
-  );
-
+  contents: ContentsRef,
+): (() => void) => {
   // The bridge, the preload and every handler live in an isolated world, out of page scripts' reach.
   const isolatedWorld = getContentWorld(PRELOAD_WORLD_NAME);
-  const removeHandlers = addMessageHandlers(userContentController, isolatedWorld, [
+  const removeHandlers = addMessageHandlers(controller, isolatedWorld, [
     {
       name: IPC_HANDLER_NAME,
-      onMessage: (envelopeJson) => contents?.deliverRendererEnvelope(envelopeJson),
+      onMessage: (envelopeJson) => contents()?.deliverRendererEnvelope(envelopeJson),
     },
     {
       name: DOM_READY_HANDLER_NAME,
-      onMessage: () => contents?.deliverNavigation({ type: 'dom-ready' }),
+      onMessage: () => contents()?.deliverNavigation({ type: 'dom-ready' }),
     },
     // WKWebView ignores -webkit-app-region, so a frameless window's page reports its drags.
     ...(options.frame === false
@@ -146,7 +138,7 @@ export const attachWebKitView = (
       : []),
   ]);
   addUserScripts(
-    userContentController,
+    controller,
     injectedScripts({
       preloadScript: options.preloadScript,
       frame: options.frame,
@@ -154,6 +146,69 @@ export const attachWebKitView = (
       isolatedDrag: true,
     }),
     isolatedWorld,
+  );
+  return removeHandlers;
+};
+
+/** The view's navigation and UI delegates and its title observer, routed to `contents`. */
+const routeViewEvents = (
+  webview: Handle,
+  options: NativeWindowOptions,
+  requestClose: () => void,
+  contents: ContentsRef,
+): { readonly stopObserving: () => void; readonly dispose: () => void } => {
+  const rt = cocoa();
+  const navigationDelegate = createNavigationDelegate(
+    (event) => contents()?.deliverNavigation(event),
+    {
+      allows: (url) => contents()?.allowsNavigation(url) ?? true,
+      servedSchemes: options.protocol?.schemes ?? [],
+    },
+  );
+  msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
+  const titleObservation = observeKeyPath(webview, 'title', () => {
+    const view = contents();
+    view?.deliverNavigation({ type: 'page-title-updated', title: view.getTitle() });
+  });
+  const uiDelegate = createUIDelegate({
+    onWindowOpen: (request, popupConfiguration) =>
+      contents()?.deliverWindowOpen(request, popupConfiguration) ?? 0n,
+    onClose: requestClose,
+    onPermissionRequest: (request, decide) => {
+      const view = contents();
+      if (view === undefined) {
+        decide(undefined);
+      } else {
+        view.deliverPermissionRequest(request, decide);
+      }
+    },
+  });
+  msgSendPtr(webview, rt.selectors.get('setUIDelegate:'), uiDelegate.handle);
+  return {
+    stopObserving: () => titleObservation.dispose(),
+    dispose: () => {
+      navigationDelegate.dispose();
+      uiDelegate.dispose();
+    },
+  };
+};
+
+/** `popup` is the configuration WebKit passed for a window.open; the view must be built from it. */
+export const attachWebKitView = (
+  window: Handle,
+  options: NativeWindowOptions,
+  requestClose: () => void,
+  popup?: Handle,
+): MacOSViewHost & { readonly webView: Handle } => {
+  const rt = cocoa();
+  const configuration = createConfiguration(options, popup);
+  // The handlers exist before the web view, so they reach its contents late-bound.
+  let contents: MacOSWebContents | undefined;
+  const removeHandlers = installBridge(
+    window,
+    rt.msgSend(configuration, rt.selectors.get('userContentController')),
+    options,
+    () => contents,
   );
 
   const { width, height } = contentSize(window);
@@ -165,30 +220,8 @@ export const attachWebKitView = (
   );
   // The web view copies the configuration; the copy shares its user content controller.
   rt.msgSend(configuration, rt.selectors.get('release'));
-  contents = new MacOSWebContents(webview, isolatedWorld, buildPopup);
-
-  const navigationDelegate = createNavigationDelegate(
-    (event) => contents?.deliverNavigation(event),
-    {
-      allows: (url) => contents?.allowsNavigation(url) ?? true,
-      servedSchemes: options.protocol?.schemes ?? [],
-    },
-  );
-  msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
-  const titleObservation = observeKeyPath(webview, 'title', () =>
-    contents?.deliverNavigation({ type: 'page-title-updated', title: contents.getTitle() }),
-  );
-
-  const uiDelegate = createUIDelegate({
-    onWindowOpen: (request, popupConfiguration) =>
-      contents?.deliverWindowOpen(request, popupConfiguration) ?? 0n,
-    onClose: requestClose,
-    onPermissionRequest: (request, decide) =>
-      contents === undefined
-        ? decide(undefined)
-        : contents.deliverPermissionRequest(request, decide),
-  });
-  msgSendPtr(webview, rt.selectors.get('setUIDelegate:'), uiDelegate.handle);
+  contents = new MacOSWebContents(webview, getContentWorld(PRELOAD_WORLD_NAME), buildPopup);
+  const events = routeViewEvents(webview, options, requestClose, () => contents);
 
   // Inside the window's content view, never as it: leaving element fullscreen, WebKit puts the
   // view back in its old superview, which for a content view is the frame view (nil contentView,
@@ -207,12 +240,11 @@ export const attachWebKitView = (
       // A fullscreen element lives in WebKit's own window, which would outlive this one.
       closeMediaPresentations(webview);
       removeHandlers();
-      titleObservation.dispose();
+      events.stopObserving();
       contents?.markClosed();
     },
     release: () => {
-      navigationDelegate.dispose();
-      uiDelegate.dispose();
+      events.dispose();
       cocoa().msgSend(webview, rt.selectors.get('release'));
     },
   };
