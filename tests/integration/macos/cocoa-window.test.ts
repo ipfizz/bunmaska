@@ -22,34 +22,44 @@ const sel = (name: string): bigint => cocoa().selectors.get(name);
 let observerClass: bigint | undefined;
 
 describe.skipIf(currentPlatform() !== 'macos')('MacOSWindow', () => {
-  test('a sheet takes key status without a blur, as in Electron', async () => {
-    const app = createMacOSApplication();
-    app.start();
-    try {
-      const win = app.createWindow({ width: 320, height: 240, title: 'sheet-focus', show: false });
-      const events: string[] = [];
-      win.onWindowEvent('focus', () => events.push('focus'));
-      win.onWindowEvent('blur', () => events.push('blur'));
-      win.show();
-      await waitFor(() => events.length > 0);
-      expect(events).toEqual(['focus']);
-      const window = nsWindowTitled('sheet-focus');
-      const alert = cocoa().msgSend(
-        cocoa().msgSend(cocoa().classes.get('NSAlert'), sel('alloc')),
-        sel('init'),
-      );
-      msgSendPtrPtr(alert, sel('beginSheetModalForWindow:completionHandler:'), window, 0n);
-      await waitFor(() => !win.isFocused());
-      await Bun.sleep(100);
-      expect(win.isFocused()).toBe(false);
-      expect(events).toEqual(['focus']);
-      msgSendPtr(window, sel('endSheet:'), cocoa().msgSend(window, sel('attachedSheet')));
-      cocoa().msgSend(alert, sel('release'));
-      win.destroy();
-    } finally {
-      app.quit();
-    }
-  });
+  // Needs our app in the foreground: on a desktop someone is using, macOS may hand focus
+  // back to their app mid-test. CI's runner has no user, so it runs there.
+  test.skipIf(process.env['CI'] !== 'true')(
+    'a sheet takes key status without a blur, as in Electron',
+    async () => {
+      const app = createMacOSApplication();
+      app.start();
+      try {
+        const win = app.createWindow({
+          width: 320,
+          height: 240,
+          title: 'sheet-focus',
+          show: false,
+        });
+        const events: string[] = [];
+        win.onWindowEvent('focus', () => events.push('focus'));
+        win.onWindowEvent('blur', () => events.push('blur'));
+        win.show();
+        await waitFor(() => events.length > 0);
+        expect(events).toEqual(['focus']);
+        const window = nsWindowTitled('sheet-focus');
+        const alert = cocoa().msgSend(
+          cocoa().msgSend(cocoa().classes.get('NSAlert'), sel('alloc')),
+          sel('init'),
+        );
+        msgSendPtrPtr(alert, sel('beginSheetModalForWindow:completionHandler:'), window, 0n);
+        await waitFor(() => !win.isFocused());
+        await Bun.sleep(100);
+        expect(win.isFocused()).toBe(false);
+        expect(events).toEqual(['focus']);
+        msgSendPtr(window, sel('endSheet:'), cocoa().msgSend(window, sel('attachedSheet')));
+        cocoa().msgSend(alert, sel('release'));
+        win.destroy();
+      } finally {
+        app.quit();
+      }
+    },
+  );
 
   test("close() answers a page dialog's sheet and closes the window", async () => {
     const app = createMacOSApplication();
