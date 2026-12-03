@@ -206,6 +206,33 @@ describe('autoUpdater.checkForUpdates', () => {
   });
 });
 
+describe('autoUpdater feed URLs', () => {
+  test('keep an access token in the query on every request', async () => {
+    const urls: string[] = [];
+    const feed = signedFeed(manifest('2.0.0'));
+    const h = makeUpdater({
+      fetchText: async (url) => {
+        urls.push(url);
+        return feed(new URL(url).pathname);
+      },
+      fetchBytes: async (url) => {
+        urls.push(url);
+        return ARTIFACT;
+      },
+    });
+    h.updater.setFeedURL({ ...FEED, url: 'https://feed/app?token=abc' });
+    await h.updater.checkForUpdates();
+    await h.updater.downloadUpdate();
+    expect(urls.map((url) => new URL(url).pathname).sort()).toEqual([
+      '/app/my-app-stable-macos-arm64.tar.zst',
+      '/app/my-app-stable-macos-arm64.tar.zst.sig',
+      '/app/update.json',
+      '/app/update.json.sig',
+    ]);
+    expect(urls.every((url) => url.endsWith('?token=abc'))).toBe(true);
+  });
+});
+
 describe('autoUpdater.downloadUpdate', () => {
   test('rejects when no update has been checked', async () => {
     const h = makeUpdater({});

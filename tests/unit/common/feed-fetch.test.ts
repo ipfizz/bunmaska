@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { assertSizeWithin, readFeedResponse } from '../../../src/common/feed-fetch';
+import {
+  assertSizeWithin,
+  feedFileUrl,
+  readFeedResponse,
+  withPathSuffix,
+} from '../../../src/common/feed-fetch';
 
 describe('assertSizeWithin (zip-bomb guard)', () => {
   test('passes at or below the cap and throws above it', () => {
@@ -39,6 +44,23 @@ describe('readFeedResponse', () => {
     Object.defineProperty(response, 'url', { value: 'http://evil.example/update.json' });
     await expect(readFeedResponse(response, 'https://feed/update.json', 1024)).rejects.toThrow(
       /http:\/\/evil\.example/,
+    );
+  });
+});
+
+describe('feed URLs keep an access token in the query', () => {
+  test('feedFileUrl joins a file under the feed path, not after its query', () => {
+    expect(feedFileUrl('https://u.example/app/stable?token=a%2Fb', 'update.json')).toBe(
+      'https://u.example/app/stable/update.json?token=a%2Fb',
+    );
+    expect(feedFileUrl('https://u.example/app/stable/', 'update.json')).toBe(
+      'https://u.example/app/stable/update.json',
+    );
+  });
+
+  test('withPathSuffix names the .sig beside a file, before its query', () => {
+    expect(withPathSuffix('https://u.example/a.tar.zst?token=x#f', '.sig')).toBe(
+      'https://u.example/a.tar.zst.sig?token=x#f',
     );
   });
 });

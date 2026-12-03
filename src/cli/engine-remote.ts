@@ -4,7 +4,7 @@
  */
 
 import { BunmaskaError } from '../common/errors';
-import { fetchCapped } from '../common/feed-fetch';
+import { feedFileUrl, fetchCapped, withPathSuffix } from '../common/feed-fetch';
 import { verifyArtifact } from '../common/signature';
 import { installFromSource, type InstallResult } from '../common/engine-install';
 
@@ -16,7 +16,7 @@ export const DEFAULT_ENGINE_FEED_URL = 'https://engines.bunmaska.org';
 
 /** The artifact URL base for an engine-id at a feed (default: the official feed). */
 export const engineFeedArtifactUrl = (id: string, feedBase = DEFAULT_ENGINE_FEED_URL): string =>
-  `${feedBase.replace(/\/+$/, '')}/${id}.tar.zst`;
+  feedFileUrl(feedBase, `${id}.tar.zst`);
 
 /** Download the bytes at a URL, rejecting a body past `maxBytes`. */
 export type RemoteFetch = (url: string, maxBytes: number) => Promise<Uint8Array>;
@@ -91,7 +91,9 @@ export const installFromUrl = async (
   deps: RemoteInstallDeps,
 ): Promise<InstallResult> => {
   const manifest = parseRemoteManifest(
-    new TextDecoder().decode(await deps.fetch(`${baseUrl}.json`, MAX_ENGINE_TEXT_BYTES)),
+    new TextDecoder().decode(
+      await deps.fetch(withPathSuffix(baseUrl, '.json'), MAX_ENGINE_TEXT_BYTES),
+    ),
   );
   if (deps.expectedId !== undefined && manifest.id !== deps.expectedId) {
     throw new BunmaskaError(
@@ -100,7 +102,7 @@ export const installFromUrl = async (
     );
   }
   const signature = new TextDecoder()
-    .decode(await deps.fetch(`${baseUrl}.sig`, MAX_ENGINE_TEXT_BYTES))
+    .decode(await deps.fetch(withPathSuffix(baseUrl, '.sig'), MAX_ENGINE_TEXT_BYTES))
     .trim();
   const bytes = await deps.fetch(baseUrl, MAX_ENGINE_ARTIFACT_BYTES);
   if (!verifyArtifact(publicKeyPem, bytes, signature)) {

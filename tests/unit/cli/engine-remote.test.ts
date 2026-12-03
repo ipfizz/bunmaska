@@ -99,6 +99,32 @@ describe('installFromUrl', () => {
     expect(existsSync(join(engineDir(root, ID), 'lib', 'libwebkitgtk-6.0.so.4'))).toBe(true);
   });
 
+  test('keeps a query token on the manifest and signature requests', async () => {
+    const root = makeTmpDir();
+    const artifact = await buildArtifact(makeTmpDir());
+    const { publicKey, privateKey } = generateSigningKeyPair();
+    const files = new Map<string, Uint8Array>([
+      ['https://feed.example/webkit.tar.zst?t=1', artifact],
+      [
+        'https://feed.example/webkit.tar.zst.json?t=1',
+        new TextEncoder().encode(JSON.stringify({ id: ID, hash: contentHash(artifact) })),
+      ],
+      [
+        'https://feed.example/webkit.tar.zst.sig?t=1',
+        new TextEncoder().encode(signArtifact(privateKey, artifact)),
+      ],
+    ]);
+    const fetch: RemoteFetch = async (url) => {
+      const bytes = files.get(url);
+      if (bytes === undefined) {
+        throw new Error(`unexpected url ${url}`);
+      }
+      return bytes;
+    };
+    const result = await installFromUrl(root, `${base}?t=1`, publicKey, { fetch });
+    expect(result).toEqual({ id: ID, installed: true });
+  });
+
   test('rejects a bad signature BEFORE extracting (no engine dir created)', async () => {
     const root = makeTmpDir();
     const work = makeTmpDir();

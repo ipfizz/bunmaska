@@ -9,7 +9,13 @@ import {
   parseUpdateManifest,
   type UpdateManifest,
 } from '../../common/manifest';
-import { assertSizeWithin, fetchCapped, isSecureFeedUrl } from '../../common/feed-fetch';
+import {
+  assertSizeWithin,
+  feedFileUrl,
+  fetchCapped,
+  isSecureFeedUrl,
+  withPathSuffix,
+} from '../../common/feed-fetch';
 import { type Arch, currentArch as hostArch, currentPlatform } from '../../common/platform';
 import { markHandled } from '../../common/report-error';
 import { isEd25519PublicKey, verifyArtifact } from '../../common/signature';
@@ -60,9 +66,6 @@ export type AutoUpdaterDeps = {
   readonly stage: (tarBytes: Uint8Array, manifest: UpdateManifest) => Promise<string>;
   readonly install: (staged: StagedUpdate) => void;
 };
-
-const joinUrl = (base: string, path: string): string =>
-  `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 
 const toUpdateInfo = (manifest: UpdateManifest): UpdateInfo => ({
   version: manifest.version,
@@ -175,7 +178,7 @@ export class AutoUpdaterImpl extends EventEmitter {
     message: Uint8Array,
     what: string,
   ): Promise<void> {
-    const signature = (await this.#deps.fetchText(`${url}.sig`)).trim();
+    const signature = (await this.#deps.fetchText(withPathSuffix(url, '.sig'))).trim();
     if (!verifyArtifact(publicKey, message, signature)) {
       throw new Error(`autoUpdater: ${what} signature verification failed`);
     }
@@ -200,7 +203,7 @@ export class AutoUpdaterImpl extends EventEmitter {
     let text: string;
     let manifest: UpdateManifest;
     try {
-      text = await this.#deps.fetchText(joinUrl(feedURL, 'update.json'));
+      text = await this.#deps.fetchText(feedFileUrl(feedURL, 'update.json'));
       manifest = parseUpdateManifest(text);
     } catch (cause) {
       throw this.#emitError(cause);
@@ -253,12 +256,15 @@ export class AutoUpdaterImpl extends EventEmitter {
       // Authenticates every field checkForUpdates acted on (version, os/arch, channel, name).
       await this.#verifySignature(
         publicKey,
-        joinUrl(feedURL, 'update.json'),
+        feedFileUrl(feedURL, 'update.json'),
         new TextEncoder().encode(available.text),
         'update.json',
       );
       assertSizeWithin(manifest.size, MAX_COMPRESSED_ARTIFACT_BYTES, 'compressed artifact');
-      const bytes = await this.#deps.fetchBytes(joinUrl(feedURL, manifest.artifact), manifest.size);
+      const bytes = await this.#deps.fetchBytes(
+        feedFileUrl(feedURL, manifest.artifact),
+        manifest.size,
+      );
       if (bytes.length !== manifest.size) {
         throw new Error(
           `autoUpdater: artifact size mismatch (expected ${manifest.size}, got ${bytes.length})`,
@@ -272,7 +278,7 @@ export class AutoUpdaterImpl extends EventEmitter {
       }
       await this.#verifySignature(
         publicKey,
-        joinUrl(feedURL, manifest.artifact),
+        feedFileUrl(feedURL, manifest.artifact),
         bytes,
         'artifact',
       );
