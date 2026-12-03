@@ -65,6 +65,7 @@ const ptrI64U8Ptr = variant('msgSendPtrI64U8Ptr', [u64, u64, u64, i64, u8, u64],
 const ptrI64 = variant('msgSendPtrI64', [u64, u64, u64, i64], u64);
 const i64Ptr = variant('msgSendI64Ptr', [u64, u64, i64, u64], u64);
 const returnsF64 = variant('msgSendReturnsF64', [u64, u64], f64);
+const ptrReturnsF64 = variant('msgSendPtrReturnsF64', [u64, u64, u64], f64);
 const ptrI64Ptr = variant('msgSendPtrI64Ptr', [u64, u64, u64, i64, u64], u64);
 const ptrPtrI64Ptr = variant('msgSendPtrPtrI64Ptr', [u64, u64, u64, u64, i64, u64], u64);
 const ptrI64PtrPtr = variant('msgSendPtrI64PtrPtr', [u64, u64, u64, i64, u64, u64], u64);
@@ -207,6 +208,10 @@ export const msgSendI64Ptr = (
 /** Returns a C double: plain `objc_msgSend` is right on both ABIs; `_fpret` is only for x86_64 long double. */
 export const msgSendReturnsF64 = (receiver: Handle, selector: Handle): number =>
   returnsF64()(receiver, selector);
+
+/** One pointer argument, returning a C double (see {@link msgSendReturnsF64}). */
+export const msgSendPtrReturnsF64 = (receiver: Handle, selector: Handle, arg: Handle): number =>
+  ptrReturnsF64()(receiver, selector, arg);
 
 export const msgSendPtrI64Ptr = (
   receiver: Handle,

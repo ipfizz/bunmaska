@@ -15,7 +15,6 @@ export const pushNotifications = notImplementedModule('pushNotifications');
 export const ServiceWorkerMain = notImplementedModule('ServiceWorkerMain');
 export const sharedTexture = notImplementedModule('sharedTexture');
 export const ShareMenu = notImplementedModule('ShareMenu');
-export const systemPreferences = notImplementedModule('systemPreferences');
 export const TouchBar = notImplementedModule('TouchBar');
 export const utilityProcess = notImplementedModule('utilityProcess');
 export const View = notImplementedModule('View');

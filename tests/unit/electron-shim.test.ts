@@ -11,7 +11,7 @@ describe('bunmaska/electron', () => {
     expect(() => new BrowserView()).toThrow(notImplementedMessage('BrowserView'));
     let thrown: unknown;
     try {
-      (electronShim.systemPreferences as { isDarkMode(): boolean }).isDarkMode();
+      (electronShim.ShareMenu as { popup(): void }).popup();
     } catch (error) {
       thrown = error;
     }

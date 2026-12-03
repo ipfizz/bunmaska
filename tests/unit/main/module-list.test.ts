@@ -16,8 +16,8 @@ describe('IMPLEMENTED_MODULES', () => {
 
 describe('notImplementedMessage', () => {
   test('a module still to come is named as not implemented yet', () => {
-    expect(notImplementedMessage('systemPreferences')).toStartWith(
-      "Bunmaska: 'systemPreferences' is not implemented yet.",
+    expect(notImplementedMessage('ShareMenu')).toStartWith(
+      "Bunmaska: 'ShareMenu' is not implemented yet.",
     );
   });
 

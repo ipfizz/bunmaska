@@ -73,6 +73,7 @@ export const sidebar: NavGroup[] = [
       { slug: 'api/power-monitor', label: 'powerMonitor' },
       { slug: 'api/power-save-blocker', label: 'powerSaveBlocker' },
       { slug: 'api/safe-storage', label: 'safeStorage' },
+      { slug: 'api/system-preferences', label: 'systemPreferences' },
       { slug: 'api/session', label: 'session' },
       { slug: 'api/auto-updater', label: 'autoUpdater' },
       { slug: 'api/native-theme', label: 'nativeTheme' },

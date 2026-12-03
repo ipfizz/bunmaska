@@ -3,7 +3,7 @@ import { dlopen } from '../dlopen';
 import { libraryAccessor } from '../library-accessor';
 import { cgRectArgs, RECT_F64 } from './cocoa-msgsend-variants';
 
-// The display, idle-time and offscreen-bitmap symbols. Nothing returns a struct (D030).
+// The display, idle-time, screen-capture and offscreen-bitmap symbols. Nothing returns a struct (D030).
 
 const CORE_GRAPHICS_PATH = '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics';
 
@@ -30,6 +30,8 @@ const CORE_GRAPHICS_SYMBOLS = {
     args: [FFIType.i32, FFIType.u32],
     returns: FFIType.f64,
   },
+  // () -> bool, never prompting: whether this app may record the screen.
+  CGPreflightScreenCaptureAccess: { args: [], returns: FFIType.u8 },
   // (data /*NULL → CG owns the buffer*/, w, h, bitsPerComponent, bytesPerRow /*0 → CG picks*/,
   //  colorSpace, bitmapInfo) -> CGContextRef (NULL on failure).
   CGBitmapContextCreate: {

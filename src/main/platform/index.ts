@@ -33,6 +33,7 @@ import { cocoaPowerSaveBlockerBackend } from './macos/cocoa-power-save-blocker';
 import { macosKeychainBackend } from './macos/cocoa-safe-storage';
 import { cocoaScreenBackend } from './macos/cocoa-screen';
 import * as cocoaShell from './macos/cocoa-shell';
+import { macosSystemPreferencesBackend } from './macos/cocoa-system-preferences';
 import { macosTrayBackend } from './macos/cocoa-tray';
 import { clearStorageData as macosClearStorageData } from './macos/cocoa-website-data';
 import type { NativeApplication } from './native';
@@ -113,6 +114,7 @@ const SERVICES: Record<Platform, PlatformServices> = {
       removeCookie: macosCookies.removeCookie,
     },
     shell: cocoaShell,
+    systemPreferences: macosSystemPreferencesBackend,
     tray: macosTrayBackend,
   },
   linux: {
@@ -154,6 +156,7 @@ const SERVICES: Record<Platform, PlatformServices> = {
       removeCookie: linuxCookies.removeCookie,
     },
     shell: gtkShell,
+    systemPreferences: {}, // ponytail: no accent color; xdg-desktop-portal's Settings has one.
     tray: linuxTrayBackend,
   },
   windows: {
@@ -175,6 +178,8 @@ const SERVICES: Record<Platform, PlatformServices> = {
     screen: windowsScreenBackend,
     session: windowsSessionBackend,
     shell: windowsShellBackend,
+    // Electron's answer on older Windows; ponytail: Windows 10's global camera and microphone switches.
+    systemPreferences: { getMediaAccessStatus: () => 'granted' },
     tray: windowsTrayBackend,
   },
 };

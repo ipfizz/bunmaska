@@ -57,6 +57,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `powerMonitor` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Idle, battery, sleep and lock. Linux idle time is always 0; sleep/lock need an opt-in switch.](#powermonitor) |
 | `powerSaveBlocker` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Blocks idle sleep. Linux needs an opt-in switch, and both types do the same thing there.](#powersaveblocker) |
 | `safeStorage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [One key per `app.getName()`. Linux needs an opt-in switch.](#safestorage) |
+| `systemPreferences` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Media permissions, accessibility trust, user defaults and the accent color on macOS.](#systempreferences) |
 | `session` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [One default session. Cookies on macOS and Linux only.](#session) |
 | `autoUpdater` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Signed updates download, install and relaunch on all three. Unlike Electron, you start the download yourself, and `.deb` installs can't update themselves.](#autoupdater) |
 | Accelerator strings, `app.getPath` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Parse and resolve the same on all three.](#accelerator-strings-and-appgetpath) |
@@ -317,6 +318,15 @@ The `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery
   - `lock-screen` and `unlock-screen` fire only when the lock goes through logind, for example `loginctl lock-session`. Lock screens that lock without telling logind don't trigger them, so test on the desktops you target before relying on these events.
 - **Windows:** idle time comes from `GetLastInputInfo`. Battery state comes from `GetSystemPowerStatus`. `on-ac` / `on-battery` fire on `PBT_APMPOWERSTATUSCHANGE`. Windows sometimes refuses the lock listener, usually when the app starts right at login. Bunmaska then logs a warning, and `lock-screen` and `unlock-screen` stay silent until the app restarts.
 - **macOS:** idle time comes from CoreGraphics; battery from IOKit. `on-ac` / `on-battery` fire when the power source changes: IOKit reports it, nothing polls.
+
+### `systemPreferences`
+
+The members apps call at startup, each only on the OSes Electron has it on.
+
+- **macOS:** `getMediaAccessStatus`, `askForMediaAccess`, `isTrustedAccessibilityClient`, `getUserDefault` and `getAccentColor` work.
+- **Windows:** `getMediaAccessStatus` answers `granted`, as Electron does on Windows before Windows 10's camera and microphone switches.
+- **Linux and Windows:** `getAccentColor` throws `ERR_NOT_SUPPORTED` for now, and no `accent-color-changed` or `color-changed` events fire.
+- **Every OS:** colors other than the accent color, `setUserDefault`, the notification members and Touch ID are not implemented.
 
 ### `powerSaveBlocker`
 

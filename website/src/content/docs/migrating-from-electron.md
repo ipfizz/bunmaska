@@ -33,7 +33,7 @@ import { app, BrowserWindow, ipcMain } from "bunmaska";
 
 `bunmaska/electron` is the same surface, for code that already imports it.
 
-Either way, every Electron module name is there. A module Bunmaska lacks (say `netLog` or `systemPreferences`) still imports, so code that only reaches it on some platforms runs. Using it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED` that names the module and, for one that is out of scope by design, what to use instead. You find the gaps in the first five minutes, not in production.
+Either way, every Electron module name is there. A module Bunmaska lacks (say `netLog` or `ShareMenu`) still imports, so code that only reaches it on some platforms runs. Using it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED` that names the module and, for one that is out of scope by design, what to use instead. You find the gaps in the first five minutes, not in production.
 
 ## Keep your preloads
 

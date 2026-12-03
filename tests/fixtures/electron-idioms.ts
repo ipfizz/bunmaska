@@ -15,6 +15,7 @@ import electron, {
   type Rectangle,
   session,
   shell,
+  systemPreferences,
   type Tray,
 } from '../../src';
 import { contextBridge, ipcRenderer } from '../../src/renderer';
@@ -139,6 +140,19 @@ export const confirmQuit = async (win: BrowserWindow): Promise<boolean> => {
 export const placeUnder = (tray: Tray, win: BrowserWindow): void => {
   tray.on('click', (_event, bounds: Rectangle, position: Point) =>
     win.setPosition(Math.min(bounds.x, position.x), bounds.y + bounds.height),
+  );
+};
+
+export const askForMicrophone = async (): Promise<boolean> => {
+  if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') {
+    return true;
+  }
+  const dark = systemPreferences.getUserDefault('AppleInterfaceStyle', 'string') === 'Dark';
+  const accent: string = systemPreferences.getAccentColor();
+  return (
+    systemPreferences.isTrustedAccessibilityClient(false) ||
+    (dark && accent.length === 8) ||
+    systemPreferences.askForMediaAccess('microphone')
   );
 };
 

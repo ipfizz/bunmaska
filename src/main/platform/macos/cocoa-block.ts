@@ -53,10 +53,12 @@ export type BlockArg = number | bigint | null;
  * Build a block for a completion handler called exactly once; it frees itself after
  * firing. `argTypes` follow the implicit block pointer, which `handler` never sees.
  * Declare ObjC object params as `FFIType.u64`: `ptr` loses tagged-pointer bits (D029).
+ * `threadsafe` for a handler called on another queue (AVFoundation's): it runs later, on the JS thread.
  */
 export const makeOneShotBlock = (
   handler: (...args: BlockArg[]) => void,
   argTypes: readonly FFIType[] = [],
+  { threadsafe = false }: { readonly threadsafe?: boolean } = {},
 ): Handle => {
   let blockPtr = 0n;
   const cb = new JSCallback(
@@ -67,7 +69,7 @@ export const makeOneShotBlock = (
         cb.close();
       }, 0).unref();
     },
-    { args: [FFIType.ptr, ...argTypes], returns: FFIType.void },
+    { args: [FFIType.ptr, ...argTypes], returns: FFIType.void, threadsafe },
   );
   const invokePtr = cb.ptr;
   if (invokePtr === null) {

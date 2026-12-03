@@ -79,6 +79,13 @@ export {
   session,
 } from './api/session';
 export { shell, type Shell } from './api/shell';
+export {
+  type MediaAccessStatus,
+  type SystemPreferences,
+  systemPreferences,
+  type UserDefaultType,
+  type UserDefaultTypes,
+} from './api/system-preferences';
 export { Tray } from './api/tray';
 export type { KeyboardInputEvent, MouseInputEvent, NativeInputEvent } from './platform/native';
 export type { Point, TrayImageOptions } from './platform/services';

@@ -72,6 +72,7 @@ export const IMPLEMENTED_MODULES = [
   'screen',
   'session',
   'shell',
+  'systemPreferences',
   'Tray',
 ] as const;
 

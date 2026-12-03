@@ -3,6 +3,12 @@
 import type { Cookie, CookieFilter } from '../../common/cookie-util';
 import type { Rect } from './native';
 import type { DialogBackend } from './services-dialog';
+export type {
+  MediaAccessStatus,
+  SystemPreferencesBackend,
+  UserDefaultType,
+} from './services-system-preferences';
+import type { SystemPreferencesBackend } from './services-system-preferences';
 
 /** Formats for one clipboard change; `image` is PNG bytes. */
 export type ClipboardData = {
@@ -273,5 +279,6 @@ export type PlatformServices = {
   readonly screen: ScreenBackend;
   readonly session: SessionBackend;
   readonly shell: ShellBackend;
+  readonly systemPreferences: SystemPreferencesBackend;
   readonly tray: TrayBackend;
 };
