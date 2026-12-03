@@ -4,13 +4,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { currentPlatform } from '../../../src/common/platform';
 import {
   swapDirs,
@@ -112,11 +111,14 @@ describe.skipIf(!isWindows)('the Windows update helper (real cmd and tar)', () =
           { cause: error },
         );
       }
-      // Compared resolved and lowercased: the runner's temp dir may be an 8.3 short name.
-      const same = (path: string): string => realpathSync(path).toLowerCase();
+      // The runner's temp dir reads 8.3-short on one side and long on the other: compare below it.
+      const below = (path: string): string | undefined => {
+        const at = path.toLowerCase().indexOf(basename(base).toLowerCase());
+        return at === -1 ? undefined : path.slice(at).toLowerCase();
+      };
       const launched = JSON.parse(readFileSync(marker, 'utf8')) as { cwd: string; exe: string };
-      expect(same(launched.exe)).toBe(same(join(root, 'relaunch.exe')));
-      expect(same(launched.cwd)).toBe(same(root));
+      expect(below(launched.exe)).toBe(below(join(root, 'relaunch.exe')));
+      expect(below(launched.cwd)).toBe(below(root));
       const { staging, old } = swapDirs(root, exited.pid);
       expect([existsSync(staging), existsSync(old)]).toEqual([false, false]);
       expect(existsSync(join(stage, 'update.tar'))).toBe(false);
