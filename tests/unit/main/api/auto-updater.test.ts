@@ -134,6 +134,23 @@ describe('autoUpdater.setFeedURL / getFeedURL', () => {
   test('getFeedURL is empty before configuration', () => {
     expect(makeUpdater({}).updater.getFeedURL()).toBe('');
   });
+
+  test('each call replaces every option, so an omitted channel no longer applies', async () => {
+    const h = makeUpdater({}, '2.0.0'); // the feed's manifest is on "stable"
+    h.updater.setFeedURL({ ...FEED, channel: 'canary' });
+    h.updater.setFeedURL(FEED);
+    expect((await h.updater.checkForUpdates())?.updateInfo.version).toBe('2.0.0');
+  });
+
+  test("switching feeds drops the previous feed's pending update; re-setting the same keeps it", async () => {
+    const h = makeUpdater({}, '2.0.0');
+    h.updater.setFeedURL(FEED);
+    await h.updater.checkForUpdates();
+    h.updater.setFeedURL({ ...FEED });
+    await expect(h.updater.downloadUpdate()).resolves.toBeDefined();
+    h.updater.setFeedURL({ ...FEED, url: 'https://feed/beta' });
+    await expect(h.updater.downloadUpdate()).rejects.toThrow(/no update available/);
+  });
 });
 
 describe('autoUpdater.checkForUpdates', () => {

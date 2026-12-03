@@ -132,13 +132,18 @@ export class AutoUpdaterImpl extends EventEmitter {
         'autoUpdater.setFeedURL: publicKey is not a PEM Ed25519 public key (use the update-public-key.pem from bunmaska keygen)',
       );
     }
+    // Each call replaces the whole feed; an update found or staged under another one is dropped.
+    if (
+      opts.url !== this.#feedURL ||
+      opts.publicKey !== this.#publicKey ||
+      opts.channel !== this.#channel
+    ) {
+      this.#available = undefined;
+      this.#staged = undefined;
+    }
     this.#feedURL = opts.url;
-    if (opts.publicKey !== undefined) {
-      this.#publicKey = opts.publicKey;
-    }
-    if (opts.channel !== undefined) {
-      this.#channel = opts.channel;
-    }
+    this.#publicKey = opts.publicKey;
+    this.#channel = opts.channel;
   }
 
   /** `''` if none is set. */
