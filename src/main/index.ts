@@ -13,11 +13,8 @@ export {
   type UpdateCheckResult,
   type UpdateInfo,
 } from './api/auto-updater';
-export {
-  BrowserWindow,
-  type BrowserWindowOptions,
-  type WebPreferences,
-} from './api/browser-window';
+export { BrowserWindow } from './api/browser-window';
+export type { BrowserWindowOptions, WebPreferences } from './api/browser-window-options';
 export { type LoadFileOptions, WebContents } from './api/web-contents';
 export { webContents } from './api/web-contents-module';
 export { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from './api/ipc-main';

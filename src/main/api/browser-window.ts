@@ -2,16 +2,15 @@ import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
 import type { NativeWindow, WindowEventType } from '../platform/native';
 import { ensureNativeStarted } from '../bootstrap';
-import { startDevReload } from '../dev-reload';
-import { makeDevWindowStateWriter, restoreDevBounds } from '../dev-window-state';
 import { nativeApp } from '../native-app';
 import type { Rect } from '../platform/native';
 import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
+import { installDevReload, restoredDevBounds, trackDevBounds } from './browser-window-dev';
+import type { BrowserWindowOptions } from './browser-window-options';
 import { installWindowResolver, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
 import { dispatchProtocolRequest, protocol } from './protocol';
-import { screen } from './screen';
 import { session } from './session';
 import {
   type LoadFileOptions,
@@ -20,30 +19,6 @@ import {
   WebContents,
 } from './web-contents';
 import { installChildWindowOpener } from './window-open';
-
-export type WebPreferences = {
-  /**
-   * Script run before the page's own, in an isolated world (`contextIsolation: true`); expose
-   * to the page with `contextBridge.exposeInMainWorld`. Windows has no isolated world yet: the
-   * preload and `__bunmaska` are page-visible there, so treat loaded content as trusted.
-   */
-  readonly preload?: string;
-};
-
-export type BrowserWindowOptions = {
-  readonly width?: number;
-  readonly height?: number;
-  readonly title?: string;
-  /** Defaults to `true`. */
-  readonly show?: boolean;
-  /** Defaults to `true`. */
-  readonly resizable?: boolean;
-  /** `false` opens a frameless window. Defaults to `true`. */
-  readonly frame?: boolean;
-  /** Defaults to `false`. */
-  readonly fullscreen?: boolean;
-  readonly webPreferences?: WebPreferences;
-};
 
 const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 600;
@@ -67,9 +42,6 @@ const registry = new Map<number, BrowserWindow>();
 const popupTargets = new WeakMap<BrowserWindow, PopupTarget>();
 let nextId = 1;
 
-/** Installed once, in dev, so a renderer change live-reloads instead of restarting. */
-let devReloadInstalled = false;
-
 /** @internal */
 export const resetWindowRegistryForTesting = (): void => {
   registry.clear();
@@ -91,27 +63,12 @@ export class BrowserWindow extends EventEmitter {
   constructor(options: BrowserWindowOptions = {}) {
     super();
     ensureNativeStarted();
-    if (process.env['BUNMASKA_DEV'] === '1' && !devReloadInstalled) {
-      devReloadInstalled = true;
-      startDevReload(
-        () => {
-          for (const window of BrowserWindow.getAllWindows()) {
-            window.webContents.reload();
-          }
-        },
-        () => app.quit(),
-      );
-    }
+    installDevReload(() => BrowserWindow.getAllWindows());
     this.id = nextId;
     nextId += 1;
 
     this.#resizable = options.resizable ?? true;
-    // Dev only: a supervisor restart is a fresh process, so window 1 reopens at its last bounds.
-    const devStatePath = process.env['BUNMASKA_DEV_STATE'];
-    const devBounds =
-      this.id === 1
-        ? restoreDevBounds(devStatePath, () => screen.getAllDisplays().map((d) => d.workArea))
-        : undefined;
+    const devBounds = restoredDevBounds(this.id);
     if (devBounds !== undefined) {
       options = { ...options, width: devBounds.width, height: devBounds.height };
     }
@@ -180,11 +137,7 @@ export class BrowserWindow extends EventEmitter {
     if (devBounds !== undefined) {
       this.#native.setPosition(devBounds.x, devBounds.y);
     }
-    if (devStatePath !== undefined && devStatePath !== '' && this.id === 1) {
-      const write = makeDevWindowStateWriter(devStatePath, () => this.#native.getBounds());
-      this.on('move', write);
-      this.on('resize', write);
-    }
+    trackDevBounds(this, () => this.#native.getBounds());
     registry.set(this.id, this);
     app.emit('browser-window-created', makeCancelableEvent(), this);
     // Shown last so the initial `show`/`focus` reach the handlers wired above.

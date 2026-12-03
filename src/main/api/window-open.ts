@@ -1,5 +1,5 @@
 import { createLogger } from '../../common/logger';
-import type { BrowserWindowOptions } from './browser-window';
+import type { BrowserWindowOptions } from './browser-window-options';
 
 const log = createLogger('web-contents');
 
