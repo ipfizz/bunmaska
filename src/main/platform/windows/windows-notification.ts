@@ -1,3 +1,4 @@
+import { FFIError } from '../../../common/errors';
 import type { NotificationBackend, NotificationHandle, NotificationSpec } from '../services';
 import type { MessageHandler } from './windows-message-window';
 import { createNotifyIcon, type NotifyIcon, type NotifyIconContent } from './windows-notify-icon';
@@ -83,7 +84,10 @@ export const createWindowsNotificationBackend = (
         closedCallback?.();
       }
     });
-    icon.add(balloon(spec));
+    if (!icon.add(balloon(spec))) {
+      icon.remove();
+      throw new FFIError('Shell_NotifyIconW refused the notification: is Explorer running?');
+    }
 
     return {
       close(): void {

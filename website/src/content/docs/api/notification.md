@@ -74,6 +74,18 @@ n.on('click', () => console.log('notification clicked'));
 n.show();
 ```
 
+### Event: 'failed'
+
+Emitted instead of `show` when the OS refuses to show the notification, with Electron's `(event, error)` arguments, where `error` is the reason as a string. `show()` itself never throws. On Windows this happens when there is no notification area to show it in, for example while Explorer is not running yet at login.
+
+```ts
+import { Notification } from 'bunmaska';
+
+const n = new Notification({ title: 'Backup', body: 'Done' });
+n.on('failed', (_event, error) => console.warn('notification not shown:', error));
+n.show();
+```
+
 ### Event: 'close'
 
 Emitted when the OS reports that the notification was dismissed or closed.
@@ -81,7 +93,7 @@ Emitted when the OS reports that the notification was dismissed or closed.
 Honest platform caveat:
 
 - _Linux_ - fully wired. The `NotifyNotification::closed` signal from the notification daemon is connected to this event, so `close` fires when the user (or the system) dismisses the notification.
-- _Windows_ - fires when the balloon is dismissed.
+- _Windows_ - fires once when the balloon is dismissed, and after `click` when the user clicks it.
 - _macOS_ - never fires: `NSUserNotificationCenter`'s delegate has no callback for a dismissal.
 
 ```ts
@@ -157,8 +169,8 @@ if (Notification.isSupported()) {
 
 Bunmaska implements a deliberately small, honest subset. The following Electron `Notification` members are not present in the current source:
 
-- **User-interaction events** - `click` is delivered on all three OSes. `reply` and `action` are not; they need reply fields and action buttons that the constructor does not accept yet. The `failed` event is also not emitted.
+- **User-interaction events** - `click` is delivered on all three OSes. `reply` and `action` are not; they need reply fields and action buttons that the constructor does not accept yet.
 - **Constructor options** - only `title`, `body`, `subtitle`, and `silent` are supported. `icon`, `hasReply`, `replyPlaceholder`, `sound`, `urgency`, `timeoutType`, `actions`, `closeButtonText`, `id`, `groupId`, `groupTitle`, and `toastXml` are not implemented.
 - **Properties** - correspondingly, there are no `icon`, `hasReply`, `replyPlaceholder`, `sound`, `urgency`, `timeoutType`, `actions`, `closeButtonText`, `id`, `groupId`, or `groupTitle` properties.
 - **Static methods** - `Notification.getHistory()`, `Notification.remove()`, `Notification.removeAll()`, and `Notification.removeGroup()` (all macOS in Electron) are not implemented. `Notification.handleActivation()` is Windows-only in Electron and out of scope here.
-- **Windows rich toasts** - Windows delivers a basic `Shell_NotifyIcon` balloon toast (`isSupported()` is `true`). Rich Action Center toasts (buttons, images, inline replies) and a registered AppUserModelID are a follow-up, so the same interaction-event and constructor-option gaps above apply on Windows too.
+- **Windows rich toasts** - Windows delivers a basic `Shell_NotifyIcon` balloon toast (`isSupported()` is `true`). Rich Action Center toasts (buttons, images, inline replies) are a follow-up, so the same interaction-event and constructor-option gaps above apply on Windows too. [`app.setAppUserModelId`](/docs/api/app) sets the identity Windows groups the app's notifications under.

@@ -228,7 +228,7 @@ Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, wher
 
 - **macOS:** notifications only appear from a packaged `.app`. Under `bunmaska dev` or `bun main.ts`, nothing shows and `Notification.isSupported()` returns `false`, so check it first. The `close` event never fires.
 - **Linux:** shown through libnotify. `close` fires when the user or the system dismisses the notification. `subtitle` is ignored.
-- **Windows:** a basic balloon notification from the notification area. `close` fires when it is dismissed. `subtitle` becomes the first line of the body. Rich notifications with buttons, images or replies are still to come.
+- **Windows:** a basic balloon notification from the notification area. `close` fires once when it is dismissed, after `click` when the user clicks it. `subtitle` becomes the first line of the body. When there is no notification area to show it in (Explorer not running yet), `failed` fires instead of `show`. Rich notifications with buttons, images or replies are still to come.
 
 ### `nativeImage`
 

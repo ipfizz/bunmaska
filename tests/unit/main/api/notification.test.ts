@@ -173,3 +173,20 @@ describe('Notification click event wiring', () => {
     expect(fired).toBe(1);
   });
 });
+
+describe('Notification failed', () => {
+  test("emits Electron's failed with the reason instead of show when the OS refuses it", () => {
+    setNotificationBackendForTesting({
+      isSupported: () => true,
+      present: () => {
+        throw new Error('no notification area');
+      },
+    });
+    const n = new Notification({ title: 't' });
+    const events: unknown[][] = [];
+    n.on('show', () => events.push(['show']));
+    n.on('failed', (_event: unknown, error: unknown) => events.push(['failed', error]));
+    expect(() => n.show()).not.toThrow();
+    expect(events).toEqual([['failed', 'no notification area']]);
+  });
+});

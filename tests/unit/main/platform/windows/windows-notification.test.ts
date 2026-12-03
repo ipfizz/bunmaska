@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { FFIError } from '../../../../../src/common/errors';
 import type { MessageHandler } from '../../../../../src/main/platform/windows/windows-message-window';
 import {
   createWindowsNotificationBackend,
@@ -63,13 +64,13 @@ describe('isBalloonClick', () => {
 });
 
 /** A backend over fake icons: `click()` sends the first icon its balloon-click message. */
-const fakeBackend = () => {
+const fakeBackend = (shown = true) => {
   const handlers: MessageHandler[] = [];
   const removed: number[] = [];
   const backend = createWindowsNotificationBackend((_message, handler) => {
     handlers.push(handler);
     const uid = handlers.length;
-    return { hwnd: 1n, uid, add: () => true, modify: () => true, remove: () => removed.push(uid) };
+    return { hwnd: 1n, uid, add: () => shown, modify: () => true, remove: () => removed.push(uid) };
   });
   const click = (): void => handlers[0]?.(WM_NOTIFICATION, 1n, BigInt(NIN_BALLOONUSERCLICK));
   return { backend, removed, click };
@@ -103,5 +104,13 @@ describe('windowsNotificationBackend balloon click', () => {
     expect(click).toThrow('Object has been destroyed');
     expect(removed).toEqual([1]);
     expect(closes).toBe(1);
+  });
+});
+
+describe('windowsNotificationBackend refused balloon', () => {
+  test('throws when the shell will not show it, and leaves no hidden window behind', () => {
+    const { backend, removed } = fakeBackend(false);
+    expect(() => backend.present(spec)).toThrow(FFIError);
+    expect(removed).toEqual([1]);
   });
 });

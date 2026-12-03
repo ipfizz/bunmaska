@@ -148,6 +148,7 @@ export type NotificationHandle = {
 
 export type NotificationBackend = {
   isSupported(): boolean;
+  /** Throws when the OS refuses to show it; the api then emits `failed`. */
   present(spec: NotificationSpec): NotificationHandle;
 };
 
