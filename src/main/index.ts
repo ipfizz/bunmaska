@@ -14,8 +14,13 @@ export {
   type UpdateInfo,
 } from './api/auto-updater';
 export { BrowserWindow } from './api/browser-window';
-export type { BrowserWindowOptions, WebPreferences } from './api/browser-window-options';
+export type {
+  BrowserWindowOptions,
+  BrowserWindowOptions as BrowserWindowConstructorOptions,
+  WebPreferences,
+} from './api/browser-window-options';
 export { type LoadFileOptions, WebContents } from './api/web-contents';
+export type { HandlerDetails, WindowOpenHandlerResult } from './api/window-open';
 export { webContents } from './api/web-contents-module';
 export { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from './api/ipc-main';
 export { clipboard, type Clipboard } from './api/clipboard';
@@ -23,9 +28,13 @@ export { type CrashReport, crashReporter } from './api/crash-reporter';
 export {
   dialog,
   type Dialog,
+  type FileFilter,
   type MessageBoxOptions,
+  type MessageBoxReturnValue,
   type OpenDialogOptions,
+  type OpenDialogReturnValue,
   type SaveDialogOptions,
+  type SaveDialogReturnValue,
 } from './api/dialog';
 export { type GlobalShortcut, globalShortcut } from './api/global-shortcut';
 export {
@@ -33,8 +42,10 @@ export {
   MenuItem,
   type MenuItemClick,
   type MenuItemOptions,
+  type MenuItemOptions as MenuItemConstructorOptions,
   type MenuItemType,
   type MenuPopupOptions,
+  type MenuPopupOptions as PopupOptions,
 } from './api/menu';
 export { NativeImage, nativeImage } from './api/native-image';
 export { nativeTheme, type NativeTheme } from './api/native-theme';
@@ -82,4 +93,4 @@ export {
 } from '../common/logger';
 export { currentPlatform, isSupported, mapPlatform, type Platform } from '../common/platform';
 export { BUNMASKA_VERSION } from '../common/version';
-export type { Rect } from './platform/native';
+export type { Rect, Rect as Rectangle } from './platform/native';

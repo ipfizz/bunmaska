@@ -19,11 +19,18 @@ export type IpcRendererEvent = {
   readonly ports: readonly unknown[];
 };
 
-export type IpcRendererListener = (event: IpcRendererEvent, ...args: unknown[]) => void;
+// Main chooses these values, so Electron types them `any`: a listener may annotate
+// `(event, value: number)` and must compile; the bridge still decodes and validates them.
+// biome-ignore lint/suspicious/noExplicitAny: Electron's own IPC signatures, see above.
+type IpcArgs = any[];
+
+export type IpcRendererListener = (event: IpcRendererEvent, ...args: IpcArgs) => void;
 
 export type IpcRenderer = {
   send(channel: string, ...args: unknown[]): void;
-  invoke(channel: string, ...args: unknown[]): Promise<unknown>;
+  /** Resolves with what the main handler returned (Electron types it `any` too). */
+  // biome-ignore lint/suspicious/noExplicitAny: Electron's own signature, see IpcArgs.
+  invoke(channel: string, ...args: unknown[]): Promise<any>;
   /** Always throws: there is no synchronous IPC, use {@link IpcRenderer.invoke}. */
   sendSync(channel: string, ...args: unknown[]): never;
   on(channel: string, listener: IpcRendererListener): IpcRenderer;

@@ -124,6 +124,20 @@ describe('Menu checkbox/radio items', () => {
   });
 });
 
+describe('MenuItem visible', () => {
+  test('an item with visible false is left out of the native menu', () => {
+    realizeMenu(
+      Menu.buildFromTemplate([
+        { label: 'Shown' },
+        { label: 'Mac only', visible: false },
+        { type: 'separator', visible: false },
+        { label: 'Also shown' },
+      ]),
+    );
+    expect(realized?.map((spec) => spec.label)).toEqual(['Shown', 'Also shown']);
+  });
+});
+
 describe('MenuItem roles', () => {
   test('a role fills the default label and accelerator', () => {
     const copy = new MenuItem({ role: 'copy' });
@@ -134,7 +148,7 @@ describe('MenuItem roles', () => {
   });
 
   test('an unsupported Electron role degrades to a plain item instead of throwing', () => {
-    realizeMenu(Menu.buildFromTemplate([{ role: 'toggleDevTools' as never }]));
+    realizeMenu(Menu.buildFromTemplate([{ role: 'toggleDevTools' }]));
     expect(realized?.[0]).toMatchObject({ label: 'toggleDevTools', type: 'normal' });
     expect(realized?.[0]?.roleSelector).toBeUndefined();
   });

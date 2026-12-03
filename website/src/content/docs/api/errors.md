@@ -68,7 +68,7 @@ console.log(`bunmaska ${BUNMASKA_VERSION} on ${currentPlatform()}`, isSupported(
 
 ## Option types
 
-The option shapes the main-process APIs take are exported for your own signatures: `WebPreferences` (the `BrowserWindow` `webPreferences` bag), `LoadFileOptions` (`webContents.loadFile`), `MenuPopupOptions` (`menu.popup`), and `MouseInputEvent` / `KeyboardInputEvent` (`webContents.sendInputEvent`).
+The option shapes the main-process APIs take are exported for your own signatures: `WebPreferences` (the `BrowserWindow` `webPreferences` bag), `LoadFileOptions` (`webContents.loadFile`), `MenuPopupOptions` (`menu.popup`), and `MouseInputEvent` / `KeyboardInputEvent` (`webContents.sendInputEvent`). Electron's names for them are exported too, so typed Electron code compiles after the swap: `BrowserWindowConstructorOptions`, `MenuItemConstructorOptions`, `PopupOptions`, `Rectangle`, `HandlerDetails`, `FileFilter` and the dialogs' `OpenDialogReturnValue`, `SaveDialogReturnValue` and `MessageBoxReturnValue`. IPC listener and handler arguments are typed `any`, as Electron types them, so `(event, a: number) => ...` compiles.
 
 ```ts
 import type { MenuPopupOptions, WebPreferences } from 'bunmaska';

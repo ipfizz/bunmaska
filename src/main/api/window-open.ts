@@ -3,6 +3,9 @@ import type { BrowserWindowOptions } from './browser-window-options';
 
 const log = createLogger('web-contents');
 
+/** What a `setWindowOpenHandler` handler receives. */
+export type HandlerDetails = { readonly url: string };
+
 export type WindowOpenHandlerResult = {
   readonly action: 'allow' | 'deny';
   readonly overrideBrowserWindowOptions?: BrowserWindowOptions;
@@ -24,7 +27,7 @@ export const setChildWindowOpenerForTesting = (opener: ChildWindowOpener | undef
 
 /** The native window-open callback for `handler`: `allow` opens a sibling BrowserWindow. */
 export const windowOpenCallback =
-  (handler: (details: { url: string }) => WindowOpenHandlerResult) =>
+  (handler: (details: HandlerDetails) => WindowOpenHandlerResult) =>
   (url: string): void => {
     let result: WindowOpenHandlerResult;
     try {

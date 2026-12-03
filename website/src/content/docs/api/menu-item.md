@@ -22,6 +22,7 @@ import { MenuItem } from 'bunmaska';
 - `type` string - one of `'normal'`, `'separator'`, `'submenu'`, `'checkbox'`, `'radio'`. Defaults to `'submenu'` when a `submenu` is given, otherwise `'normal'`.
 - `id` string - a stable id used by [`Menu.getMenuItemById`](/docs/api/menu#menugetmenuitembyidid).
 - `enabled` boolean - defaults to `true`. A disabled item is greyed out and unclickable.
+- `visible` boolean - defaults to `true`. `false` leaves the item out of the native menu.
 - `checked` boolean - defaults to `false`. Only meaningful for `'checkbox'` / `'radio'` items.
 - `accelerator` string - a keyboard accelerator like `'CmdOrCtrl+Q'` (see the limitations note below).
 - `role` [`MenuRole | MenuMacroRole`](#roles) - a predefined action. When set, the role supplies a default label and accelerator and provides the native behavior; if both a `role` and a `click` are given, the role wins and the `click` is ignored. Role names match case-insensitively; an unsupported role gives a plain item labelled with the role name.
@@ -131,13 +132,12 @@ Menu.setApplicationMenu(menu);
 Bunmaska's `MenuItem` is a deliberately small, immutable subset of Electron's. Notable gaps versus Electron's reference:
 
 - **Dynamic mutation** - every property is read-only. Electron's "This property can be dynamically changed" for `label`, `enabled`, `checked`, `visible`, `icon`, etc. does not apply; to change an item you rebuild the menu.
-- **`visible`** - not implemented. There is no way to hide an individual item (`enabled: false` greys it out instead).
-- **`icon`** - no per-item icons (`NativeImage` / file path).
-- **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are exposed.
+- **`icon`** - no per-item icons (`NativeImage` / file path). The option is accepted and ignored.
+- **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are shown; `sublabel` and `toolTip` are accepted and ignored.
 - **`commandId`, `menu`, `userAccelerator`** - no back-references from an item to its sequential id, owning menu, or user-assigned accelerator.
-- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported.
+- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported; the first two are accepted and ignored.
 - **Click event details** - the signature matches Electron, but `event` is empty (no modifier keys, no `triggeredByAccelerator`).
 - **`type: 'header'` / `'palette'`** (macOS 14+) - not in the supported `type` set.
-- **Many roles** - only the roles listed above exist. Electron's `reload`, `forceReload`, `toggleDevTools`, `resetZoom`, `zoomIn`, `zoomOut`, `services`, `front`, `appMenu`, `viewMenu`, `fileMenu`, `shareMenu`, the spell-checker/substitutions/speech roles, the tab roles, and `recentDocuments` are **not** implemented. (`appMenu` and `viewMenu` macro roles are explicitly deferred - `appMenu` needs the app name and `viewMenu` needs reload/zoom/devtools roles that don't exist yet.)
-- **Item placement options** - `before`, `after`, `beforeGroupContaining`, `afterGroupContaining` are not supported; ordering is purely the order items are appended.
+- **Many roles** - only the roles listed above work. Electron's `reload`, `forceReload`, `toggleDevTools`, `resetZoom`, `zoomIn`, `zoomOut`, `services`, `front`, `appMenu`, `viewMenu`, `fileMenu`, `shareMenu`, the spell-checker/substitutions/speech roles, the tab roles, and `recentDocuments` type-check, so Electron templates compile, but each gives a plain item labelled with the role name. (`appMenu` and `viewMenu` macro roles are explicitly deferred - `appMenu` needs the app name and `viewMenu` needs reload/zoom/devtools roles that don't exist yet.)
+- **Item placement options** - `before`, `after`, `beforeGroupContaining`, `afterGroupContaining` are accepted and ignored; ordering is purely the order items are appended.
 - **Accelerators off macOS** - Linux and Windows neither bind an item's accelerator nor show it in the label. On macOS one key plus modifiers works, named keys (`F1`-`F24`, `Plus`, `Space`, the arrows, ...) included; key sequences are not parsed.

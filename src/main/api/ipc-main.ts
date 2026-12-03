@@ -14,6 +14,11 @@ export type IpcMainEvent = IpcMainInvokeEvent & {
   reply(channel: string, ...args: readonly unknown[]): void;
 };
 
+// The renderer chooses these values, so Electron types them `any`: a listener may annotate
+// `(event, a: number)` and must compile; ipc-protocol.ts still validates the envelope.
+// biome-ignore lint/suspicious/noExplicitAny: Electron's own IPC signatures, see above.
+type IpcArgs = any[];
+
 const log = createLogger('ipc-main');
 
 /** Electron replies with `error.toString()`, so the renderer sees `Name: message`. */
@@ -25,8 +30,8 @@ const describeError = (error: unknown): string => {
   }
 };
 
-type Listener = (event: IpcMainEvent, ...args: readonly unknown[]) => void;
-type Handler = (event: IpcMainInvokeEvent, ...args: readonly unknown[]) => unknown;
+type Listener = (event: IpcMainEvent, ...args: IpcArgs) => void;
+type Handler = (event: IpcMainInvokeEvent, ...args: IpcArgs) => unknown;
 
 // Served before app handlers: webFrame code must run in the page world, never the preload's (S12-11).
 const RESERVED_HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([

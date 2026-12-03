@@ -14,7 +14,11 @@ import { resolveAppFile } from './app-environment';
 import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
-import { type WindowOpenHandlerResult, windowOpenCallback } from './window-open';
+import {
+  type HandlerDetails,
+  type WindowOpenHandlerResult,
+  windowOpenCallback,
+} from './window-open';
 
 const log = createLogger('web-contents');
 
@@ -299,7 +303,7 @@ export class WebContents extends EventEmitter {
    * `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view)
    * and loads `url`. Windows still never calls the handler (no WKPageUIClient yet).
    */
-  setWindowOpenHandler(handler: (details: { url: string }) => WindowOpenHandlerResult): void {
+  setWindowOpenHandler(handler: (details: HandlerDetails) => WindowOpenHandlerResult): void {
     this.#native.setWindowOpenHandler(windowOpenCallback(handler));
   }
 

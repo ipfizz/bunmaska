@@ -1,0 +1,87 @@
+// Compile-only: idiomatic Electron app code (electron-vite's template, the Electron docs) that
+// must type-check against bunmaska after the dependency swap. Never run; `tsc --noEmit` is the test.
+import { join } from 'node:path';
+import electron, {
+  app,
+  BrowserWindow,
+  type BrowserWindowConstructorOptions,
+  dialog,
+  ipcMain,
+  Menu,
+  type MenuItemConstructorOptions,
+  type OpenDialogReturnValue,
+  type Rectangle,
+  session,
+  shell,
+  type Tray,
+} from '../../src';
+import { contextBridge, ipcRenderer } from '../../src/renderer';
+
+export const createWindow = (): BrowserWindow => {
+  const options: BrowserWindowConstructorOptions = {
+    width: 900,
+    height: 670,
+    show: false,
+    autoHideMenuBar: true,
+    icon: join(__dirname, 'icon.png'),
+    titleBarStyle: 'hiddenInset',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  };
+  const win = new BrowserWindow(options);
+  win.on('ready-to-show', () => win.show());
+  win.webContents.setWindowOpenHandler((details) => {
+    void shell.openExternal(details.url);
+    return { action: 'deny' };
+  });
+  return win;
+};
+
+ipcMain.handle('add', (_event, a: number, b: number) => a + b);
+ipcMain.on('rename', (event, name: string) => event.reply('renamed', name.toUpperCase()));
+
+const template: MenuItemConstructorOptions[] = [
+  { role: 'appMenu' },
+  {
+    label: 'View',
+    submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }],
+  },
+  {
+    label: 'Debug',
+    visible: process.env['NODE_ENV'] === 'development',
+    submenu: [{ label: 'Inspect', click: (_item, window) => window?.webContents.openDevTools() }],
+  },
+];
+
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+void app.whenReady().then(() => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(permission === 'notifications'),
+  );
+  createWindow();
+});
+
+export const openFiles = async (): Promise<string[]> => {
+  const result: OpenDialogReturnValue = await dialog.showOpenDialog({ properties: ['openFile'] });
+  return result.filePaths;
+};
+
+export const placeUnder = (tray: Tray, win: BrowserWindow): void => {
+  tray.on('click', (_event, bounds: Rectangle) => win.setPosition(bounds.x, bounds.y));
+};
+
+// The preload side.
+export const exposeApi = (): void => {
+  contextBridge.exposeInMainWorld('api', {
+    add: (a: number, b: number): Promise<number> => ipcRenderer.invoke('add', a, b),
+    onProgress: (callback: (value: number) => void) =>
+      ipcRenderer.on('progress', (_event, value: number) => callback(value)),
+  });
+};
+
+export const defaultImport = electron.app;

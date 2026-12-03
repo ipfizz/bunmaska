@@ -4,6 +4,7 @@ import { service } from '../platform/index';
 import { parseAccelerator } from '../../common/accelerator';
 import type { MenuWindowAction, NativeMenuItemSpec } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
+import type { NativeImage } from './native-image';
 
 export type MenuItemType = 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
 
@@ -30,19 +31,66 @@ export type MenuRole =
 /** A role that expands into a standard submenu. */
 export type MenuMacroRole = 'editMenu' | 'windowMenu'; // ponytail: no appMenu/fileMenu/viewMenu; unknown roles degrade to plain items
 
+/** Electron's other roles: typed so templates compile, they degrade to plain items. */
+type UnsupportedRole =
+  | 'reload'
+  | 'forceReload'
+  | 'toggleDevTools'
+  | 'resetZoom'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'toggleSpellChecker'
+  | 'window'
+  | 'help'
+  | 'services'
+  | 'showSubstitutions'
+  | 'toggleSmartQuotes'
+  | 'toggleSmartDashes'
+  | 'toggleTextReplacement'
+  | 'startSpeaking'
+  | 'stopSpeaking'
+  | 'front'
+  | 'appMenu'
+  | 'fileMenu'
+  | 'viewMenu'
+  | 'shareMenu'
+  | 'recentDocuments'
+  | 'toggleTabBar'
+  | 'selectNextTab'
+  | 'selectPreviousTab'
+  | 'showAllTabs'
+  | 'mergeAllWindows'
+  | 'clearRecentDocuments'
+  | 'moveTabToNewWindow';
+
 export type MenuItemOptions = {
   readonly label?: string;
   readonly type?: MenuItemType;
   /** A stable id for {@link Menu.getMenuItemById}. */
   readonly id?: string;
   readonly enabled?: boolean;
+  /** `false` leaves the item out of the native menu. */
+  readonly visible?: boolean;
   /** Only meaningful for `checkbox`/`radio`. */
   readonly checked?: boolean;
   /** e.g. `'CmdOrCtrl+Q'`. macOS only: Linux and Windows neither bind nor show it. */
   readonly accelerator?: string; // ponytail: Linux GtkShortcutController, Windows accelerator table
-  readonly role?: MenuRole | MenuMacroRole;
+  readonly role?: MenuRole | MenuMacroRole | UnsupportedRole;
   readonly click?: MenuItemClick;
   readonly submenu?: Menu | ReadonlyArray<MenuItemOptions>;
+} & IgnoredMenuItemOptions;
+
+/** Electron's keys Bunmaska ignores, typed so Electron templates compile. */
+type IgnoredMenuItemOptions = {
+  readonly sublabel?: string;
+  readonly toolTip?: string;
+  readonly icon?: string | NativeImage;
+  readonly registerAccelerator?: boolean;
+  readonly acceleratorWorksWhenHidden?: boolean;
+  readonly before?: readonly string[];
+  readonly after?: readonly string[];
+  readonly beforeGroupContaining?: readonly string[];
+  readonly afterGroupContaining?: readonly string[];
 };
 
 /** Electron's signature; `event` fields are omitted when unknown. */
@@ -240,6 +288,7 @@ export class MenuItem {
   readonly type: MenuItemType;
   readonly id: string | undefined;
   readonly enabled: boolean;
+  readonly visible: boolean;
   checked: boolean;
   readonly accelerator: string | undefined;
   readonly role: MenuRole | undefined;
@@ -256,6 +305,7 @@ export class MenuItem {
     const roleDefault = this.role !== undefined ? ROLE_DEFAULTS[this.role] : undefined;
     this.label = options.label ?? macro?.label ?? roleDefault?.label ?? options.role ?? '';
     this.enabled = options.enabled ?? true;
+    this.visible = options.visible ?? true;
     this.checked = options.checked ?? false;
     this.accelerator = options.accelerator ?? roleDefault?.accelerator;
     this.click = options.click;
@@ -298,7 +348,7 @@ const activate = (item: MenuItem, siblings: readonly MenuItem[]): void => {
 };
 
 const toSpecs = (items: readonly MenuItem[]): NativeMenuItemSpec[] =>
-  items.map((item) => toSpec(item, items));
+  items.filter((item) => item.visible).map((item) => toSpec(item, items));
 
 const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSpec => {
   const keyEquivalent = acceleratorKey(item.accelerator);

@@ -54,7 +54,7 @@ const win = new BrowserWindow({
 });
 ```
 
-There is no `BrowserWindowConstructorOptions` mega-bag here - if an option isn't in the list above, it isn't wired yet. See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
+The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload`. See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
 
 ## Methods
 
@@ -606,6 +606,6 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.
 - **`BrowserWindow.fromBrowserView`** and the other `BrowserView` statics - there is no `BrowserView`.
 - **Events** - `page-title-updated`, `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
-- **Constructor options** - beyond the seven documented keys (plus `webPreferences.preload`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `alwaysOnTop`, `parent`, `modal`, `minWidth`/`minHeight`, `titleBarStyle`, the full `webPreferences` bag) is ignored.
+- **Constructor options** - beyond the documented keys (plus `webPreferences.preload`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `parent`, `modal`, `titleBarStyle`, the rest of the `webPreferences` bag) type-checks but is ignored. Preloads always run isolated on macOS and Linux, whatever `contextIsolation` says.
 
 If you need one of these, it's genuinely not there - not hidden behind a flag.
