@@ -214,13 +214,15 @@ const emitDisplayChanges = (): void => {
 
 /** Called once from bootstrap `onReady`. Later calls are no-ops. @internal */
 export const startScreenObserving = (
-  observe: (onChange: () => void) => void = (onChange) => getBackend().observe?.(onChange),
+  observe: (onChange: () => void) => void = (onChange) => {
+    lastDisplays = getAllDisplays();
+    getBackend().observe?.(onChange);
+  },
 ): void => {
   if (observing) {
     return;
   }
   observing = true;
-  lastDisplays = getAllDisplays();
   observe(emitDisplayChanges);
 };
 

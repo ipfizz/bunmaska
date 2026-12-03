@@ -42,10 +42,19 @@ export const ensureNativeStarted = (): void => {
       installDefaultApplicationMenu(app.name);
     }
     app.markReady();
-    // Observers attach native hooks, which need NSApp / GTK initialised first.
-    startNativeThemeObserving();
-    startPowerMonitorObserving();
-    startScreenObserving();
+    // Observers attach native hooks, which need NSApp / GTK initialised first. One failing
+    // observer must not abort start() after markReady, nor stop the others.
+    for (const [name, start] of [
+      ['nativeTheme', startNativeThemeObserving],
+      ['powerMonitor', startPowerMonitorObserving],
+      ['screen', startScreenObserving],
+    ] as const) {
+      try {
+        start();
+      } catch (error) {
+        log.error(`${name} observer failed to start`, error);
+      }
+    }
   });
   native.onActivate?.((hasVisibleWindows) => {
     app.emit('activate', makeCancelableEvent(), hasVisibleWindows);
