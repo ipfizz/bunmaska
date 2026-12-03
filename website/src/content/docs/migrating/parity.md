@@ -119,7 +119,7 @@ Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `se
 ### `webContents.printToPDF`
 
 - **macOS:** resolves to the PDF bytes of **one page** as tall as the whole document, drawn with screen styles: no `@media print`, no page breaks, and backgrounds always print. Electron paginates (Letter, 1 cm margins, print styles), so a multi-page report differs. Options such as page size and margins are ignored (TypeScript flags them).
-- **Linux:** works. WebKitGTK prints to a temporary PDF file, paginated with print styles, and Bunmaska reads the bytes back. Options are ignored, as on macOS.
+- **Linux:** works in any desktop language. WebKitGTK prints through GTK's file printer to a temporary PDF file, paginated with print styles, and Bunmaska reads the bytes back. A failed print rejects with WebKit's error. Options are ignored, as on macOS.
 - **Windows:** engine-blocked. Rejects with `UnsupportedPlatformError`. WinCairo has no PDF export at all.
 
 ### `webContents.capturePage`

@@ -118,6 +118,22 @@ export const GTK_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.cstring, FFIType.cstring],
     returns: FFIType.void,
   },
+  // (GtkPrinterFunc func, data, GDestroyNotify destroy, gboolean wait) -> void. A TRUE wait runs
+  // a nested main loop until every backend has listed (CUPS included): never pass TRUE (D020).
+  gtk_enumerate_printers: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
+  // (printer) -> GtkPrintBackend* (transfer-none).
+  gtk_printer_get_backend: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (printer) -> const char* (transfer-none; translated for the file printer).
+  gtk_printer_get_name: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
 } as const;
 
 /** GTK 4 has no `gtk_window_is_minimized`: minimized state is tracked in JS. */

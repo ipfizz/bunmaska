@@ -197,7 +197,7 @@ await win.webContents.removeInsertedCSS(key);
 Returns `Promise<Buffer>` - renders the current page to a PDF and resolves to its bytes. _macOS and Linux._ The two differ, and neither matches Electron's paginated output yet:
 
 - **macOS** returns **one page** as tall as the whole document, drawn with screen styles: no `@media print`, no page breaks, and backgrounds always print. A long invoice comes out as a single tall page.
-- **Linux** prints through WebKitGTK to a temporary PDF file, paginated with print styles, and reads the bytes back.
+- **Linux** prints through WebKitGTK and GTK's file printer to a temporary PDF file, paginated with print styles, and reads the bytes back. A failed print rejects with WebKit's error.
 
 On Windows it is **engine-blocked**: the WinCairo WebKit2 C API exposes no PDF sink (confirmed by parsing the DLL exports), so it rejects there. Takes no options object (no page size, margins, etc. yet).
 

@@ -43,6 +43,11 @@ export const GOBJECT_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.cstring, FFIType.pointer, FFIType.pointer],
     returns: FFIType.void,
   },
+  // (GTypeInstance*) -> const gchar* (static, never freed): G_OBJECT_TYPE_NAME.
+  g_type_name_from_instance: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
 } as const;
 
 export const loadGObjectFFI = libraryAccessor('linux', 'loadGObjectFFI()', () =>
