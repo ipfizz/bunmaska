@@ -11,7 +11,7 @@ export type BuildOptions = {
   readonly target?: BuildTarget;
   /** macOS code-signing identity; `-` is ad hoc, a Developer ID needs its cert in the keychain. */
   readonly sign?: string;
-  /** Notarize the macOS .app (needs APPLE_ID, TEAM_ID, BUNMASKA_NOTARIZE_PASSWORD). */
+  /** Notarize the macOS .app (a keychain profile or an App Store Connect key; see notarize.ts). */
   readonly notarize?: boolean;
   readonly dmg?: boolean;
   readonly channel?: string;
