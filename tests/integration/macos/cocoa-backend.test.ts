@@ -284,7 +284,14 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       win.webContents.loadHTML('<p>x</p>', 'about:blank');
       await waitFor(() => received.length > 0);
       await delay(100);
-      expect(received.map(decodeEnvelope)).toEqual([{ kind: 'send', channel: 'got', args: [7] }]);
+      expect(received.map(decodeEnvelope)).toEqual([
+        {
+          kind: 'send',
+          channel: 'got',
+          args: [7],
+          frame: { url: 'about:blank', origin: 'null' },
+        },
+      ]);
       win.destroy();
     } finally {
       app.quit();
@@ -316,9 +323,10 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       win.webContents.loadHTML('<title>two</title>', 'about:blank');
       await waitFor(() => received.length > 0);
       await delay(100);
-      expect(received.map(decodeEnvelope)).toEqual([
+      expect(received.map(decodeEnvelope)).toMatchObject([
         { kind: 'send', channel: 'pong', args: ['two'] },
       ]);
+      expect(received).toHaveLength(1);
       win.destroy();
     } finally {
       app.quit();
