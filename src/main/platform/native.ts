@@ -54,6 +54,14 @@ export type NativeNavigationEvent =
       readonly errorDescription: string;
     };
 
+/** A page asking for something the engine gates, in Electron's permission names. */
+export type NativePermissionRequest = {
+  readonly permission: 'media';
+  readonly requestingUrl: string;
+  readonly isMainFrame: boolean;
+  readonly mediaTypes?: ReadonlyArray<'video' | 'audio'>;
+};
+
 export type MouseButton = 'left' | 'middle' | 'right';
 
 /** Electron's `MouseInputEvent` subset; logical pixels from the web view's top-left. */
@@ -121,6 +129,16 @@ export interface NativeWebContents {
   onNavigation(callback: (event: NativeNavigationEvent) => void): void;
   /** Gets the URL of a `window.open`; the popup is always blocked. Windows never calls it. */
   setWindowOpenHandler(callback: (url: string) => void): void;
+  /**
+   * The engine asks before granting a page a permission; `decide` runs once, and `undefined`
+   * keeps the engine's own answer. Optional: macOS asks for the camera and microphone only.
+   */
+  onPermissionRequest?(
+    callback: (
+      request: NativePermissionRequest,
+      decide: (granted: boolean | undefined) => void,
+    ) => void,
+  ): void;
 }
 
 /**

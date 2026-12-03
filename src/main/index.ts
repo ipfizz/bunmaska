@@ -53,7 +53,15 @@ export {
 export { type SafeStorage, safeStorage } from './api/safe-storage';
 export { type Display, screen, type Size } from './api/screen';
 export type { Cookie, CookieFilter, CookieSetDetails } from '../common/cookie-util';
-export { Cookies, Session, session } from './api/session';
+export {
+  Cookies,
+  type Permission,
+  type PermissionCheckHandler,
+  type PermissionRequestDetails,
+  type PermissionRequestHandler,
+  Session,
+  session,
+} from './api/session';
 export { shell, type Shell } from './api/shell';
 export { Tray } from './api/tray';
 export type { KeyboardInputEvent, MouseInputEvent, NativeInputEvent } from './platform/native';

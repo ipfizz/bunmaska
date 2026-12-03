@@ -41,6 +41,26 @@ Returns the default session for `''`, as Electron does. Any other partition thro
 
 A `Session` is not constructed directly - you reach it through `session.defaultSession`. It carries the cookie store, the User-Agent override, and the data-clearing call. It is an `EventEmitter`, as in Electron, though it emits no events yet.
 
+### `ses.setPermissionRequestHandler(handler)`
+
+* `handler` Function | null - `(webContents, permission, callback, details)`, as in Electron. Call `callback(granted)` once, now or later; `details` has `requestingUrl`, `isMainFrame` and, for `media`, `mediaTypes`.
+
+Bunmaska consults it where the engine asks before granting: on _macOS_ (12 or later) that is the camera and microphone (`'media'`). Without a handler, or after `setPermissionRequestHandler(null)`, WebKit shows its own prompt. A handler that throws denies the request, and the error is reported like any uncaught exception.
+
+Linux and Windows engines don't ask the app: WebKitGTK denies what it is not told to allow, and WinCairo decides on its own. There, creating a window while a handler is set logs a one-time warning that it goes unheard.
+
+```ts
+import { session } from 'bunmaska';
+
+session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+  callback(permission === 'media');
+});
+```
+
+### `ses.setPermissionCheckHandler(handler)`
+
+Accepted, but never called: WebKit answers permission checks (`navigator.permissions.query`) itself. Setting one logs a one-time warning.
+
 ### `ses.webRequest` _Readonly_
 
 Reading it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. WebKit offers no request interception, and a filter or header hook that silently did nothing would leave the app exposed. For the common Content-Security-Policy header, use a `<meta http-equiv="Content-Security-Policy">` tag in your page instead.
@@ -170,7 +190,7 @@ The default session is deliberately minimal right now. Compared to Electron's `s
 - **Cache (`ses.getCacheSize()`, `ses.clearCache()`)** - no granular cache inspection or HTTP-cache-only clear (use `clearStorageData()`, which clears everything on macOS and Linux and cookies + fetch caches on Windows).
 - **Proxy (`ses.setProxy()`, `ses.resolveProxy()`, `ses.forceReloadProxyConfig()`)** - no proxy configuration.
 - **Network interception (`ses.webRequest`, `ses.protocol`, `ses.fetch()`)** - no request interception (`webRequest` throws), per-session protocols, or main-process fetch.
-- **Permissions (`ses.setPermissionRequestHandler()`, `ses.setPermissionCheckHandler()`, `ses.setDisplayMediaRequestHandler()`)** - no permission plumbing.
+- **Permissions** - `setPermissionRequestHandler` is consulted for the camera and microphone on macOS only, and `setPermissionCheckHandler` never (see above); there is no `setDisplayMediaRequestHandler()`.
 - **Device access (`ses.setDevicePermissionHandler()`, `ses.setBluetoothPairingHandler()`, `select-hid-device` / `select-serial-port` / `select-usb-device` events)** - not present.
 - **Downloads (`ses.downloadURL()`, `ses.setDownloadPath()`, the `will-download` event)** - no download management.
 - **Networking knobs (`ses.enableNetworkEmulation()`, `ses.setCertificateVerifyProc()`, `ses.setSSLConfig()`, `ses.resolveHost()`, `ses.allowNTLMCredentialsForDomains()`, `ses.preconnect()`, `ses.closeAllConnections()`)** - none implemented.

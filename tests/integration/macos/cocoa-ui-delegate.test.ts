@@ -1,6 +1,7 @@
-import { FFIType } from 'bun:ffi';
+import { dlopen, FFIType } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
+import type { NativePermissionRequest } from '../../../src/main/platform/native';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { type BlockArg, makeOneShotBlock } from '../../../src/main/platform/macos/cocoa-block';
 import { nsString } from '../../../src/main/platform/macos/cocoa-foundation';
@@ -15,7 +16,7 @@ import {
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { defineObjcClass } from '../../../src/main/platform/macos/cocoa-runtime-class';
 import { createUIDelegate } from '../../../src/main/platform/macos/cocoa-ui-delegate';
-import type { Handle } from '../../../src/main/platform/macos/objc';
+import { type Handle, LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
 
 let request: Handle = 0n;
 let actionClass: Handle | undefined;
@@ -36,6 +37,39 @@ const navigationAction = (url: string): Handle => {
   return rt.msgSend(rt.msgSend(actionClass, rt.selectors.get('alloc')), rt.selectors.get('init'));
 };
 
+let frameRequest: Handle = 0n;
+let frameClass: Handle | undefined;
+
+/** A stand-in main-frame `WKFrameInfo` whose `-request` targets `url`. */
+const frameInfo = (url: string): Handle => {
+  const rt = cocoa();
+  frameClass ??= defineObjcClass('BunmaskaTestFrameInfo', 'NSObject', [
+    {
+      selector: 'request',
+      typeEncoding: '@@:',
+      args: [],
+      returns: 'object',
+      impl: () => frameRequest,
+    },
+    { selector: 'isMainFrame', typeEncoding: 'c@:', args: [], returns: 'bool', impl: () => 1 },
+  ]);
+  const nsUrl = msgSendPtr(
+    rt.classes.get('NSURL'),
+    rt.selectors.get('URLWithString:'),
+    nsString(url),
+  );
+  frameRequest = msgSendPtr(
+    rt.classes.get('NSURLRequest'),
+    rt.selectors.get('requestWithURL:'),
+    nsUrl,
+  );
+  rt.msgSend(frameRequest, rt.selectors.get('retain'));
+  return rt.msgSend(rt.msgSend(frameClass, rt.selectors.get('alloc')), rt.selectors.get('init'));
+};
+
+const MEDIA =
+  'webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:';
+
 const ALERT = 'webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:';
 const CONFIRM = 'webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:';
 const OPEN = 'webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:';
@@ -43,7 +77,10 @@ const OPEN = 'webView:runOpenPanelWithParameters:initiatedByFrame:completionHand
 /** Send a panel selector with a completion block; resolves with the block's argument. */
 const runPanel = (selector: string, webView: Handle, argTypes: FFIType[]): Promise<BlockArg> =>
   new Promise((resolve) => {
-    const delegate = createUIDelegate(() => undefined);
+    const delegate = createUIDelegate({
+      onWindowOpen: () => undefined,
+      onPermissionRequest: (_request, decide) => decide(undefined),
+    });
     const done = makeOneShotBlock((arg = null) => resolve(arg), argTypes);
     const sel = cocoa().selectors.get(selector);
     // The second argument is the message NSString, or the WKOpenPanelParameters (nil here).
@@ -128,9 +165,54 @@ if (currentPlatform() === 'macos') {
       }
     });
 
+    test("a camera request asks the app's handler, and its answer is WebKit's decision", async () => {
+      const send = dlopen(LIBOBJC_PATH, {
+        objc_msgSend: { args: Array(7).fill(FFIType.u64), returns: FFIType.void },
+      });
+      const asked: NativePermissionRequest[] = [];
+      const delegate = createUIDelegate({
+        onWindowOpen: () => undefined,
+        onPermissionRequest: (request, decide) => {
+          asked.push(request);
+          decide(false);
+        },
+      });
+      try {
+        const decision = new Promise<BlockArg>((resolve) => {
+          const block = makeOneShotBlock((arg = null) => resolve(arg), [FFIType.i64]);
+          const frame = frameInfo('https://example.com/call');
+          send.symbols.objc_msgSend(
+            delegate.handle,
+            cocoa().selectors.get(MEDIA),
+            0n,
+            0n,
+            frame,
+            0n,
+            block,
+          );
+        });
+        // WKPermissionDecisionDeny.
+        expect(Number(await withDeadline(decision, 2000))).toBe(2);
+        expect(asked).toEqual([
+          {
+            permission: 'media',
+            requestingUrl: 'https://example.com/call',
+            isMainFrame: true,
+            mediaTypes: ['video'],
+          },
+        ]);
+      } finally {
+        delegate.destroy();
+        send.close();
+      }
+    });
+
     test('window.open hands the target URL to the handler and creates no child view', () => {
       const seen: string[] = [];
-      const delegate = createUIDelegate((url) => seen.push(url));
+      const delegate = createUIDelegate({
+        onWindowOpen: (url) => seen.push(url),
+        onPermissionRequest: (_request, decide) => decide(undefined),
+      });
       const created = msgSendPtr4(
         delegate.handle,
         cocoa().selectors.get(

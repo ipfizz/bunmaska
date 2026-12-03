@@ -22,6 +22,14 @@ const MEMBER_SHIMS = {
     'every window shows the application menu (Menu.setApplicationMenu), never one of its own',
   ],
   'crashReporter.start': ['inert', 'Bunmaska collects no crash reports'],
+  'session.setPermissionRequestHandler': [
+    'inert',
+    "this platform's engine decides permissions itself and never asks the app",
+  ],
+  'session.setPermissionCheckHandler': [
+    'inert',
+    'WebKit answers permission checks itself and never asks the app',
+  ],
   'protocol.registerSchemesAsPrivileged': [
     'inert',
     "custom schemes keep WebKit's default privileges",

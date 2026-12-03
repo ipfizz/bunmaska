@@ -340,6 +340,8 @@ On every OS:
 
 There is one session, `session.defaultSession`. `fromPartition('')` returns it; any other partition throws rather than share its cookies, and `fromPath` is not implemented. Reading `session.webRequest` throws too: WebKit has no request interception, so set a Content-Security-Policy with a `<meta>` tag instead.
 
+- **Permissions:** `setPermissionRequestHandler` decides camera and microphone requests on macOS; without one, WebKit prompts. On Linux and Windows the engine never asks the app (WebKitGTK denies by default), so the handler goes unheard and Bunmaska logs that once. `setPermissionCheckHandler` is accepted and never called.
+
 - **Every OS:** `setUserAgent` sets the User-Agent for windows created after the call. Use `webContents.setUserAgent` for a window that already exists. `getUserAgent()` returns `''` until you set one, where Electron returns the default.
 - **macOS and Linux:** `cookies.get`, `set` and `remove` work, matching cookies the way browsers do (RFC 6265).
   - `httpOnly` and `secure` are kept.

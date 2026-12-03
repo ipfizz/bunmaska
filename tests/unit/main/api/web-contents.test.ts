@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
+import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { fileURLToPath } from 'node:url';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
+import { decidePermissionRequest, session } from '../../../../src/main/api/session';
 import {
   markWebContentsDestroyed,
   resetWebContentsIdsForTesting,
@@ -10,8 +12,10 @@ import {
 } from '../../../../src/main/api/web-contents';
 import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
 import { decodeEnvelope, encodeEnvelope } from '../../../../src/main/ipc/ipc-protocol';
+import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
 import type {
   NativeNavigationEvent,
+  NativePermissionRequest,
   NativeWebContents,
 } from '../../../../src/main/platform/native';
 import { appEnvironmentAt } from '../../../helpers/app-env';
@@ -645,5 +649,102 @@ describe('WebContents navigation', () => {
     expect(calls).toEqual(['reload', 'goBack', 'goForward']);
     expect(wc.canGoBack()).toBe(true);
     expect(wc.canGoForward()).toBe(false);
+  });
+});
+
+describe('session permission handlers', () => {
+  type Decide = (granted: boolean | undefined) => void;
+  type Ask = (request: NativePermissionRequest, decide: Decide) => void;
+
+  /** A web contents whose engine asks before granting a permission; returns that ask. */
+  const contentsThatAsks = (): { contents: WebContents; ask: Ask } => {
+    let ask: Ask | undefined;
+    const contents = new WebContents({
+      ...makeFakeNative().native,
+      onPermissionRequest: (callback) => {
+        ask = callback;
+      },
+    });
+    return { contents, ask: (request, decide) => ask?.(request, decide) };
+  };
+
+  const camera: NativePermissionRequest = {
+    permission: 'media',
+    mediaTypes: ['video'],
+    requestingUrl: 'https://example.com/call',
+    isMainFrame: true,
+  };
+
+  afterEach(() => session.defaultSession.setPermissionRequestHandler(null));
+
+  test('a web view whose engine never asks warns once that the handler goes unheard', () => {
+    const records: string[] = [];
+    setLogSink((record) => records.push(record.message));
+    try {
+      session.defaultSession.setPermissionRequestHandler(() => undefined);
+      new WebContents(makeFakeNative().native);
+      new WebContents(makeFakeNative().native);
+      expect(
+        records.filter((m) => m.startsWith('session.setPermissionRequestHandler()')),
+      ).toHaveLength(1);
+    } finally {
+      resetLogger();
+      resetInertWarningsForTesting();
+    }
+  });
+
+  test("without a handler the engine keeps its own answer (WebKit's prompt)", () => {
+    const decisions: (boolean | undefined)[] = [];
+    contentsThatAsks().ask(camera, (granted) => decisions.push(granted));
+    expect(decisions).toEqual([undefined]);
+  });
+
+  test("the handler decides, given the web contents, the permission and Electron's details", () => {
+    const { contents, ask } = contentsThatAsks();
+    const calls: unknown[][] = [];
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      calls.push([wc, permission, details]);
+      callback(false);
+    });
+    const decisions: (boolean | undefined)[] = [];
+    ask(camera, (granted) => decisions.push(granted));
+    expect(decisions).toEqual([false]);
+    expect(calls).toEqual([
+      [
+        contents,
+        'media',
+        { requestingUrl: 'https://example.com/call', isMainFrame: true, mediaTypes: ['video'] },
+      ],
+    ]);
+  });
+
+  test('a later answer still decides, once', () => {
+    const { ask } = contentsThatAsks();
+    let answer: ((granted: boolean) => void) | undefined;
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
+      answer = callback;
+    });
+    const decisions: (boolean | undefined)[] = [];
+    ask(camera, (granted) => decisions.push(granted));
+    answer?.(true);
+    answer?.(false);
+    expect(decisions).toEqual([true]);
+  });
+
+  test('a throwing handler denies, and its error is reported', () => {
+    const { contents } = contentsThatAsks();
+    session.defaultSession.setPermissionRequestHandler(() => {
+      throw new Error('handler bug');
+    });
+    const decisions: (boolean | undefined)[] = [];
+    const errors: unknown[] = [];
+    decidePermissionRequest(
+      contents,
+      camera,
+      (granted) => decisions.push(granted),
+      (error) => errors.push(error),
+    );
+    expect(decisions).toEqual([false]);
+    expect(errors).toMatchObject([{ message: 'handler bug' }]);
   });
 });

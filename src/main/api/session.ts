@@ -1,7 +1,8 @@
 // No BrowserWindow import: windows read the session at construction (a cycle otherwise).
 import { EventEmitter } from 'node:events';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../common/errors';
-import { unsupportedMember } from '../member-shims';
+import { reportCallbackError } from '../../common/report-error';
+import { unsupportedMember, warnInert } from '../member-shims';
 import { service } from '../platform/index';
 import { ensureNativeStarted } from '../bootstrap';
 import {
@@ -10,7 +11,9 @@ import {
   type CookieSetDetails,
   cookieFromSetDetails,
 } from '../../common/cookie-util';
+import type { NativePermissionRequest } from '../platform/native';
 import type { SessionBackend } from '../platform/services';
+import type { WebContents } from './web-contents';
 
 const { get: getBackend, setForTesting } = service('session');
 
@@ -66,6 +69,51 @@ export class Cookies extends EventEmitter {
   }
 }
 
+/** Electron's permission names. */
+export type Permission =
+  | 'clipboard-read'
+  | 'clipboard-sanitized-write'
+  | 'display-capture'
+  | 'fullscreen'
+  | 'geolocation'
+  | 'idle-detection'
+  | 'media'
+  | 'mediaKeySystem'
+  | 'midi'
+  | 'midiSysex'
+  | 'notifications'
+  | 'pointerLock'
+  | 'keyboardLock'
+  | 'openExternal'
+  | 'speaker-selection'
+  | 'storage-access'
+  | 'top-level-storage-access'
+  | 'window-management'
+  | 'unknown'
+  | 'fileSystem';
+
+export type PermissionRequestDetails = {
+  readonly requestingUrl: string;
+  readonly isMainFrame: boolean;
+  readonly mediaTypes?: ReadonlyArray<'video' | 'audio'>;
+};
+
+export type PermissionRequestHandler = (
+  webContents: WebContents,
+  permission: Permission,
+  callback: (permissionGranted: boolean) => void,
+  details: PermissionRequestDetails,
+) => void;
+
+export type PermissionCheckHandler = (
+  webContents: WebContents | null,
+  permission: Permission,
+  requestingOrigin: string,
+  details: Readonly<Record<string, unknown>>,
+) => boolean;
+
+const requestHandlers = new WeakMap<Session, PermissionRequestHandler>();
+
 // Filled by Session's static block, so the test reset is no public member.
 let resetUserAgent: (target: Session) => void;
 
@@ -107,6 +155,22 @@ export class Session extends EventEmitter {
     return getBackend().clearStorageData();
   }
 
+  /** Consulted where the engine asks first: macOS camera and microphone. `null` restores its prompt. */
+  setPermissionRequestHandler(handler: PermissionRequestHandler | null): void {
+    if (handler === null) {
+      requestHandlers.delete(this);
+    } else {
+      requestHandlers.set(this, handler);
+    }
+  }
+
+  /** Accepted, but never called: WebKit answers permission checks itself (warned once). */
+  setPermissionCheckHandler(handler: PermissionCheckHandler | null): void {
+    if (handler !== null) {
+      warnInert('session.setPermissionCheckHandler');
+    }
+  }
+
   /** Throws: WebKit has no request interception, and a security hook must never silently do nothing. */
   get webRequest(): never {
     throw unsupportedMember('session.webRequest');
@@ -115,6 +179,41 @@ export class Session extends EventEmitter {
 
 /** @internal */
 export const resetSessionForTesting = (target: Session): void => resetUserAgent(target);
+
+/** A web view whose engine never asks: warn once that the app's handler goes unheard. */
+export const notePermissionsUnasked = (target: Session): void => {
+  if (requestHandlers.has(target)) {
+    warnInert('session.setPermissionRequestHandler');
+  }
+};
+
+/** An engine's permission prompt, routed through the app's handler; without one the engine decides. */
+export const decidePermissionRequest = (
+  contents: WebContents,
+  request: NativePermissionRequest,
+  decide: (granted: boolean | undefined) => void,
+  onHandlerError: (error: unknown) => void = reportCallbackError,
+): void => {
+  const handler = requestHandlers.get(contents.session);
+  if (handler === undefined) {
+    decide(undefined);
+    return;
+  }
+  let answered = false;
+  const answer = (granted: boolean): void => {
+    if (!answered) {
+      answered = true;
+      decide(granted === true);
+    }
+  };
+  const { permission, ...details } = request;
+  try {
+    handler(contents, permission, answer, details);
+  } catch (error) {
+    answer(false);
+    onHandlerError(error);
+  }
+};
 
 const defaultSession = new Session();
 

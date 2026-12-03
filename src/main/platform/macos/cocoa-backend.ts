@@ -10,6 +10,7 @@ import type {
   NativeAppKit,
   NativeApplication,
   NativeNavigationEvent,
+  NativePermissionRequest,
   NativeProtocol,
   NativeWebContents,
   NativeWindow,
@@ -235,6 +236,9 @@ class MacOSWebContents implements NativeWebContents {
   readonly #envelopeListeners = new Listeners<string>();
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   #windowOpenCallback: ((url: string) => void) | undefined;
+  #permissionCallback:
+    | ((request: NativePermissionRequest, decide: (granted: boolean | undefined) => void) => void)
+    | undefined;
   readonly #pendingExecs = new Map<number, PendingExec>();
   #nextExecId = 1;
   #destroyed = false;
@@ -303,6 +307,18 @@ class MacOSWebContents implements NativeWebContents {
   /** @internal Called by the UI delegate when the page requests a new window. */
   deliverWindowOpen(url: string): void {
     this.#windowOpenCallback?.(url);
+  }
+
+  /** @internal Called by the UI delegate; WebKit decides when nothing listens. */
+  deliverPermissionRequest(
+    request: NativePermissionRequest,
+    decide: (granted: boolean | undefined) => void,
+  ): void {
+    if (this.#permissionCallback === undefined) {
+      decide(undefined);
+    } else {
+      this.#permissionCallback(request, decide);
+    }
   }
 
   loadURL(url: string): void {
@@ -520,6 +536,15 @@ class MacOSWebContents implements NativeWebContents {
 
   setWindowOpenHandler(callback: (url: string) => void): void {
     this.#windowOpenCallback = callback;
+  }
+
+  onPermissionRequest(
+    callback: (
+      request: NativePermissionRequest,
+      decide: (granted: boolean | undefined) => void,
+    ) => void,
+  ): void {
+    this.#permissionCallback = callback;
   }
 }
 
@@ -924,7 +949,13 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
   msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
 
   // window.open and target=_blank go to the JS handler; nil means no child view.
-  const uiDelegate = createUIDelegate((url) => contents?.deliverWindowOpen(url));
+  const uiDelegate = createUIDelegate({
+    onWindowOpen: (url) => contents?.deliverWindowOpen(url),
+    onPermissionRequest: (request, decide) =>
+      contents === undefined
+        ? decide(undefined)
+        : contents.deliverPermissionRequest(request, decide),
+  });
   msgSendPtr(webview, rt.selectors.get('setUIDelegate:'), uiDelegate.handle);
 
   msgSendPtr(window, rt.selectors.get('setContentView:'), webview);

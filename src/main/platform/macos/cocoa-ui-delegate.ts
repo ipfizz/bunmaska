@@ -1,4 +1,5 @@
 import { CFunction, FFIType, read } from 'bun:ffi';
+import type { NativePermissionRequest } from '../native';
 import { dlopen } from '../dlopen';
 import { libraryAccessor } from '../library-accessor';
 import { makeOneShotBlock } from './cocoa-block';
@@ -10,15 +11,36 @@ import { defineObjcClass } from './cocoa-runtime-class';
 import { type Handle, ptrIn } from './objc';
 
 /**
- * Bridges `WKUIDelegate` to JS (D026): window.open, alert, confirm and `<input type=file>`.
- * `prompt()` stays unimplemented, so WebKit returns null, matching Electron's unsupported prompt.
+ * Bridges `WKUIDelegate` to JS (D026): window.open, alert, confirm, `<input type=file>` and the
+ * camera/microphone permission. `prompt()` stays unimplemented, so WebKit returns null, matching
+ * Electron's unsupported prompt.
  */
 
 const NS_MODAL_RESPONSE_CANCEL = 0n;
 const NS_MODAL_RESPONSE_OK = 1n;
 const NS_ALERT_FIRST_BUTTON_RETURN = 1000n;
 
-const registry = new Map<Handle, (url: string) => void>();
+/** `WKPermissionDecision`: Prompt keeps WebKit's own dialog. */
+const WK_PERMISSION_PROMPT = 0;
+const WK_PERMISSION_GRANT = 1;
+const WK_PERMISSION_DENY = 2;
+
+/** `WKMediaCaptureType`: camera, microphone, both. */
+const MEDIA_TYPES: ReadonlyArray<ReadonlyArray<'video' | 'audio'>> = [
+  ['video'],
+  ['audio'],
+  ['video', 'audio'],
+];
+
+export type UIDelegateCallbacks = {
+  readonly onWindowOpen: (url: string) => void;
+  readonly onPermissionRequest: (
+    request: NativePermissionRequest,
+    decide: (granted: boolean | undefined) => void,
+  ) => void;
+};
+
+const registry = new Map<Handle, UIDelegateCallbacks>();
 
 let delegateClass: Handle | undefined;
 
@@ -97,7 +119,7 @@ const ensureDelegateClass = (): Handle => {
       args: ['object', 'object', 'object', 'object'],
       returns: 'object',
       impl: (self, _cmd, _webView, _config, navigationAction) => {
-        const handler = registry.get(self);
+        const handler = registry.get(self)?.onWindowOpen;
         if (handler !== undefined) {
           const rt = cocoa();
           const request = rt.msgSend(navigationAction, rt.selectors.get('request'));
@@ -155,6 +177,43 @@ const ensureDelegateClass = (): Handle => {
         );
       },
     },
+    {
+      // macOS 12+. The capture type is an NSInteger, read through the u64 slot.
+      selector:
+        'webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:',
+      typeEncoding: 'v@:@@@q@?',
+      args: ['object', 'object', 'object', 'object', 'object'],
+      impl: (self, _cmd, _webView, _origin, frame, type, decisionHandler) => {
+        const reply = holdReply(decisionHandler, [FFIType.i64]);
+        const ask = registry.get(self)?.onPermissionRequest;
+        if (ask === undefined) {
+          reply(WK_PERMISSION_PROMPT);
+          return;
+        }
+        const rt = cocoa();
+        const request = rt.msgSend(frame, rt.selectors.get('request'));
+        const url = request === 0n ? 0n : rt.msgSend(request, rt.selectors.get('URL'));
+        ask(
+          {
+            permission: 'media',
+            requestingUrl:
+              url === 0n
+                ? ''
+                : nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))),
+            isMainFrame: msgSendReturnsU8(frame, rt.selectors.get('isMainFrame')) === 1,
+            mediaTypes: MEDIA_TYPES[Number(type)] ?? ['video', 'audio'],
+          },
+          (granted) =>
+            reply(
+              granted === undefined
+                ? WK_PERMISSION_PROMPT
+                : granted
+                  ? WK_PERMISSION_GRANT
+                  : WK_PERMISSION_DENY,
+            ),
+        );
+      },
+    },
   ]);
   return delegateClass;
 };
@@ -166,12 +225,12 @@ export type UIDelegate = {
   readonly destroy: () => void;
 };
 
-/** Create a `WKUIDelegate` whose window-open requests call `onWindowOpen(url)`. */
-export const createUIDelegate = (onWindowOpen: (url: string) => void): UIDelegate => {
+/** Create a `WKUIDelegate` that hands window-open and permission requests to `callbacks`. */
+export const createUIDelegate = (callbacks: UIDelegateCallbacks): UIDelegate => {
   const rt = cocoa();
   const cls = ensureDelegateClass();
   const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
-  registry.set(handle, onWindowOpen);
+  registry.set(handle, callbacks);
   return {
     handle,
     destroy: () => {
