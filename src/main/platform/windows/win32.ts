@@ -23,22 +23,36 @@ export const readRect = (pointer: Pointer, offset: number): Rect => {
 
 const WNDCLASSEXW_SIZE = 80;
 
+/** `HBRUSH (COLOR_WINDOW + 1)`: the system window colour, so an exposed area is never garbage. */
+export const WINDOW_COLOR_BRUSH = 6n;
+
+/** A class's optional handles; each 0 (none) by default. */
+export type WindowClassHandles = {
+  readonly cursor?: bigint;
+  readonly background?: bigint;
+  readonly icon?: bigint;
+  readonly smallIcon?: bigint;
+};
+
 /** Register a window class, throwing `FFIError` on failure; the name is copied into an atom. */
 export const registerWindowClass = (
   user32: { readonly RegisterClassExW: (wc: Pointer) => number },
   name: string,
   wndProc: bigint,
   hInstance: bigint,
-  hCursor = 0n,
+  handles: WindowClassHandles = {},
 ): void => {
   const wc = new Uint8Array(WNDCLASSEXW_SIZE);
   const dv = new DataView(wc.buffer);
   dv.setUint32(0, WNDCLASSEXW_SIZE, true); // cbSize
   dv.setBigUint64(8, wndProc, true); // lpfnWndProc
   dv.setBigUint64(24, hInstance, true); // hInstance
-  dv.setBigUint64(40, hCursor, true); // hCursor
+  dv.setBigUint64(32, handles.icon ?? 0n, true); // hIcon
+  dv.setBigUint64(40, handles.cursor ?? 0n, true); // hCursor
+  dv.setBigUint64(48, handles.background ?? 0n, true); // hbrBackground
   const className = wstr(name);
   dv.setBigUint64(64, BigInt(ptr(className)), true); // lpszClassName
+  dv.setBigUint64(72, handles.smallIcon ?? 0n, true); // hIconSm
   if (user32.RegisterClassExW(ptr(wc)) === 0) {
     throw new FFIError(`RegisterClassExW failed for ${name}`);
   }

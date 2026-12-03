@@ -4,7 +4,7 @@ import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { cstr } from '../cstr';
 import type { Rect, WindowEventType } from '../native';
-import { readRect, registerWindowClass, wstr } from './win32';
+import { readRect, registerWindowClass, WINDOW_COLOR_BRUSH, wstr } from './win32';
 import { loadKernel32, loadOle32, loadUser32 } from './win32-ffi';
 import { monitorRectsForWindow } from './windows-screen';
 import { showStateEvents } from './windows-window-state';
@@ -25,6 +25,8 @@ const IDC_ARROW = 32512;
 const WM_COMMAND = 0x0111;
 const WM_CLOSE = 0x0010;
 const WM_SETFOCUS = 0x0007;
+const WM_SIZE = 0x0005;
+const SIZE_MINIMIZED = 1n;
 const WM_GETMINMAXINFO = 0x0024;
 /** `MINMAXINFO` is five POINTs; ptMinTrackSize is the fourth (x@24, y@28). */
 const MINMAXINFO_SIZE = 40;
@@ -74,8 +76,10 @@ const ensureNativeWindowClass = (): bigint => {
     throw new FFIError('GetProcAddress(DefWindowProcW) failed');
   }
   const user32 = loadUser32().symbols;
-  const hCursor = user32.LoadCursorW(0n, BigInt(IDC_ARROW));
-  registerWindowClass(user32, NATIVE_WINDOW_CLASS_NAME, defWindowProc, hInstance, hCursor);
+  registerWindowClass(user32, NATIVE_WINDOW_CLASS_NAME, defWindowProc, hInstance, {
+    cursor: user32.LoadCursorW(0n, BigInt(IDC_ARROW)),
+    background: WINDOW_COLOR_BRUSH,
+  });
   classRegistered = true;
   return hInstance;
 };
@@ -110,14 +114,11 @@ const ensureFrameWindowClass = (): bigint => {
   if (frameWndProcPtr === null) {
     throw new FFIError('frame window: failed to allocate the WndProc trampoline');
   }
-  const hCursor = user32.symbols.LoadCursorW(0n, BigInt(IDC_ARROW));
-  registerWindowClass(
-    user32.symbols,
-    FRAME_WINDOW_CLASS_NAME,
-    BigInt(frameWndProcPtr),
-    hInstance,
-    hCursor,
-  );
+  // A brush paints what a drag-resize exposes before the view catches up.
+  registerWindowClass(user32.symbols, FRAME_WINDOW_CLASS_NAME, BigInt(frameWndProcPtr), hInstance, {
+    cursor: user32.symbols.LoadCursorW(0n, BigInt(IDC_ARROW)),
+    background: WINDOW_COLOR_BRUSH,
+  });
   frameClassRegistered = true;
   return hInstance;
 };
@@ -159,6 +160,9 @@ interface NativeWindowHandlers {
   readonly events: Map<WindowEventType, () => void>;
   /** Refits the hosted view; runs before the `resize` event. */
   resizeHook?: (width: number, height: number) => void;
+  /** The client size the view was last fitted to. */
+  viewWidth: number;
+  viewHeight: number;
   /** Minimum outer size in pixels; 0 leaves the system default. */
   minWidth: number;
   minHeight: number;
@@ -185,6 +189,8 @@ const newHandlers = (destroyOnClose: boolean): NativeWindowHandlers => ({
   events: new Map(),
   minWidth: 0,
   minHeight: 0,
+  viewWidth: 0,
+  viewHeight: 0,
   x: 0,
   y: 0,
   width: 0,
@@ -196,6 +202,15 @@ const newHandlers = (destroyOnClose: boolean): NativeWindowHandlers => ({
 });
 
 const windowRegistry = new Map<bigint, NativeWindowHandlers>();
+
+/** Fit the hosted view to a client size once per change: WM_SIZE and the poll both ask. */
+const refitView = (h: NativeWindowHandlers, width: number, height: number): void => {
+  if (width !== h.viewWidth || height !== h.viewHeight) {
+    h.viewWidth = width;
+    h.viewHeight = height;
+    h.resizeHook?.(width, height);
+  }
+};
 
 /** Frame-proc messages handled here; `false` falls through to `DefWindowProcW`. */
 const handleFrameMessage = (
@@ -211,6 +226,11 @@ const handleFrameMessage = (
       requestClose(hwnd, handlers);
     }
     return true;
+  }
+  // Inside a modal size loop too, where the pump's poll cannot run: the view follows the drag.
+  if (message === WM_SIZE && wParam !== SIZE_MINIMIZED && handlers !== undefined) {
+    refitView(handlers, Number(lParam & 0xffffn), Number((lParam >> 16n) & 0xffffn));
+    return false;
   }
   // DefWindowProc gives an activated frame the focus itself, and a frame's keystrokes are lost.
   if (message === WM_SETFOCUS && handlers?.focusTarget !== undefined) {
@@ -287,7 +307,7 @@ const commitClose = (hwnd: bigint, handlers: NativeWindowHandlers): void => {
 
 /** Fire the changed lifecycle events of every live window; `show`/`hide` fire from the window. */
 export const pollWindows = (): void => {
-  // ponytail: polled per tick, so modal move/size loops defer events to mouse-up; upgrade = WM_SIZE/WM_MOVE in the frame proc, after an engine run
+  // ponytail: polled per tick, so a modal move/size loop defers 'move'/'resize' to mouse-up (the view refits live on WM_SIZE); upgrade = emit them from WM_SIZE/WM_MOVE
   if (windowRegistry.size === 0) {
     return;
   }
@@ -314,7 +334,7 @@ export const pollWindows = (): void => {
       if (width !== h.width || height !== h.height) {
         h.width = width;
         h.height = height;
-        h.resizeHook?.(width, height);
+        refitView(h, width, height);
         h.events.get('resize')?.();
       }
       user32.symbols.GetWindowRect(hwnd, RECT);
@@ -399,6 +419,9 @@ export class NativeWin32Window {
     user32.symbols.GetClientRect(this.#hwnd, RECT);
     this.#handlers.width = rectAt(2);
     this.#handlers.height = rectAt(3);
+    // The view is created at this client size (windows-backend.ts).
+    this.#handlers.viewWidth = this.#handlers.width;
+    this.#handlers.viewHeight = this.#handlers.height;
     user32.symbols.GetWindowRect(this.#hwnd, RECT);
     this.#handlers.x = rectAt(0);
     this.#handlers.y = rectAt(1);
@@ -495,7 +518,7 @@ export class NativeWin32Window {
       const { width, height } = this.getClientSize();
       this.#handlers.width = width;
       this.#handlers.height = height;
-      this.#handlers.resizeHook?.(width, height);
+      refitView(this.#handlers, width, height);
     }
   }
 

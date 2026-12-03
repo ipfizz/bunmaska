@@ -53,7 +53,7 @@ describe('registerWindowClass', () => {
     return text;
   };
 
-  test('packs WNDCLASSEXW: cbSize, then proc@8, instance@24, cursor@40, name@64', () => {
+  test('packs WNDCLASSEXW: cbSize, proc@8, instance@24, icon@32, cursor@40, brush@48, name@64, small icon@72', () => {
     let packed: unknown[] = [];
     registerWindowClass(
       {
@@ -62,8 +62,11 @@ describe('registerWindowClass', () => {
             read.u32(wc, 0),
             read.u64(wc, 8),
             read.u64(wc, 24),
+            read.u64(wc, 32),
             read.u64(wc, 40),
+            read.u64(wc, 48),
             readWide(read.ptr(wc, 64) as Pointer),
+            read.u64(wc, 72),
           ];
           return 1;
         },
@@ -71,9 +74,18 @@ describe('registerWindowClass', () => {
       'BunmaskaTest',
       0x1111n,
       0x2222n,
-      0x3333n,
+      { cursor: 0x3333n, background: 0x4444n, icon: 0x5555n, smallIcon: 0x6666n },
     );
-    expect(packed).toEqual([80, 0x1111n, 0x2222n, 0x3333n, 'BunmaskaTest']);
+    expect(packed).toEqual([
+      80,
+      0x1111n,
+      0x2222n,
+      0x5555n,
+      0x3333n,
+      0x4444n,
+      'BunmaskaTest',
+      0x6666n,
+    ]);
   });
 
   test('throws FFIError when RegisterClassExW returns 0', () => {
