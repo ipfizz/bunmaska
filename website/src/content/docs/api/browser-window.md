@@ -412,7 +412,7 @@ While `hide` is `true` the menu bar stays hidden. Unlike Electron, Alt does not 
 
 Tries to close the window, routing through the same path as the user clicking the title-bar close button. A `close` listener may veto it via `event.preventDefault()`. If not vetoed, the `closed` event fires and the window is destroyed.
 
-The page's own `window.close()` closes its window the same way, so a `close` listener can veto it too (Electron closes without asking). WebKit allows it for a page opened by script or one with a single history entry. Windows ignores it for now.
+The page's own `window.close()` closes its window the same way, so a `close` listener can veto it too (Electron closes without asking). WebKit allows it for a page opened by script or one with a single history entry. On Windows this is unverified.
 
 ```ts
 win.on('close', (e) => {

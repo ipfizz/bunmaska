@@ -37,7 +37,7 @@ try {
 
 ## Warnings
 
-Some calls do not throw but tell you they did nothing useful - `openDevTools` on Windows, `setWindowOpenHandler` on Windows, a custom scheme Windows cannot serve. Those warnings (and errors Bunmaska catches for you, such as a failing `ipcMain.handle` handler) go to stderr, prefixed `[bunmaska:<module>]`. When a page says "logs a warning", that line is what it means.
+Some calls do not throw but tell you they did nothing useful - `openDevTools` on Windows, a popup the Blink engine refuses, a custom scheme Windows cannot serve. Those warnings (and errors Bunmaska catches for you, such as a failing `ipcMain.handle` handler) go to stderr, prefixed `[bunmaska:<module>]`. When a page says "logs a warning", that line is what it means.
 
 A packaged app started from Finder, the Dock or the Start menu has no terminal, so nobody sees stderr. Send the records to your own log with `setLogSink`, a Bunmaska extension; `setLogLevel('info')` lowers the threshold from the default `warn`:
 

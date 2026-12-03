@@ -294,9 +294,11 @@ Limits on Windows today: there are no modifier keys, so a `modifiers` array is i
 
 ### `contents.setWindowOpenHandler(handler)`
 
-* `handler` Function - receives `{ url }` and returns `{ action: 'allow' | 'deny', overrideBrowserWindowOptions? }`.
+* `handler` Function - receives `details` (`url`, `frameName`, `features`, `disposition`, `referrer`) and returns `{ action: 'allow' | 'deny', overrideBrowserWindowOptions?, outlivesOpener?, createWindow? }`.
 
-Sets the handler consulted when the page requests a new window (`window.open` / `target=_blank`). On macOS and Linux, `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view) and loads the URL. You can pass `overrideBrowserWindowOptions` to size or preload that window. There is no `did-create-window` event and no native parent/child relationship. On Windows the handler is not invoked yet: setting one logs a warning, and `window.open` is blocked (WinCairo has no `WKPageUIClient`).
+Called before the page's `window.open()`, a `target="_blank"` link or a `target="_blank"` form opens a window. `{ action: 'allow' }` opens a real popup in a new `BrowserWindow`, sized by the page's `features` and then by `overrideBrowserWindowOptions`. The page gets a working window object back and the popup keeps `window.opener`, so OAuth popups that post back to their opener work, and [`did-create-window`](#event-did-create-window) fires. The popup closes when its opener does, unless you return `outlivesOpener: true`. `createWindow(options)` replaces `new BrowserWindow`: build a `BrowserWindow` from `options` before it returns, and return its `webContents` (there is no `WebContentsView`). With no handler every window opens, as in Electron; anything but an `allow` object denies.
+
+Differences from Electron: `frameName` is always `''` (a named window is still reused), `features` holds only the size and position WebKit read, and only on macOS, so elsewhere the page cannot size its popup. `postBody` is never set, though a form's POST still reaches the popup. As in Electron, the popup runs no preload unless `overrideBrowserWindowOptions` names one. The [Blink engine](/docs/concepts/engine) refuses every popup, with a warning.
 
 ```ts
 import { shell } from 'bunmaska';
@@ -489,6 +491,20 @@ Returns:
 
 Emitted when the page's `<title>` or `document.title` changes. A page without a title emits nothing, where Electron names a `file:` page after its file. The window takes the title too; see [`BrowserWindow`'s event](/docs/api/browser-window#event-page-title-updated).
 
+### Event: 'did-create-window'
+
+Returns:
+
+* `window` BrowserWindow
+* `details` Object
+  * `url` string
+  * `frameName` string - always `''`.
+  * `options` BrowserWindowConstructorOptions - what the window was built with.
+  * `referrer` Referrer - the opener page's URL, with the policy `strict-origin-when-cross-origin`.
+  * `disposition` string - `foreground-tab`, `background-tab` or `new-window`.
+
+Emitted after the page's `window.open()`, a `target="_blank"` link or form opened a window, unless [`setWindowOpenHandler`](#contentssetwindowopenhandlerhandler) denied it or built it with `createWindow`.
+
 ### Event: 'destroyed'
 
 Emitted once the owning window has closed, right after its `closed` event. By then `isDestroyed()` is `true`, so this is where per-window subscriptions end:
@@ -524,7 +540,7 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **Page dialogs** - `alert()`, `confirm()` and `<input type="file">` open native sheets on macOS; `prompt()` returns `null` there, as it does in Electron. On Linux and Windows Bunmaska adds no handling of its own.
 - **Editing & clipboard commands** - `undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`/`replace`, `cut`-style menu wiring, `replaceMisspelling`.
 - **Media / audio** - `isAudioMuted` / `setAudioMuted`, `setBackgroundThrottling`, `getOSProcessId`, `getProcessId`.
-- **`setWindowOpenHandler` on Windows** - the handler is never called; `window.open` stays blocked. On macOS and Linux `{ action: 'allow' }` opens a sibling `BrowserWindow`. There is no `did-create-window` and no native parent/child view.
+- **Popups on Blink** - the Blink engine refuses every `window.open` popup, with a warning; the handler still sees each one.
 - **`capturePage` / `printToPDF` on Windows** - both are **engine-blocked**. `capturePage` and `printToPDF` work on macOS and Linux. The WinCairo WebKit2 C API exposes neither a PDF sink nor a UI-process snapshot.
 - **DevTools on Windows** - `openDevTools` logs a warning and does nothing. WinCairo does not export a verified inspector entry point.
 - **Zoom plumbing** - `setVisualZoomLevelLimits` does nothing, and there is no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`). `contents.session` is always `session.defaultSession`.

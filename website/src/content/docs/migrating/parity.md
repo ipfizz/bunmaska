@@ -99,21 +99,19 @@ On every OS, `BrowserWindow.fromWebContents` and `getFocusedWindow` work, and a 
 
 On Linux and Windows every window shows a copy of the application menu bar. `removeMenu()`, `setMenu(null)`, `setMenuBarVisibility()` and `autoHideMenuBar` hide it per window, though Alt does not bring an auto-hidden bar back, and there are no per-window menus: `setMenu(menu)` shows the application menu. On macOS these do nothing, as in Electron.
 
-Native parent, child and modal windows (`parent` / `modal` constructor options) are not implemented on any OS. `{ action: 'allow' }` from `setWindowOpenHandler` opens a sibling `BrowserWindow` on macOS and Linux; see [`webContents`](#webcontents-core). The [BrowserWindow page](/docs/api/browser-window#not-in-bunmaska-yet) lists the rest.
+Native parent, child and modal windows (`parent` / `modal` constructor options) are not implemented on any OS. A page's `window.open` popup is a `BrowserWindow` of its own that keeps `window.opener`; see [`webContents`](#webcontents-core). The [BrowserWindow page](/docs/api/browser-window#not-in-bunmaska-yet) lists the rest.
 
 ### `webContents` (core)
 
 Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do, with one gap: on Windows a script of several statements still needs `'unsafe-eval'` (one expression never does).
 
-`will-navigate` fires for a main-frame navigation the page starts and `event.preventDefault()` keeps the page, on every OS, so Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation) works. macOS and Blink ask before the request goes out; Linux and Windows as the load starts, stopping a refused page before it runs, and they also ask about history steps. `did-start-navigation`, `page-title-updated` and `destroyed` fire as in Electron, `did-fail-load` passes the URL that failed and Chromium's error codes, and `getURL()` is the committed URL, never one still loading. The page's `window.close()` closes its window on macOS and Linux (a `close` listener can veto it), not yet on Windows.
+`will-navigate` fires for a main-frame navigation the page starts and `event.preventDefault()` keeps the page, on every OS, so Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation) works. macOS and Blink ask before the request goes out; Linux and Windows as the load starts, stopping a refused page before it runs, and they also ask about history steps. `did-start-navigation`, `page-title-updated` and `destroyed` fire as in Electron, `did-fail-load` passes the URL that failed and Chromium's error codes, and `getURL()` is the committed URL, never one still loading. The page's `window.close()` closes its window (a `close` listener can veto it); on Windows that is unverified.
 
-On macOS and Linux, `setWindowOpenHandler` is called for `window.open` and `target="_blank"`. Returning `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view) and loads the URL. You can pass `overrideBrowserWindowOptions`. There is no `did-create-window` event. To send the URL to the browser instead, call `shell.openExternal(url)` and return `{ action: 'deny' }`.
+`setWindowOpenHandler` is called for `window.open()` and for `target="_blank"` links and forms, and with no handler every popup opens, as in Electron. `{ action: 'allow' }` opens a real popup: the page gets its window object back, the popup keeps `window.opener` (OAuth popups work), `did-create-window` fires, and the popup closes with its opener unless you return `outlivesOpener: true`. `frameName` is always `''`, and only on macOS can the page's `features` size the popup. Blink refuses every popup, with a warning, and on Windows popups are unverified. To send the URL to the browser instead, call `shell.openExternal(url)` and return `{ action: 'deny' }`.
 
 - **macOS:** `openDevTools()` opens the Web Inspector through a private WebKit API. If that API is missing, it logs a warning instead of throwing. `alert()`, `confirm()` and file inputs open native sheets. `prompt()` returns `null`, as in Electron.
 - **Linux:** `openDevTools()` opens the WebKitGTK inspector.
-- **Windows:** two gaps.
-  - `setWindowOpenHandler` is never called. Setting one logs a warning. So on Windows, `window.open` and `target="_blank"` links silently do nothing, and main never learns the URL. If your page has external links, catch the click in your preload and send the URL to main, which opens it with `shell.openExternal`.
-  - `openDevTools()` does nothing but log a warning. The WinCairo inspector is not wired up yet.
+- **Windows:** `openDevTools()` does nothing but log a warning. The WinCairo inspector is not wired up yet.
 - **Linux and Windows:** Bunmaska adds no handling of its own for `alert()`, `confirm()`, `prompt()` and file inputs. What happens is whatever that WebKit build does by default, and we haven't documented it per OS yet. Test them there, or have main show a [`dialog`](#dialog) over IPC when you need a predictable result.
 
 ### `webContents.printToPDF`
@@ -439,7 +437,7 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 
 **Windows**
 
-- The `setWindowOpenHandler` callback, and the page's `window.close()` (both need WebKit's UI client).
+- A test of `window.open` popups and the page's `window.close()`.
 - DevTools (engine-blocked: no verified WinCairo inspector symbol).
 - Live dark-mode changes in `nativeTheme`.
 - Menu keyboard shortcuts.
@@ -471,7 +469,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`safeStorage` has no plaintext fallback**, and its blobs are Bunmaska's own format, so Electron can't read them.
 - **`autoUpdater` doesn't download on its own.** You call `downloadUpdate()`, and `before-quit-for-update` is not emitted.
 - **`MenuItem` properties are read-only** after construction, except `checked`.
-- **`setWindowOpenHandler` `{ action: 'allow' }` opens a sibling `BrowserWindow`**, not a native child view, and only on macOS and Linux.
+- **A `setWindowOpenHandler` handler always gets `frameName: ''`**, `features` only on macOS, and no `postBody`. Blink refuses every popup.
 - **A cancelled load still emits `did-fail-load` with `-3`**, where Electron emits only `did-fail-provisional-load`. There is no `will-redirect`.
 - **`ready-to-show` fires when the first page's document is ready**, not at its first paint, which a hidden WebKit page never does.
 - **A page's `window.close()` asks the window's `close` listeners first**; Electron closes without asking.
