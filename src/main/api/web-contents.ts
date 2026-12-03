@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from '../../common/errors';
 import { createLogger } from '../../common/logger';
+import { markHandled } from '../../common/report-error';
 import { warnInert } from '../member-shims';
 import { decodeEnvelope, encodeEnvelope, type ReplyEnvelope } from '../ipc/ipc-protocol';
 import type {
@@ -14,7 +15,9 @@ import { app } from './app';
 import { resolveAppFile } from './app-environment';
 import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
+import { protocol } from './protocol';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
+import { LoadTracker } from './web-contents-load';
 import {
   type HandlerDetails,
   type WindowOpenHandlerResult,
@@ -87,13 +90,14 @@ export class WebContents extends EventEmitter {
   #cssCounter = 0;
   #zoomFactor = 1;
   #userAgent: string | undefined;
-  #isLoading = false;
+  readonly #loads = new LoadTracker();
   #devToolsOpen = false;
   #destroyed = false;
 
   static {
     markDestroyed = (contents) => {
       contents.#destroyed = true;
+      contents.#loads.destroy();
     };
   }
 
@@ -118,15 +122,7 @@ export class WebContents extends EventEmitter {
       if (this.#destroyed) {
         return;
       }
-      if (event.type === 'did-start-loading') {
-        this.#isLoading = true;
-      } else if (
-        event.type === 'did-stop-loading' ||
-        event.type === 'did-finish-load' ||
-        event.type === 'did-fail-load'
-      ) {
-        this.#isLoading = false;
-      }
+      this.#loads.observe(event);
       if (event.type === 'did-navigate') {
         this.emit('did-navigate', {}, this.getURL());
       } else if (event.type === 'did-fail-load') {
@@ -149,12 +145,21 @@ export class WebContents extends EventEmitter {
     return this.#view;
   }
 
-  loadURL(url: string): void {
-    this.#native.loadURL(url);
+  /**
+   * Resolves on the main frame's `did-finish-load`; rejects as Electron does, with `errno`, `code`
+   * and `url` (ERR_ABORTED when another navigation replaces it). Ignoring it is safe.
+   */
+  loadURL(url: string): Promise<void> {
+    const native = this.#native;
+    const loaded = this.#loads.begin(url, native.getURL(), protocol.getRegisteredSchemes());
+    if (URL.canParse(url)) {
+      native.loadURL(url);
+    }
+    return loaded;
   }
 
   /** Relative to `app.getAppPath()`; percent-encoded, so a fragment goes in `options.hash`. */
-  loadFile(filePath: string, options?: LoadFileOptions): void {
+  loadFile(filePath: string, options?: LoadFileOptions): Promise<void> {
     const absolute = resolveAppFile(filePath, app.getAppPath());
     if (absolute.startsWith('\\\\')) {
       log.warn(
@@ -171,7 +176,7 @@ export class WebContents extends EventEmitter {
     if (options?.hash !== undefined) {
       url.hash = options.hash;
     }
-    this.#native.loadURL(url.href);
+    return this.loadURL(url.href);
   }
 
   /** `''` before the first navigation. */
@@ -183,28 +188,42 @@ export class WebContents extends EventEmitter {
     return this.#native.getTitle();
   }
 
+  /** True from a `loadURL` or `loadFile` call until that load stops, as in Electron. */
   isLoading(): boolean {
-    return this.#isLoading;
+    return this.#loads.loading;
   }
 
   reload(): void {
-    this.#native.reload();
+    const native = this.#native;
+    this.#loads.supersede(native.getURL());
+    native.reload();
   }
 
   reloadIgnoringCache(): void {
-    this.#native.reloadIgnoringCache();
+    const native = this.#native;
+    this.#loads.supersede(native.getURL());
+    native.reloadIgnoringCache();
   }
 
   stop(): void {
     this.#native.stop();
+    this.#loads.stop();
   }
 
   goBack(): void {
-    this.#native.goBack();
+    const native = this.#native;
+    if (native.canGoBack()) {
+      this.#loads.supersede(native.getURL());
+    }
+    native.goBack();
   }
 
   goForward(): void {
-    this.#native.goForward();
+    const native = this.#native;
+    if (native.canGoForward()) {
+      this.#loads.supersede(native.getURL());
+    }
+    native.goForward();
   }
 
   canGoBack(): boolean {
@@ -217,10 +236,20 @@ export class WebContents extends EventEmitter {
 
   /**
    * Resolves to the script's COMPLETION value, a returned Promise awaited, copied as JSON copies
-   * it (a Map arrives as `{}`). Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects.
+   * it (a Map arrives as `{}`). Waits for the current load to stop first, as Electron; rejects if
+   * the page navigates away or the window closes before the result arrives. Ignoring it is safe.
+   * Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects.
    */
-  async executeJavaScript(code: string): Promise<unknown> {
-    return this.#native.executeJavaScript(code);
+  executeJavaScript(code: string): Promise<unknown> {
+    return markHandled(this.#execute(code));
+  }
+
+  async #execute(code: string): Promise<unknown> {
+    const native = this.#native;
+    if (native.getURL() === '' || this.#loads.loading) {
+      await this.#loads.idle();
+    }
+    return this.#loads.track(native.executeJavaScript(code));
   }
 
   /** macOS and Linux; Windows rejects (WinCairo has no page-to-PDF call). */
@@ -237,12 +266,12 @@ export class WebContents extends EventEmitter {
   async insertCSS(css: string): Promise<string> {
     this.#cssCounter += 1;
     const key = `bunmaska-inserted-css-${this.id}-${this.#cssCounter}`;
-    await this.#native.executeJavaScript(buildInsertCssScript(key, css));
+    await this.#loads.track(this.#native.executeJavaScript(buildInsertCssScript(key, css)));
     return key;
   }
 
   async removeInsertedCSS(key: string): Promise<void> {
-    await this.#native.executeJavaScript(buildRemoveCssScript(key));
+    await this.#loads.track(this.#native.executeJavaScript(buildRemoveCssScript(key)));
   }
 
   /** `1` is 100%. */

@@ -68,20 +68,20 @@ Objects created with `new BrowserWindow` have the following instance methods.
 
 ### `win.loadURL(url)`
 
-`loadURL(url: string): void`
+`loadURL(url: string): Promise<void>`
 
-Navigates the window's web contents to a URL (remote `http(s)://` or local `file://`). Delegates to `webContents.loadURL`. Unlike Electron, this returns `void`, not a `Promise` - await navigation via `webContents` events if you need to.
+Navigates the window's web contents to a URL (remote `http(s)://` or local `file://`). Same as [`webContents.loadURL`](/docs/api/web-contents#contentsloadurlurl): the promise resolves when the page has finished loading and rejects if it fails to load.
 
 ```ts
 const win = new BrowserWindow();
-win.loadURL('https://example.com');
+await win.loadURL('https://example.com');
 ```
 
 ### `win.loadFile(filePath[, options])`
 
-`loadFile(filePath: string, options?: LoadFileOptions): void`
+`loadFile(filePath: string, options?: LoadFileOptions): Promise<void>`
 
-Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so a relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns `void`.
+Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so a relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns the same promise as `loadURL`.
 
 The optional `options` mirror Electron:
 

@@ -11,6 +11,7 @@ import {
 } from '../../common/manifest';
 import { assertSizeWithin, fetchCapped, isSecureFeedUrl } from '../../common/feed-fetch';
 import { type Arch, currentArch as hostArch, currentPlatform } from '../../common/platform';
+import { markHandled } from '../../common/report-error';
 import { isEd25519PublicKey, verifyArtifact } from '../../common/signature';
 import { app } from './app';
 import { DEFAULT_APP_VERSION } from './app-metadata';
@@ -73,12 +74,6 @@ const MAX_FEED_TEXT_BYTES = 64 * 1024;
 
 const httpFetchText = async (url: string): Promise<string> =>
   new TextDecoder().decode(await fetchCapped(url, MAX_FEED_TEXT_BYTES));
-
-/** Fire-and-forget callers (Electron's pattern) get failures via `error`; awaiters still reject. */
-const markHandled = <T>(promise: Promise<T>): Promise<T> => {
-  promise.catch(() => undefined);
-  return promise;
-};
 
 /** A fresh 0700 dir: a guessable name in a shared /tmp lets another user swap the verified tar. */
 export const stageToTmp = async (tarBytes: Uint8Array): Promise<string> => {

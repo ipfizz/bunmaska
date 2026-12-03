@@ -7,3 +7,9 @@ export const reportCallbackError = (error: unknown): void => {
     throw error;
   });
 };
+
+/** For a promise a fire-and-forget caller may ignore: Bun makes an unhandled rejection fatal. */
+export const markHandled = <T>(promise: Promise<T>): Promise<T> => {
+  promise.catch(() => undefined);
+  return promise;
+};

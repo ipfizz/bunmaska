@@ -174,12 +174,12 @@ export class BrowserWindow extends EventEmitter {
     }
   }
 
-  loadURL(url: string): void {
-    this.webContents.loadURL(url);
+  loadURL(url: string): Promise<void> {
+    return this.webContents.loadURL(url);
   }
 
-  loadFile(filePath: string, options?: LoadFileOptions): void {
-    this.webContents.loadFile(filePath, options);
+  loadFile(filePath: string, options?: LoadFileOptions): Promise<void> {
+    return this.webContents.loadFile(filePath, options);
   }
 
   setTitle(title: string): void {
@@ -408,6 +408,5 @@ installWindowResolver({
 });
 
 installChildWindowOpener((url, options) => {
-  const window = new BrowserWindow(options);
-  window.loadURL(url);
+  void new BrowserWindow(options).loadURL(url);
 });

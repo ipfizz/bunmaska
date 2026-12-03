@@ -40,13 +40,15 @@ Returns `WebContents | undefined`.
 
 * `url` string
 
-Navigates to `url`. Returns `void` (Electron's promise-returning form is not implemented).
+Returns `Promise<void>` - the promise resolves when the page has finished loading (the main frame's `did-finish-load`) and rejects if the page fails to load, as in Electron. The rejection is an `Error` with Electron's fields: `code` (a Chromium name such as `ERR_CONNECTION_REFUSED`), `errno` (its number, `-102`) and `url`, and the message reads `ERR_CONNECTION_REFUSED (-102) loading 'http://localhost:5173/'`. A load replaced by another navigation (another `loadURL`, `reload`, `goBack`) rejects with `ERR_ABORTED` (`-3`); `stop()` and a closed window reject with `ERR_FAILED` (`-2`); a URL that does not parse rejects with `ERR_INVALID_URL` (`-300`) without navigating; and a scheme nothing serves (neither WebKit nor `protocol.handle`) rejects with `ERR_UNKNOWN_URL_SCHEME` (`-302`). A URL that changes only the fragment of the current page resolves at once. Where Bunmaska cannot name the engine's error, `code` is `ERR_FAILED`, `errno` is the engine's own number and the message adds its description. Ignoring the promise is safe: a failed load you don't await is not an unhandled rejection.
 
 ```ts
 import { BrowserWindow } from 'bunmaska';
 
 const win = new BrowserWindow({ width: 800, height: 600 });
-win.webContents.loadURL('https://example.com');
+const load = () =>
+  win.loadURL('http://localhost:5173').catch(() => setTimeout(load, 200)); // dev server not up yet
+load();
 ```
 
 ### `contents.loadFile(filePath[, options])`
@@ -57,7 +59,7 @@ win.webContents.loadURL('https://example.com');
   * `query` Record<string, string> (optional) - query params serialized into the query string.
   * `search` string (optional) - raw query string; takes precedence over `query`.
 
-Loads a local file. A relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and becomes a `file://` URL; in a packaged app, `__dirname` and `import.meta.dir` paths resolve to the files `bunmaska build` shipped (see [Building](/docs/building#paths-in-a-packaged-app)). The path is percent-encoded, so file names containing spaces, `#`, or `?` load correctly - which is exactly why a route fragment must go in `options.hash`, **not** inside `filePath` (a `#` in the path is now treated as a literal character in the file name, not a fragment separator).
+Returns `Promise<void>`, the same promise as [`loadURL`](#contentsloadurlurl). Loads a local file. A relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and becomes a `file://` URL; in a packaged app, `__dirname` and `import.meta.dir` paths resolve to the files `bunmaska build` shipped (see [Building](/docs/building#paths-in-a-packaged-app)). The path is percent-encoded, so file names containing spaces, `#`, or `?` load correctly - which is exactly why a route fragment must go in `options.hash`, **not** inside `filePath` (a `#` in the path is now treated as a literal character in the file name, not a fragment separator).
 
 ```ts
 win.webContents.loadFile('renderer/index.html');
@@ -93,7 +95,7 @@ console.log(win.webContents.getTitle());
 
 ### `contents.isLoading()`
 
-Returns `boolean` - whether a navigation is currently in progress. Tracked off the native navigation callbacks (`did-start-loading` sets it true; `did-stop-loading` / `did-finish-load` / `did-fail-load` clear it).
+Returns `boolean` - whether a navigation is in progress: from a `loadURL` or `loadFile` call (before the engine reports anything, as in Electron) until that load finishes, fails or stops, and from `did-start-loading` to `did-stop-loading` for a navigation the page starts itself.
 
 ```ts
 if (win.webContents.isLoading()) {
@@ -159,7 +161,10 @@ Returns `boolean` - whether there is a next history entry to go forward to.
 
 Returns `Promise<unknown>` - evaluates `code` in the page and resolves to the script's completion value, matching Electron's semantics: a bare expression resolves to its value, a returned `Promise` resolves to its fulfilled value, and a thrown error rejects. Only JSON-serializable results survive the trip (think `JSON.stringify`); a result JSON cannot encode rejects right away instead of hanging. The code runs through the page's own `eval`, so a page whose Content-Security-Policy lacks `'unsafe-eval'` rejects it. There is no `userGesture` argument.
 
+As in Electron, the code waits until the page stops loading: called right after `loadURL` or `loadFile` (or before a window's first page), it runs in the new page once it has loaded, not in the old one or in `about:blank`. There is no time limit: the promise rejects only if the page navigates away or the window closes before the result arrives. Ignoring the promise is safe, so a fire-and-forget call never becomes an unhandled rejection.
+
 ```ts
+await win.loadFile('index.html');
 const title = await win.webContents.executeJavaScript('document.title');
 const ua = await win.webContents.executeJavaScript('navigator.userAgent');
 console.log(title, ua);

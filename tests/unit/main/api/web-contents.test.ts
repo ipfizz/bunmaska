@@ -28,23 +28,27 @@ const makeFakeNative = (): {
   native: NativeWebContents;
   sent: string[];
   execs: string[];
+  loads: string[];
   zooms: number[];
   userAgents: string[];
+  setURL: (url: string) => void;
   fireRenderer: (json: string) => void;
   fireNavigation: (event: NativeNavigationEvent) => void;
   fireWindowOpen: (url: string) => void;
 } => {
   const sent: string[] = [];
   const execs: string[] = [];
+  const loads: string[] = [];
   const zooms: number[] = [];
   const userAgents: string[] = [];
+  let url = 'https://app.test/';
   let onEnvelope: ((json: string) => void) | undefined;
   let onNav: ((event: NativeNavigationEvent) => void) | undefined;
   let onWindowOpen: ((url: string) => void) | undefined;
   const native: NativeWebContents = {
-    loadURL: () => undefined,
+    loadURL: (next) => loads.push(next),
     loadHTML: () => undefined,
-    getURL: () => '',
+    getURL: () => url,
     getTitle: () => 'Fake Title',
     reload: () => undefined,
     reloadIgnoringCache: () => undefined,
@@ -79,8 +83,12 @@ const makeFakeNative = (): {
     native,
     sent,
     execs,
+    loads,
     zooms,
     userAgents,
+    setURL: (next) => {
+      url = next;
+    },
     fireRenderer: (json) => onEnvelope?.(json),
     fireNavigation: (event) => onNav?.(event),
     fireWindowOpen: (url) => onWindowOpen?.(url),
@@ -258,14 +266,20 @@ describe('WebContents.getTitle / isLoading / stop', () => {
     expect(new WebContents(makeFakeNative().native).getTitle()).toBe('Fake Title');
   });
 
-  test('isLoading tracks did-start-loading → did-finish-load', () => {
+  test('isLoading tracks a navigation the page started, until it stops', () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);
     expect(wc.isLoading()).toBe(false);
     fireNavigation({ type: 'did-start-loading' });
     expect(wc.isLoading()).toBe(true);
-    fireNavigation({ type: 'did-finish-load' });
+    fireNavigation({ type: 'did-stop-loading' });
     expect(wc.isLoading()).toBe(false);
+  });
+
+  test('isLoading is true from the loadURL call, before the engine starts', () => {
+    const wc = new WebContents(makeFakeNative().native);
+    void wc.loadURL('https://app.test/next');
+    expect(wc.isLoading()).toBe(true);
   });
 
   test('stop and reloadIgnoringCache do not throw', () => {
@@ -598,6 +612,173 @@ describe('WebContents.openDevTools', () => {
     });
     wc.openDevTools();
     expect(opened).toBe(1);
+  });
+});
+
+/** The engine's events for one successful main-frame load. */
+const LOADED: readonly NativeNavigationEvent[] = [
+  { type: 'did-start-loading' },
+  { type: 'did-navigate' },
+  { type: 'did-finish-load' },
+  { type: 'did-stop-loading' },
+];
+
+const settled = async (promise: Promise<unknown>): Promise<string> => {
+  const marker = Symbol('pending');
+  try {
+    const value = await Promise.race([promise, flush().then(() => marker)]);
+    return value === marker ? 'pending' : 'resolved';
+  } catch (error) {
+    const { code, errno } = error as { code?: string; errno?: number };
+    return `${code} ${errno}`;
+  }
+};
+
+describe('WebContents.loadURL and loadFile promises', () => {
+  test('resolve on the main frame finishing its load', async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const loaded = wc.loadURL('https://app.test/a');
+    expect(await settled(loaded)).toBe('pending');
+    for (const event of LOADED) {
+      fireNavigation(event);
+    }
+    expect(await settled(loaded)).toBe('resolved');
+  });
+
+  test("reject with Electron's code, errno and url when the load fails", async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const loaded = wc.loadFile('/app/missing.html');
+    fireNavigation({ type: 'did-start-loading' });
+    fireNavigation({ type: 'did-fail-load', errorCode: -6, errorDescription: 'not found' });
+    const error = (await loaded.catch((e: unknown) => e)) as Error & { url: string };
+    expect(error.message).toStartWith('ERR_FILE_NOT_FOUND (-6) loading ');
+    expect(error.url).toEndWith('/app/missing.html');
+  });
+
+  test('a later load aborts the pending one with ERR_ABORTED and finishes itself', async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const first = wc.loadURL('https://app.test/first');
+    fireNavigation({ type: 'did-start-loading' });
+    const second = wc.loadURL('https://app.test/second');
+    expect(await settled(first)).toBe('ERR_ABORTED -3');
+    // The replaced navigation's abort and stop arrive before the new one starts.
+    fireNavigation({ type: 'did-fail-load', errorCode: -3, errorDescription: 'cancelled' });
+    fireNavigation({ type: 'did-stop-loading' });
+    expect(await settled(second)).toBe('pending');
+    for (const event of LOADED) {
+      fireNavigation(event);
+    }
+    expect(await settled(second)).toBe('resolved');
+  });
+
+  test('a finish that arrives before the load starts belongs to the replaced page', async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const loaded = wc.loadURL('https://app.test/next');
+    fireNavigation({ type: 'did-finish-load' });
+    expect(await settled(loaded)).toBe('pending');
+  });
+
+  test('stop() rejects the pending load with ERR_FAILED', async () => {
+    const wc = new WebContents(makeFakeNative().native);
+    const loaded = wc.loadURL('https://app.test/slow');
+    wc.stop();
+    expect(await settled(loaded)).toBe('ERR_FAILED -2');
+    expect(wc.isLoading()).toBe(false);
+  });
+
+  test('an unparsable URL rejects with ERR_INVALID_URL and loads nothing', async () => {
+    const { native, loads } = makeFakeNative();
+    const loaded = new WebContents(native).loadURL('not a url');
+    expect(await settled(loaded)).toBe('ERR_INVALID_URL -300');
+    expect(loads).toEqual([]);
+  });
+
+  test('a fragment-only change resolves at once: WebKit reports no navigation for it', async () => {
+    const { native, setURL, loads } = makeFakeNative();
+    setURL('file:///app/index.html#/home');
+    const loaded = new WebContents(native).loadURL('file:///app/index.html#/settings');
+    expect(await settled(loaded)).toBe('resolved');
+    expect(loads).toEqual(['file:///app/index.html#/settings']);
+  });
+
+  test('a scheme no one serves rejects with ERR_UNKNOWN_URL_SCHEME', async () => {
+    const loaded = new WebContents(makeFakeNative().native).loadURL('mailto:someone@app.test');
+    expect(await settled(loaded)).toBe('ERR_UNKNOWN_URL_SCHEME -302');
+  });
+
+  test('closing the window rejects the pending load with ERR_FAILED', async () => {
+    const wc = new WebContents(makeFakeNative().native);
+    const loaded = wc.loadURL('https://app.test/next');
+    markWebContentsDestroyed(wc);
+    expect(await settled(loaded)).toBe('ERR_FAILED -2');
+  });
+
+  test('an ignored failed load is not an unhandled rejection', async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    void wc.loadURL('http://localhost:5173/');
+    fireNavigation({ type: 'did-fail-load', errorCode: -102, errorDescription: 'refused' });
+    await flush();
+  });
+});
+
+describe('WebContents.executeJavaScript timing', () => {
+  test('waits for the load the app started to stop, then runs in the new page', async () => {
+    const { native, execs, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    void wc.loadURL('https://app.test/next');
+    const title = wc.executeJavaScript('document.title');
+    await flush();
+    expect(execs).toEqual([]);
+    for (const event of LOADED) {
+      fireNavigation(event);
+    }
+    await title;
+    expect(execs).toEqual(['document.title']);
+  });
+
+  test('in a window that never loaded, waits for its first load', async () => {
+    const { native, execs, setURL, fireNavigation } = makeFakeNative();
+    setURL('');
+    const wc = new WebContents(native);
+    const result = wc.executeJavaScript('1');
+    await flush();
+    expect(execs).toEqual([]);
+    setURL('https://app.test/');
+    for (const event of LOADED) {
+      fireNavigation(event);
+    }
+    await result;
+    expect(execs).toEqual(['1']);
+  });
+
+  test('rejects when the page navigates away before the result arrives', async () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents({
+      ...native,
+      executeJavaScript: () => new Promise(() => undefined),
+    });
+    const result = wc.executeJavaScript('new Promise(() => {})');
+    await flush();
+    fireNavigation({ type: 'did-start-loading' });
+    fireNavigation({ type: 'did-navigate' });
+    await expect(result).rejects.toThrow('navigated away');
+  });
+
+  test('rejects when the window closes, waiting or in flight', async () => {
+    const { native, setURL } = makeFakeNative();
+    setURL('');
+    const wc = new WebContents({
+      ...native,
+      executeJavaScript: () => new Promise(() => undefined),
+    });
+    const waiting = wc.executeJavaScript('1');
+    markWebContentsDestroyed(wc);
+    await expect(waiting).rejects.toThrow('destroyed');
   });
 });
 

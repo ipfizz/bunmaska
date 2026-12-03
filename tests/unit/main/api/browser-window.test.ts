@@ -364,6 +364,18 @@ describe('BrowserWindow runtime setters', () => {
   });
 });
 
+describe('BrowserWindow.loadURL', () => {
+  test("returns the web contents' load promise", async () => {
+    const win = new BrowserWindow();
+    const loaded = win.loadURL('https://app.test/');
+    for (const type of ['did-start-loading', 'did-finish-load', 'did-stop-loading'] as const) {
+      windows[0]?.fireNavigation({ type });
+    }
+    await loaded;
+    expect(win.webContents.isLoading()).toBe(false);
+  });
+});
+
 describe('BrowserWindow construction', () => {
   test("Electron's placement options apply through the window's own setters", () => {
     const win = new BrowserWindow({
