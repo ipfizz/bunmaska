@@ -102,7 +102,7 @@ The build targets the host architecture: an `x64` box produces `x64`, an **ARM64
 
 ## Windows
 
-`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `windows-x64/<Name>/` directory and zips it. Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A built app also runs where its pinned engine is installed in the store; `BUNMASKA_WEBKIT_PATH` works under `bunmaska dev` and `run` only. Only a Windows host can stamp the `.exe` icon and version info; a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
+`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `windows-x64/<Name>/` directory and zips it. Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A build that would ship no engine stops before compiling. One that bakes a pin without embedding it warns: that app runs only where its pinned engine is installed in the store; `BUNMASKA_WEBKIT_PATH` works under `bunmaska dev` and `run` only. Only a Windows host can stamp the `.exe` icon and version info; a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
 
 ## The engine pin
 

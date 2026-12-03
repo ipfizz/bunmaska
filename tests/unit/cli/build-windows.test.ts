@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildCompileArgs,
+  buildWindowsApp,
   type WindowsMetadata,
   windowsLayout,
   zipFileName,
@@ -95,5 +98,15 @@ describe('buildCompileArgs', () => {
   test('off a Windows host keeps only --windows-hide-console, the one flag Bun accepts there', () => {
     const cross = buildCompileArgs('entry.ts', 'out.exe', { ...meta, icon: 'app.ico' }, 'macos');
     expect(cross.filter((arg) => arg.startsWith('--windows-'))).toEqual(['--windows-hide-console']);
+  });
+});
+
+describe('buildWindowsApp', () => {
+  test('stops before compiling when the app would ship no web engine', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'bunmaska-no-engine-'));
+    await expect(buildWindowsApp({ entry: 'missing.ts', name: 'Demo', out })).rejects.toThrow(
+      /--embed-engine/,
+    );
+    expect(existsSync(join(out, 'windows-x64'))).toBe(false);
   });
 });

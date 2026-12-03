@@ -27,7 +27,7 @@ bunmaska build --update --update-key <pem>  # also emit the signed auto-update f
 
 - **macOS** - a `.app` bundle (icon converted from your PNG), optional code-signing/notarization, and an optional `.dmg`.
 - **Linux** - an AppDir, a `.tar.gz`, and a `.deb` (which now declares its WebKitGTK + GTK dependencies, so a clean `apt install` pulls them in).
-- **Windows** - a portable `<Name>/` folder and a `.zip`, with the WinCairo engine embedded (see below).
+- **Windows** - a portable `<Name>/` folder and a `.zip`, with the WinCairo engine embedded (see below); a build that would ship no engine stops and says how to embed one.
 
 No Chromium is bundled anywhere - macOS and Linux render on the system WebKit, Windows on the WebKit you embed.
 

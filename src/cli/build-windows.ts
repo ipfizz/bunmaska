@@ -150,6 +150,19 @@ export const buildWindowsApp = async (
     );
   }
 
+  const engineId = opts.engineId ?? 'system';
+  if (opts.embedEngine === undefined && engineId === 'system') {
+    throw new Error(
+      'bunmaska build: this Windows app would ship no web engine, so it could start on no PC. ' +
+        'Embed one with --embed-engine <dir>, or engine.embed: true with an installed engine pin.',
+    );
+  }
+  if (opts.embedEngine === undefined) {
+    process.stderr.write(
+      `bunmaska build: WARNING: ${engineId} is not embedded; the app starts only on PCs where it is installed in the engine store.\n`,
+    );
+  }
+
   // Start clean: cpSync merges, so files an earlier build shipped would ship again.
   replaceBuildDir(layout.appDir, layout.engineIdPath);
 
@@ -170,7 +183,7 @@ export const buildWindowsApp = async (
 
   stageAppPayload(layout.appDir, { ...opts, version: opts.version ?? BUNMASKA_VERSION });
 
-  writeFileSync(layout.engineIdPath, `${opts.engineId ?? 'system'}\n`);
+  writeFileSync(layout.engineIdPath, `${engineId}\n`);
 
   // The whole directory: WebKit2.dll needs its ICU/libcurl/ANGLE DLLs and helper processes.
   if (opts.embedEngine !== undefined) {

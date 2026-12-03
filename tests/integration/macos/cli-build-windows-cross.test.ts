@@ -15,6 +15,13 @@ const peSubsystem = (exe: Uint8Array): number => {
 
 describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
   const workDir = mkdtempSync(join(tmpdir(), 'bunmaska-cli-build-windows-cross-'));
+  /** Stands in for a WinCairo engine: the build checks only for WebKit2.dll. */
+  const fakeEngine = (): string => {
+    const dir = join(workDir, 'engine');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'WebKit2.dll'), '');
+    return dir;
+  };
 
   afterAll(() => {
     rmSync(workDir, { recursive: true, force: true });
@@ -25,15 +32,21 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
     async () => {
       const entry = join(workDir, 'entry.ts');
       writeFileSync(entry, "console.log('hi');\n");
-      const staleEngine = join(workDir, 'out', 'windows-x64', 'Cross App', 'webkit');
-      mkdirSync(staleEngine, { recursive: true });
-      writeFileSync(join(staleEngine, '..', 'engine.id'), 'system\n');
+      const stale = join(workDir, 'out', 'windows-x64', 'Cross App', 'webkit', 'stale.dll');
+      mkdirSync(join(stale, '..'), { recursive: true });
+      writeFileSync(stale, '');
+      writeFileSync(join(stale, '..', '..', 'engine.id'), 'system\n');
 
-      const result = await buildWindowsApp({ entry, name: 'Cross App', out: join(workDir, 'out') });
+      const result = await buildWindowsApp({
+        entry,
+        name: 'Cross App',
+        out: join(workDir, 'out'),
+        embedEngine: fakeEngine(),
+      });
 
       expect(peSubsystem(readFileSync(result.exePath))).toBe(2);
       expect(readFileSync(result.zip).subarray(0, 2).toString()).toBe('PK');
-      expect(existsSync(staleEngine)).toBe(false);
+      expect(existsSync(stale)).toBe(false);
     },
     120000,
   );
@@ -45,7 +58,12 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
       writeFileSync(entry, "console.log('hi');\n");
       const out = join(workDir, 'shared-out');
       const linux = await buildLinuxApp({ entry, name: 'Shared', out, arch: 'x64' });
-      const windows = await buildWindowsApp({ entry, name: 'Shared', out });
+      const windows = await buildWindowsApp({
+        entry,
+        name: 'Shared',
+        out,
+        embedEngine: fakeEngine(),
+      });
       expect(linux.appDir).not.toBe(windows.appDir);
       const zip = new TextDecoder().decode(readFileSync(windows.zip));
       expect(zip).not.toContain('Shared/usr/');
