@@ -18,7 +18,7 @@ const LEGACY_SCHEMA_NAME = 'dev.bunmaska.safeStorage';
 const SECRET_SCHEMA_NONE = 0;
 
 /** `SECRET_SCHEMA_ATTRIBUTE_STRING`. */
-export const SECRET_SCHEMA_ATTRIBUTE_STRING = 0;
+const SECRET_SCHEMA_ATTRIBUTE_STRING = 0;
 /** The app schema's one attribute; its value is `app.getName()`. */
 export const APP_ATTRIBUTE = 'application';
 /** `SECRET_SEARCH_NONE`: at most one item, locked or not, with no unlock prompt and no secret load. */
