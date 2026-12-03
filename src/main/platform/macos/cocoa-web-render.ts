@@ -38,7 +38,10 @@ const render = (
     msgSendPtrPtr(webview, cocoa().selectors.get(selector), 0n, block);
   });
 
-/** PDF bytes from `createPDFWithConfiguration:completionHandler:`. */
+/**
+ * PDF bytes from `createPDFWithConfiguration:completionHandler:`: one page, screen styles.
+ * ponytail: Electron paginates; printOperationWithPrintInfo: saved to a file would too.
+ */
 export const printToPDF = (webview: Handle): Promise<Uint8Array> =>
   render('printToPDF', webview, 'createPDFWithConfiguration:completionHandler:', nsDataToBytes);
 
