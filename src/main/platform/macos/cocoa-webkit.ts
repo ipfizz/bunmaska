@@ -23,20 +23,34 @@ export const loadWebKit = (): void => {
   loaded = true;
 };
 
+/** Sends the BOOL `setter` to `preferences`; false, sending nothing, when this WebKit lacks it. */
+export const setPreference = (preferences: Handle, setter: string, value: boolean): boolean => {
+  const rt = cocoa();
+  const selector = rt.selectors.get(setter);
+  // An unknown selector raises an ObjC exception, which no JS try/catch can stop.
+  const respondsTo = rt.selectors.get('respondsToSelector:');
+  if (preferences === 0n || msgSendPtrReturnsU8(preferences, respondsTo, selector) === 0) {
+    return false;
+  }
+  msgSendU8(preferences, selector, value ? 1 : 0);
+  return true;
+};
+
 /**
  * Electron's default file:// privileges: a file page may load other file URLs (module scripts,
  * fetch, an untainted canvas). Universal access, which also lifts CORS for http, stays off.
  */
 export const allowFileAccessFromFileUrls = (preferences: Handle): void => {
-  const rt = cocoa();
-  const setter = rt.selectors.get('_setAllowFileAccessFromFileURLs:');
-  // An unknown selector raises an ObjC exception, which no JS try/catch can stop.
-  const respondsTo = rt.selectors.get('respondsToSelector:');
-  if (preferences === 0n || msgSendPtrReturnsU8(preferences, respondsTo, setter) === 0) {
+  if (!setPreference(preferences, '_setAllowFileAccessFromFileURLs:', true)) {
     log.warn('file:// pages cannot load other file URLs: this WebKit lacks the preference');
-    return;
   }
-  msgSendU8(preferences, setter, 1);
+};
+
+/** The HTML Fullscreen API (`element.requestFullscreen()`): Electron allows it, WebKit defaults off. */
+export const enableElementFullscreen = (preferences: Handle): void => {
+  if (!setPreference(preferences, 'setElementFullscreenEnabled:', true)) {
+    log.warn('requestFullscreen() is unavailable: this WebKit lacks element fullscreen');
+  }
 };
 
 let committedUrl: string | undefined;

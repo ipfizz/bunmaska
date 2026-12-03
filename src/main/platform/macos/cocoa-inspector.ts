@@ -1,6 +1,7 @@
 import { createLogger } from '../../../common/logger';
-import { msgSendPtrReturnsU8, msgSendU8 } from './cocoa-msgsend-variants';
+import { msgSendPtrReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
+import { setPreference } from './cocoa-webkit';
 import type { Handle } from './objc';
 
 // The Web Inspector is private WebKit API. An unknown selector raises an Objective-C exception,
@@ -38,11 +39,13 @@ export const showInspector = (webview: Handle): void => {
     rt.selectors.get('preferences'),
   );
   const inspector = inspectorOf(webview);
-  if (!responds(preferences, '_setDeveloperExtrasEnabled:') || !responds(inspector, 'show')) {
+  if (
+    !responds(inspector, 'show') ||
+    !setPreference(preferences, '_setDeveloperExtrasEnabled:', true)
+  ) {
     log.warn('openDevTools does nothing: this WebKit has no Web Inspector API');
     return;
   }
-  msgSendU8(preferences, rt.selectors.get('_setDeveloperExtrasEnabled:'), 1);
   rt.msgSend(inspector, rt.selectors.get('show'));
 };
 

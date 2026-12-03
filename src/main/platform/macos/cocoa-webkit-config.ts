@@ -4,7 +4,7 @@ import { nsString } from './cocoa-foundation';
 import { msgSendPtr, msgSendPtrPtr, msgSendPtrReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { createUrlSchemeHandler } from './cocoa-url-scheme-handler';
-import { allowFileAccessFromFileUrls } from './cocoa-webkit';
+import { allowFileAccessFromFileUrls, enableElementFullscreen } from './cocoa-webkit';
 import type { Handle } from './objc';
 
 const log = createLogger('macos-backend');
@@ -77,7 +77,9 @@ export const createConfiguration = (options: NativeWindowOptions, popup?: Handle
   }
 
   // Developer extras stay off: they put Inspect Element in the page's menu (cocoa-inspector.ts).
-  allowFileAccessFromFileUrls(rt.msgSend(configuration, rt.selectors.get('preferences')));
+  const preferences = rt.msgSend(configuration, rt.selectors.get('preferences'));
+  allowFileAccessFromFileUrls(preferences);
+  enableElementFullscreen(preferences);
 
   registerCustomSchemes(configuration, options.protocol);
   return configuration;

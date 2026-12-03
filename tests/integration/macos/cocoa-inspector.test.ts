@@ -3,12 +3,12 @@ import { currentPlatform } from '../../../src/common/platform';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { msgSendReturnsU8 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
-import { nsWindowTitled, waitFor } from '../../helpers/macos-window';
+import { waitFor, webViewTitled } from '../../helpers/macos-window';
 
 /** The private `_developerExtrasEnabled` and `-[_WKInspector isVisible]` of the titled window's view. */
 const inspectorState = (title: string): { extras: number; visible: number } => {
   const rt = cocoa();
-  const webview = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+  const webview = webViewTitled(title);
   const preferences = rt.msgSend(
     rt.msgSend(webview, rt.selectors.get('configuration')),
     rt.selectors.get('preferences'),

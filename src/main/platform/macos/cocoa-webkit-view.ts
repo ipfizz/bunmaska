@@ -5,11 +5,13 @@ import { getContentWorld, pageWorld } from './cocoa-content-world';
 import { nsString } from './cocoa-foundation';
 import { observeKeyPath } from './cocoa-key-value-observer';
 import {
+  msgSendI64,
   msgSendInitWithFrameConfig,
   msgSendPtr,
   msgSendPtr3,
   msgSendPtrI64U8Ptr,
   msgSendPtrPtr,
+  msgSendPtrReturnsU8,
 } from './cocoa-msgsend-variants';
 import { createNavigationDelegate } from './cocoa-navigation-delegate';
 import { cocoa } from './cocoa-runtime';
@@ -17,10 +19,13 @@ import { createScriptMessageHandler } from './cocoa-script-message-handler';
 import { createUIDelegate } from './cocoa-ui-delegate';
 import { MacOSWebContents, type PopupBuilder } from './cocoa-web-contents';
 import { createConfiguration } from './cocoa-webkit-config';
+import { contentSize } from './cocoa-window-geometry';
 import { createMacOSWindow, type MacOSViewHost } from './cocoa-window-host';
 import type { Handle } from './objc';
 
 const WK_INJECTION_TIME_AT_DOCUMENT_START = 0n;
+/** `NSViewWidthSizable | NSViewHeightSizable`. */
+const NS_VIEW_SIZES_WITH_SUPERVIEW = 18n;
 /** Electron runs preloads in the main frame only; an iframe must never get the bridge. */
 const FOR_MAIN_FRAME_ONLY = 1;
 
@@ -83,6 +88,15 @@ const addUserScripts = (
   }
 };
 
+/** Ends element fullscreen and picture-in-picture at once (macOS 12+). */
+const closeMediaPresentations = (webview: Handle): void => {
+  const rt = cocoa();
+  const close = rt.selectors.get('closeAllMediaPresentationsWithCompletionHandler:');
+  if (msgSendPtrReturnsU8(webview, rt.selectors.get('respondsToSelector:'), close) === 1) {
+    msgSendPtr(webview, close, 0n);
+  }
+};
+
 /** `popup` is the configuration WebKit passed for a window.open; the view must be built from it. */
 export const attachWebKitView = (
   window: Handle,
@@ -122,10 +136,11 @@ export const attachWebKitView = (
     isolatedWorld,
   );
 
+  const { width, height } = contentSize(window);
   const webview = msgSendInitWithFrameConfig(
     rt.msgSend(rt.classes.get('WKWebView'), rt.selectors.get('alloc')),
     rt.selectors.get('initWithFrame:configuration:'),
-    [0, 0, options.width, options.height],
+    [0, 0, width, height],
     configuration,
   );
   // The web view copies the configuration; the copy shares its user content controller.
@@ -155,12 +170,22 @@ export const attachWebKitView = (
   });
   msgSendPtr(webview, rt.selectors.get('setUIDelegate:'), uiDelegate.handle);
 
-  msgSendPtr(window, rt.selectors.get('setContentView:'), webview);
+  // Inside the window's content view, never as it: leaving element fullscreen, WebKit puts the
+  // view back in its old superview, which for a content view is the frame view (nil contentView,
+  // and the page stops resizing with the window).
+  msgSendI64(webview, rt.selectors.get('setAutoresizingMask:'), NS_VIEW_SIZES_WITH_SUPERVIEW);
+  msgSendPtr(
+    rt.msgSend(window, rt.selectors.get('contentView')),
+    rt.selectors.get('addSubview:'),
+    webview,
+  );
 
   return {
     contents,
     webView: webview,
     teardown: () => {
+      // A fullscreen element lives in WebKit's own window, which would outlive this one.
+      closeMediaPresentations(webview);
       removeHandlers();
       titleObservation.dispose();
       contents?.markClosed();

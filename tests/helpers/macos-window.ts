@@ -18,6 +18,16 @@ export const nsWindowTitled = (title: string): bigint => {
   return 0n;
 };
 
+/** The WKWebView of the window titled `title`: its content view's subview. */
+export const webViewTitled = (title: string): bigint => {
+  const rt = cocoa();
+  const content = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+  return rt.msgSend(
+    rt.msgSend(content, rt.selectors.get('subviews')),
+    rt.selectors.get('firstObject'),
+  );
+};
+
 /** Polls `predicate` while the pump runs, for at most `ms`. */
 export const waitFor = async (predicate: () => boolean, ms = 3_000): Promise<void> => {
   const deadline = performance.now() + ms;

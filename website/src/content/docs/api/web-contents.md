@@ -545,6 +545,7 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **DevTools protocol** - no `debugger` (CDP), no `inspectElement`, no `setDevToolsWebContents`. DevTools is open/close/toggle only.
 - **Input & focus** - no `before-input-event` / `input-event`, `focus()` / `isFocused()`, `beginFrameSubscription`, `startDrag`. (`sendInputEvent` does exist, on Windows - see above.)
 - **Printing & content** - `print()` (only `printToPDF`, macOS and Linux; engine-blocked on Windows), `savePage`, `getPrintersAsync`, `findInPage` / `stopFindInPage`.
+- **HTML fullscreen** - on macOS `element.requestFullscreen()` works (a video player's fullscreen button, a game): WebKit shows the element in a fullscreen window of its own, so `win.isFullScreen()` stays `false` and Electron's `enter-html-full-screen` / `leave-html-full-screen` events are not emitted. Closing the window ends the fullscreen element.
 - **Page dialogs** - `alert()`, `confirm()` and `<input type="file">` open native sheets on macOS (an app-modal dialog while the window is hidden or minimized, so a `show: false` window waiting for `ready-to-show` can still be answered); `prompt()` returns `null` there, as it does in Electron. On Linux and Windows Bunmaska adds no handling of its own.
 - **Editing & clipboard commands** - `undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`/`replace`, `cut`-style menu wiring, `replaceMisspelling`.
 - **Media / audio** - `isAudioMuted` / `setAudioMuted`, `setBackgroundThrottling`, `getOSProcessId`, `getProcessId`.

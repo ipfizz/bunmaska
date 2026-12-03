@@ -19,7 +19,7 @@ import { loadWebKit } from '../../../src/main/platform/macos/cocoa-webkit';
 import { createMacOSWindow } from '../../../src/main/platform/macos/cocoa-window-host';
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
 import type { NativeWebContents } from '../../../src/main/platform/native';
-import { loadPage, nsWindowTitled, waitFor } from '../../helpers/macos-window';
+import { loadPage, nsWindowTitled, waitFor, webViewTitled } from '../../helpers/macos-window';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -680,7 +680,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     app.start();
     const mirrorsAppRegion = (title: string): boolean => {
       const rt = cocoa();
-      const webview = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+      const webview = webViewTitled(title);
       const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
       const controller = rt.msgSend(configuration, rt.selectors.get('userContentController'));
       const scripts = rt.msgSend(controller, rt.selectors.get('userScripts'));
@@ -748,7 +748,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     try {
       const win = app.createWindow({ width: 320, height: 240, title: 'scripts', show: true });
       const rt = cocoa();
-      const webview = rt.msgSend(nsWindowTitled('scripts'), rt.selectors.get('contentView'));
+      const webview = webViewTitled('scripts');
       const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
       const controller = rt.msgSend(configuration, rt.selectors.get('userContentController'));
       const scripts = rt.msgSend(controller, rt.selectors.get('userScripts'));
@@ -772,7 +772,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     try {
       const rt = cocoa();
       const handlerOf = (title: string): bigint => {
-        const webview = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+        const webview = webViewTitled(title);
         const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
         return msgSendPtr(
           configuration,
