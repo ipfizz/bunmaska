@@ -111,8 +111,6 @@ const USER32_SYMBOLS = {
     args: [FFIType.u64, FFIType.u32, FFIType.u8, FFIType.u32],
     returns: FFIType.i32,
   },
-  // (int nIndex) -> int - a system metric (e.g. primary screen width/height).
-  GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
 
   // ── Clipboard (used by the clipboard backend) ────────────────────────────
   // (HWND) -> BOOL - open the clipboard for the current task.
