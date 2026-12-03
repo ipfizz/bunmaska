@@ -58,11 +58,14 @@ export type SaveDialogSpec = {
   readonly extensions: ReadonlyArray<string>;
 };
 
-/** macOS and Windows panels are modal and return a value; Linux (GTK) is async and returns a Promise. */
+/** macOS and Windows panels are modal; Linux (GTK) returns a Promise, and its `*Sync` twins block. */
 export type DialogBackend = {
   showMessageBox(spec: MessageBoxSpec): number | Promise<number>;
   showOpenDialog(spec: OpenDialogSpec): string[] | Promise<string[]>;
   showSaveDialog(spec: SaveDialogSpec): string | Promise<string>;
+  showMessageBoxSync(spec: MessageBoxSpec): number;
+  showOpenDialogSync(spec: OpenDialogSpec): string[];
+  showSaveDialogSync(spec: SaveDialogSpec): string;
 };
 
 /** The API owns parsing and the registry; the backend owns the OS grab and firing `callback`. */

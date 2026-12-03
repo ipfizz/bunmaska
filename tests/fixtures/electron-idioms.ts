@@ -71,6 +71,20 @@ export const openFiles = async (): Promise<string[]> => {
   return result.filePaths;
 };
 
+export const guardUnsavedChanges = (win: BrowserWindow): void => {
+  win.on('close', (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      message: 'Discard unsaved changes?',
+      buttons: ['Discard', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (choice === 1) {
+      event.preventDefault();
+    }
+  });
+};
+
 export const placeUnder = (tray: Tray, win: BrowserWindow): void => {
   tray.on('click', (_event, bounds: Rectangle) => win.setPosition(bounds.x, bounds.y));
 };

@@ -8,7 +8,7 @@ The `dialog` module displays native system dialogs for opening and saving files 
 
 Process: Main
 
-Unlike Electron, every Bunmaska dialog method is async and returns a Promise. There are no `*Sync` variants - the macOS backend happens to run its panels modally under the hood, but the public API is Promise-only so your code reads the same on every platform.
+Each dialog comes in Electron's two forms: a Promise-returning method, and a `*Sync` twin that blocks the main process until the user answers. Prefer the Promise form; use the `*Sync` form where the answer must arrive before your code returns, such as a `close` listener that may call `event.preventDefault()`. On Linux the `*Sync` forms run a nested GTK main loop until the dialog answers, as Electron's `gtk_dialog_run` did; your other timers and IPC wait until then.
 
 Each method also accepts Electron's optional leading window - `dialog.showOpenDialog(win, options)` - so ported code runs unchanged. The window is ignored, though: dialogs open as independent panels, not sheets attached to it.
 
@@ -53,6 +53,18 @@ if (!result.canceled) {
 }
 ```
 
+### `dialog.showOpenDialogSync([options])`
+
+* `options` Object (optional) - The same as [`showOpenDialog`](#dialogshowopendialogoptions).
+
+Returns `string[] | undefined` - the chosen paths, or `undefined` when the dialog is canceled.
+
+```ts
+import { dialog } from 'bunmaska';
+
+const [file] = dialog.showOpenDialogSync({ properties: ['openFile'] }) ?? [];
+```
+
 ### `dialog.showSaveDialog([options])`
 
 * `options` Object (optional)
@@ -78,6 +90,12 @@ if (!canceled) {
   await Bun.write(filePath, 'hello from bunmaska');
 }
 ```
+
+### `dialog.showSaveDialogSync([options])`
+
+* `options` Object (optional) - The same as [`showSaveDialog`](#dialogshowsavedialogoptions).
+
+Returns `string` - the chosen path, or `''` when the dialog is canceled.
 
 ### `dialog.showMessageBox(options)`
 
@@ -111,6 +129,31 @@ if (response === 1) {
 }
 ```
 
+### `dialog.showMessageBoxSync(options)`
+
+* `options` Object - The same as [`showMessageBox`](#dialogshowmessageboxoptions).
+
+Returns `Integer` - the index of the clicked button.
+
+Electron's close guard works as written: the listener decides before it returns.
+
+```ts
+import { dialog } from 'bunmaska';
+
+win.on('close', (event) => {
+  const choice = dialog.showMessageBoxSync(win, {
+    type: 'question',
+    message: 'Discard unsaved changes?',
+    buttons: ['Discard', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (choice === 1) {
+    event.preventDefault();
+  }
+});
+```
+
 ### `dialog.showErrorBox(title, content)`
 
 * `title` string - The title / headline of the error.
@@ -139,7 +182,6 @@ Bunmaska flattens all of a dialog's filters into a single deduped extension list
 
 The following Electron `dialog` members are not implemented in the Bunmaska source:
 
-- **Synchronous variants** - `showOpenDialogSync`, `showSaveDialogSync`, and `showMessageBoxSync` do not exist. Use the Promise-returning methods above.
 - **`showCertificateTrustDialog`** - no certificate trust/import dialog.
 - **A working `window` (parent) argument** - every method accepts the leading `BrowserWindow`, but ignores it, so dialogs are not attached as macOS sheets or made window-modal; they appear as independent panels. The whole "Sheets" and `setSheetOffset` story does not apply.
 - **macOS security-scoped bookmarks** - no `securityScopedBookmarks` option and no `bookmarks`/`bookmark` fields in the results.

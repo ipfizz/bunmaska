@@ -1,7 +1,12 @@
 import { createLogger } from '../../common/logger';
 import { service } from '../platform/index';
 import type { BrowserWindow } from './browser-window';
-import type { MessageBoxSpec, MessageBoxType } from '../platform/services';
+import type {
+  MessageBoxSpec,
+  MessageBoxType,
+  OpenDialogSpec,
+  SaveDialogSpec,
+} from '../platform/services';
 
 export type MessageBoxOptions = {
   readonly message: string;
@@ -97,47 +102,76 @@ const log = createLogger('dialog');
 /** Electron's optional leading window: accepted, but the dialog is not attached as a sheet. */
 type WithWindow<T> = [window: BrowserWindow, options: T];
 
+const optionsOf = <T>(args: [options?: T] | WithWindow<T>): T | undefined =>
+  args.length === 2 ? args[1] : args[0];
+
+const openDialogSpec = (options: OpenDialogOptions = {}): OpenDialogSpec => {
+  const properties = options.properties ?? ['openFile'];
+  return {
+    canChooseFiles: properties.includes('openFile'),
+    canChooseDirectories: properties.includes('openDirectory'),
+    allowsMultipleSelection: properties.includes('multiSelections'),
+    canCreateDirectories: properties.includes('createDirectory'),
+    defaultPath: options.defaultPath ?? '',
+    extensions: flattenFilterExtensions(options.filters),
+  };
+};
+
+const saveDialogSpec = (options: SaveDialogOptions = {}): SaveDialogSpec => ({
+  defaultName: options.defaultPath ?? '',
+  extensions: flattenFilterExtensions(options.filters),
+});
+
 export type Dialog = {
   showMessageBox(
     ...args: [options: MessageBoxOptions] | WithWindow<MessageBoxOptions>
   ): Promise<MessageBoxReturnValue>;
+  /** Blocks until answered and returns the button index: a `close` listener can veto only this way. */
+  showMessageBoxSync(...args: [options: MessageBoxOptions] | WithWindow<MessageBoxOptions>): number;
   showOpenDialog(
     ...args: [options?: OpenDialogOptions] | WithWindow<OpenDialogOptions>
   ): Promise<OpenDialogReturnValue>;
+  /** `undefined` when canceled. */
+  showOpenDialogSync(
+    ...args: [options?: OpenDialogOptions] | WithWindow<OpenDialogOptions>
+  ): string[] | undefined;
   showSaveDialog(
     ...args: [options?: SaveDialogOptions] | WithWindow<SaveDialogOptions>
   ): Promise<SaveDialogReturnValue>;
+  /** `''` when canceled. */
+  showSaveDialogSync(
+    ...args: [options?: SaveDialogOptions] | WithWindow<SaveDialogOptions>
+  ): string;
   showErrorBox(title: string, content: string): void;
 };
 
 export const dialog: Dialog = {
   async showMessageBox(...args) {
-    const options = args.length === 2 ? args[1] : args[0];
-    const response = await getBackend().showMessageBox(messageBoxSpec(options));
-    return { response, checkboxChecked: false };
+    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' });
+    return { response: await getBackend().showMessageBox(spec), checkboxChecked: false };
+  },
+
+  showMessageBoxSync(...args) {
+    return getBackend().showMessageBoxSync(messageBoxSpec(optionsOf(args) ?? { message: '' }));
   },
 
   async showOpenDialog(...args) {
-    const options = (args.length === 2 ? args[1] : args[0]) ?? {};
-    const properties = options.properties ?? ['openFile'];
-    const filePaths = await getBackend().showOpenDialog({
-      canChooseFiles: properties.includes('openFile'),
-      canChooseDirectories: properties.includes('openDirectory'),
-      allowsMultipleSelection: properties.includes('multiSelections'),
-      canCreateDirectories: properties.includes('createDirectory'),
-      defaultPath: options.defaultPath ?? '',
-      extensions: flattenFilterExtensions(options.filters),
-    });
+    const filePaths = await getBackend().showOpenDialog(openDialogSpec(optionsOf(args)));
     return { canceled: filePaths.length === 0, filePaths };
   },
 
+  showOpenDialogSync(...args) {
+    const filePaths = getBackend().showOpenDialogSync(openDialogSpec(optionsOf(args)));
+    return filePaths.length === 0 ? undefined : filePaths;
+  },
+
   async showSaveDialog(...args) {
-    const options = (args.length === 2 ? args[1] : args[0]) ?? {};
-    const filePath = await getBackend().showSaveDialog({
-      defaultName: options.defaultPath ?? '',
-      extensions: flattenFilterExtensions(options.filters),
-    });
+    const filePath = await getBackend().showSaveDialog(saveDialogSpec(optionsOf(args)));
     return { canceled: filePath.length === 0, filePath };
+  },
+
+  showSaveDialogSync(...args) {
+    return getBackend().showSaveDialogSync(saveDialogSpec(optionsOf(args)));
   },
 
   // The uncaught-exception reporter calls this: a throw here would end the process it reports for.

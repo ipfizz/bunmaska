@@ -275,6 +275,9 @@ describe("Electron's default uncaughtException handler", () => {
       },
       showOpenDialog: () => [],
       showSaveDialog: () => '',
+      showMessageBoxSync: () => 0,
+      showOpenDialogSync: () => [],
+      showSaveDialogSync: () => '',
     };
     setDialogBackendForTesting(fake);
   });

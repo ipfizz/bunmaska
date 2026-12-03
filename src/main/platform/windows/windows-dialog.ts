@@ -236,51 +236,59 @@ const runFolderDialog = (): string[] => {
   return ok === 0 ? [] : [readPathString(pathBufferPtr, MAX_PATH_WCHARS)];
 };
 
+const showMessageBox = (spec: MessageBoxSpec): number => {
+  const text = spec.detail.length > 0 ? `${spec.message}\n\n${spec.detail}` : spec.message;
+  const textBuffer = wstr(text);
+  const captionBuffer = wstr('');
+  const id = loadUser32().symbols.MessageBoxW(
+    0n,
+    ptr(textBuffer),
+    ptr(captionBuffer),
+    messageBoxUType(spec),
+  );
+  return messageBoxResponse(spec, id);
+};
+
+const showOpenDialog = (spec: OpenDialogSpec): string[] => {
+  // Electron: an open dialog cannot pick both on Windows, so openDirectory wins.
+  if (spec.canChooseDirectories) {
+    return runFolderDialog(); // ponytail: ignores defaultPath; BFFM_SETSELECTION adds it
+  }
+  const flags =
+    OFN_EXPLORER |
+    OFN_FILEMUSTEXIST |
+    OFN_PATHMUSTEXIST |
+    OFN_HIDEREADONLY |
+    OFN_NOCHANGEDIR |
+    (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
+  return runFileDialog(
+    (ofnPtr) => loadComdlg32().symbols.GetOpenFileNameW(ofnPtr),
+    spec.extensions,
+    flags,
+    '',
+    initialDirectory(spec.defaultPath),
+  );
+};
+
+const showSaveDialog = (spec: SaveDialogSpec): string => {
+  const flags =
+    OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+  const [path] = runFileDialog(
+    (ofnPtr) => loadComdlg32().symbols.GetSaveFileNameW(ofnPtr),
+    spec.extensions,
+    flags,
+    spec.defaultName,
+    '',
+  );
+  return path ?? '';
+};
+
+// Every Windows dialog runs its own modal loop, so Electron's *Sync forms are the same calls.
 export const windowsDialogBackend: DialogBackend = {
-  showMessageBox(spec: MessageBoxSpec): number {
-    const text = spec.detail.length > 0 ? `${spec.message}\n\n${spec.detail}` : spec.message;
-    const textBuffer = wstr(text);
-    const captionBuffer = wstr('');
-    const id = loadUser32().symbols.MessageBoxW(
-      0n,
-      ptr(textBuffer),
-      ptr(captionBuffer),
-      messageBoxUType(spec),
-    );
-    return messageBoxResponse(spec, id);
-  },
-
-  showOpenDialog(spec: OpenDialogSpec): string[] {
-    // Electron: an open dialog cannot pick both on Windows, so openDirectory wins.
-    if (spec.canChooseDirectories) {
-      return runFolderDialog(); // ponytail: ignores defaultPath; BFFM_SETSELECTION adds it
-    }
-    const flags =
-      OFN_EXPLORER |
-      OFN_FILEMUSTEXIST |
-      OFN_PATHMUSTEXIST |
-      OFN_HIDEREADONLY |
-      OFN_NOCHANGEDIR |
-      (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
-    return runFileDialog(
-      (ofnPtr) => loadComdlg32().symbols.GetOpenFileNameW(ofnPtr),
-      spec.extensions,
-      flags,
-      '',
-      initialDirectory(spec.defaultPath),
-    );
-  },
-
-  showSaveDialog(spec: SaveDialogSpec): string {
-    const flags =
-      OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    const [path] = runFileDialog(
-      (ofnPtr) => loadComdlg32().symbols.GetSaveFileNameW(ofnPtr),
-      spec.extensions,
-      flags,
-      spec.defaultName,
-      '',
-    );
-    return path ?? '';
-  },
+  showMessageBox,
+  showOpenDialog,
+  showSaveDialog,
+  showMessageBoxSync: showMessageBox,
+  showOpenDialogSync: showOpenDialog,
+  showSaveDialogSync: showSaveDialog,
 };

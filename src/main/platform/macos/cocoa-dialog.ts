@@ -161,3 +161,8 @@ export const showSaveDialog = (spec: SaveDialogSpec): string => {
   const url = rt.msgSend(panel, rt.selectors.get('URL'));
   return nsStringToString(rt.msgSend(url, rt.selectors.get('path')));
 };
+
+// Every panel above already runs modally, so Electron's *Sync forms are the same calls.
+export const showMessageBoxSync = showMessageBox;
+export const showOpenDialogSync = showOpenDialog;
+export const showSaveDialogSync = showSaveDialog;

@@ -8,6 +8,16 @@ import type {
   SaveDialogSpec,
 } from '../../../../src/main/platform/services';
 
+/** A backend that never shows anything, to spread under the one method a test replaces. */
+const syncOnly: DialogBackend = {
+  showMessageBox: () => 0,
+  showOpenDialog: () => [],
+  showSaveDialog: () => '',
+  showMessageBoxSync: () => 0,
+  showOpenDialogSync: () => [],
+  showSaveDialogSync: () => '',
+};
+
 let lastMessageBox: MessageBoxSpec | undefined;
 let lastOpen: OpenDialogSpec | undefined;
 let lastSave: SaveDialogSpec | undefined;
@@ -22,21 +32,26 @@ beforeEach(() => {
   messageBoxResult = 0;
   openResult = [];
   saveResult = '';
-  const fake: DialogBackend = {
-    showMessageBox: (spec) => {
-      lastMessageBox = spec;
-      return messageBoxResult;
-    },
-    showOpenDialog: (spec) => {
-      lastOpen = spec;
-      return openResult;
-    },
-    showSaveDialog: (spec) => {
-      lastSave = spec;
-      return saveResult;
-    },
+  const showMessageBox = (spec: MessageBoxSpec): number => {
+    lastMessageBox = spec;
+    return messageBoxResult;
   };
-  setDialogBackendForTesting(fake);
+  const showOpenDialog = (spec: OpenDialogSpec): string[] => {
+    lastOpen = spec;
+    return openResult;
+  };
+  const showSaveDialog = (spec: SaveDialogSpec): string => {
+    lastSave = spec;
+    return saveResult;
+  };
+  setDialogBackendForTesting({
+    showMessageBox,
+    showOpenDialog,
+    showSaveDialog,
+    showMessageBoxSync: showMessageBox,
+    showOpenDialogSync: showOpenDialog,
+    showSaveDialogSync: showSaveDialog,
+  });
 });
 
 afterEach(() => {
@@ -206,6 +221,38 @@ describe("Electron's optional window first argument", () => {
   });
 });
 
+describe('dialog *Sync variants (a close listener can only veto synchronously)', () => {
+  const win = {} as BrowserWindow;
+
+  test('showMessageBoxSync returns the clicked index itself, not a Promise', () => {
+    messageBoxResult = 1;
+    const response = dialog.showMessageBoxSync(win, {
+      message: 'Discard unsaved changes?',
+      buttons: ['Discard', 'Cancel'],
+    });
+    expect(response).toBe(1);
+    expect(lastMessageBox).toMatchObject({ buttons: ['Discard', 'Cancel'], cancelId: 1 });
+  });
+
+  test('showOpenDialogSync returns the chosen paths, or undefined when canceled', () => {
+    openResult = ['/a.txt'];
+    expect(dialog.showOpenDialogSync({ properties: ['openFile', 'multiSelections'] })).toEqual([
+      '/a.txt',
+    ]);
+    expect(lastOpen?.allowsMultipleSelection).toBe(true);
+    openResult = [];
+    expect(dialog.showOpenDialogSync()).toBeUndefined();
+  });
+
+  test("showSaveDialogSync returns the chosen path, or '' when canceled", () => {
+    saveResult = '/home/notes.md';
+    expect(dialog.showSaveDialogSync(win, { defaultPath: 'notes.md' })).toBe('/home/notes.md');
+    expect(lastSave?.defaultName).toBe('notes.md');
+    saveResult = '';
+    expect(dialog.showSaveDialogSync()).toBe('');
+  });
+});
+
 describe('dialog.showErrorBox', () => {
   test('routes the title and content through an error-styled message box', () => {
     dialog.showErrorBox('Boom', 'Something failed');
@@ -226,9 +273,8 @@ describe('dialog.showErrorBox on a rejecting backend', () => {
     };
     process.on('unhandledRejection', onUnhandled);
     setDialogBackendForTesting({
+      ...syncOnly,
       showMessageBox: () => Promise.reject(new Error('alert failed to start')),
-      showOpenDialog: () => [],
-      showSaveDialog: () => '',
     });
     dialog.showErrorBox('Boom', 'Something failed');
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -238,11 +284,10 @@ describe('dialog.showErrorBox on a rejecting backend', () => {
 
   test('does not throw when the backend throws at once', () => {
     setDialogBackendForTesting({
+      ...syncOnly,
       showMessageBox: () => {
         throw new Error('GtkAlertDialog is missing');
       },
-      showOpenDialog: () => [],
-      showSaveDialog: () => '',
     });
     expect(() => dialog.showErrorBox('Boom', 'Something failed')).not.toThrow();
   });
@@ -251,6 +296,7 @@ describe('dialog.showErrorBox on a rejecting backend', () => {
 describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
   test('flattens a Promise<number> from showMessageBox without double-wrapping', async () => {
     const asyncBackend: DialogBackend = {
+      ...syncOnly,
       showMessageBox: () => Promise.resolve(2),
       showOpenDialog: () => Promise.resolve([]),
       showSaveDialog: () => Promise.resolve(''),
@@ -264,6 +310,7 @@ describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
 
   test('flattens a Promise<string[]> from showOpenDialog', async () => {
     const asyncBackend: DialogBackend = {
+      ...syncOnly,
       showMessageBox: () => Promise.resolve(0),
       showOpenDialog: () => Promise.resolve(['/picked.txt']),
       showSaveDialog: () => Promise.resolve(''),
@@ -277,6 +324,7 @@ describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
 
   test('flattens a Promise<string> from showSaveDialog', async () => {
     const asyncBackend: DialogBackend = {
+      ...syncOnly,
       showMessageBox: () => Promise.resolve(0),
       showOpenDialog: () => Promise.resolve([]),
       showSaveDialog: () => Promise.resolve('/out.md'),

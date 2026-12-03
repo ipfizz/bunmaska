@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { FFIError } from '../../../common/errors';
 import type { DialogBackend, MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
 import { cstr } from '../cstr';
-import { runAsyncReady } from './gasync';
+import { runAsyncReady, runReadyBlocking } from './gasync';
 import { loadGioFFI } from './gio-ffi';
 import { loadGlibFFI } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
@@ -85,7 +85,25 @@ const readGFilePath = (file: Pointer): string => {
   return path;
 };
 
-const showMessageBox = (spec: MessageBoxSpec): Promise<number> => {
+/** One dialog: `start` shows it, `settle` reads the answer in its ready callback, `dispose` unrefs it. */
+type DialogRun<T> = {
+  readonly start: (callbackPtr: Pointer) => void;
+  readonly settle: (result: Pointer) => T;
+  readonly dispose: () => void;
+};
+
+const showAsync = <T>(run: DialogRun<T>): Promise<T> =>
+  runAsyncReady(run.start, run.settle).finally(run.dispose);
+
+const showBlocking = <T>(run: DialogRun<T>): T => {
+  try {
+    return runReadyBlocking(run.start, run.settle);
+  } finally {
+    run.dispose();
+  }
+};
+
+const messageBoxRun = (spec: MessageBoxSpec): DialogRun<number> => {
   const gtk = loadGtkDialogFFI();
   const gobject = loadGObjectFFI();
   const dialog = gobject.symbols.g_object_new(
@@ -112,16 +130,16 @@ const showMessageBox = (spec: MessageBoxSpec): Promise<number> => {
   if (inRange(spec.cancelId)) {
     gtk.symbols.gtk_alert_dialog_set_cancel_button(dialog, spec.cancelId);
   }
-  const { cancelId } = spec;
-  return runAsyncReady<number>(
-    (cbPtr) => gtk.symbols.gtk_alert_dialog_choose(dialog, null, null, cbPtr, null),
-    (result) =>
+  return {
+    start: (cbPtr) => gtk.symbols.gtk_alert_dialog_choose(dialog, null, null, cbPtr, null),
+    settle: (result) =>
       settleChoose({
         result,
-        cancelId,
+        cancelId: spec.cancelId,
         finish: (r) => gtk.symbols.gtk_alert_dialog_choose_finish(dialog, r, null),
       }),
-  ).finally(() => loadGObjectFFI().symbols.g_object_unref(dialog));
+    dispose: () => gobject.symbols.g_object_unref(dialog),
+  };
 };
 
 /** A `*.ext` glob matching any letter case; GTK's add_pattern is case-sensitive off Windows. */
@@ -198,7 +216,7 @@ export const openDialogMethod = (
   return spec.allowsMultipleSelection ? 'open_multiple' : 'open';
 };
 
-const showOpenDialog = (spec: OpenDialogSpec): Promise<string[]> => {
+const openDialogRun = (spec: OpenDialogSpec): DialogRun<string[]> => {
   const gtk = loadGtkDialogFFI();
   const fileDialog = gtk.symbols.gtk_file_dialog_new();
   if (fileDialog === null) {
@@ -213,9 +231,9 @@ const showOpenDialog = (spec: OpenDialogSpec): Promise<string[]> => {
   if (!spec.canChooseDirectories) {
     applyExtensionFilter(gtk, fileDialog, spec.extensions);
   }
-  return runAsyncReady<string[]>(
-    (cbPtr) => gtk.symbols[`gtk_file_dialog_${method}`](fileDialog, null, null, cbPtr, null),
-    (result) => {
+  return {
+    start: (cbPtr) => gtk.symbols[`gtk_file_dialog_${method}`](fileDialog, null, null, cbPtr, null),
+    settle: (result) => {
       const finish = (r: Pointer) =>
         gtk.symbols[`gtk_file_dialog_${method}_finish`](fileDialog, r, null);
       if (method === 'open_multiple' || method === 'select_multiple_folders') {
@@ -230,10 +248,11 @@ const showOpenDialog = (spec: OpenDialogSpec): Promise<string[]> => {
       const path = settleFilePath({ result, finish, readPath: readGFilePath });
       return path === '' ? [] : [path];
     },
-  ).finally(() => loadGObjectFFI().symbols.g_object_unref(fileDialog));
+    dispose: () => loadGObjectFFI().symbols.g_object_unref(fileDialog),
+  };
 };
 
-const showSaveDialog = (spec: SaveDialogSpec): Promise<string> => {
+const saveDialogRun = (spec: SaveDialogSpec): DialogRun<string> => {
   const gtk = loadGtkDialogFFI();
   const fileDialog = gtk.symbols.gtk_file_dialog_new();
   if (fileDialog === null) {
@@ -248,19 +267,23 @@ const showSaveDialog = (spec: SaveDialogSpec): Promise<string> => {
     gtk.symbols.gtk_file_dialog_set_initial_name(fileDialog, cstr(spec.defaultName));
   }
   applyExtensionFilter(gtk, fileDialog, spec.extensions);
-  return runAsyncReady<string>(
-    (cbPtr) => gtk.symbols.gtk_file_dialog_save(fileDialog, null, null, cbPtr, null),
-    (result) =>
+  return {
+    start: (cbPtr) => gtk.symbols.gtk_file_dialog_save(fileDialog, null, null, cbPtr, null),
+    settle: (result) =>
       settleFilePath({
         result,
         finish: (r) => gtk.symbols.gtk_file_dialog_save_finish(fileDialog, r, null),
         readPath: readGFilePath,
       }),
-  ).finally(() => loadGObjectFFI().symbols.g_object_unref(fileDialog));
+    dispose: () => loadGObjectFFI().symbols.g_object_unref(fileDialog),
+  };
 };
 
 export const linuxDialogBackend: DialogBackend = {
-  showMessageBox,
-  showOpenDialog,
-  showSaveDialog,
+  showMessageBox: (spec) => showAsync(messageBoxRun(spec)),
+  showOpenDialog: (spec) => showAsync(openDialogRun(spec)),
+  showSaveDialog: (spec) => showAsync(saveDialogRun(spec)),
+  showMessageBoxSync: (spec) => showBlocking(messageBoxRun(spec)),
+  showOpenDialogSync: (spec) => showBlocking(openDialogRun(spec)),
+  showSaveDialogSync: (spec) => showBlocking(saveDialogRun(spec)),
 };

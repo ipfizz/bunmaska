@@ -196,7 +196,7 @@ Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the 
 
 ### `dialog`
 
-Open, save, message and error dialogs work on all three. Every method returns a `Promise`. There are no `*Sync` variants.
+Open, save, message and error dialogs work on all three, in both Electron forms: the `Promise` methods and the blocking `*Sync` ones.
 
 - **Every OS:** you can pass a window as the first argument, as in Electron, so ported code runs. The window is ignored, though. Dialogs open as separate windows, never as sheets attached to yours.
 - **Every OS:** `showErrorBox` doesn't wait for the user to close it, where Electron's does.
@@ -462,7 +462,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **On macOS and Windows, `getPreferredSystemLanguages()` returns a single entry**, the same value as `getLocale()`.
 - **`BrowserWindow.fromId` returns `undefined`** for an unknown id, not `null`.
 - **`process.resourcesPath` is `app.getAppPath()`**, the folder your files ship to, not a `resources` folder holding `app.asar`. A packaged app's `__dirname` is your entry's folder on the build machine: `loadFile` and preloads map it onto the shipped files, your own `fs` calls do not. See [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
-- **`dialog`'s open, save and message methods return Promises** (no `*Sync` variants) and ignore the parent window. `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
+- **`dialog` methods ignore the parent window.** `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory.
