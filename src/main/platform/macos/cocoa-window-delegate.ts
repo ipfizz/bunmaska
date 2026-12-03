@@ -11,10 +11,14 @@ export type WindowDelegateHandlers = {
   readonly event: (type: WindowEventType) => void;
 };
 
-/** Plain notifications; the preventable close pair is handled separately below. */
+/**
+ * Plain notifications; the preventable close pair is handled separately below. Focus follows
+ * main-window status, as Electron's: a sheet, a dialog or a status-item menu takes key status
+ * from a window that stays main, and must not blur it.
+ */
 const NOTIFICATION_EVENTS: ReadonlyArray<readonly [selector: string, type: WindowEventType]> = [
-  ['windowDidBecomeKey:', 'focus'],
-  ['windowDidResignKey:', 'blur'],
+  ['windowDidBecomeMain:', 'focus'],
+  ['windowDidResignMain:', 'blur'],
   ['windowDidResize:', 'resize'],
   ['windowDidMove:', 'move'],
   ['windowDidMiniaturize:', 'minimize'],

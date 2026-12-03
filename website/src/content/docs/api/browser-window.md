@@ -531,7 +531,7 @@ win.on('focus', () => console.log('focused'));
 
 ### Event: 'blur'
 
-Emitted when the window loses focus. (Also drives `app`'s `browser-window-blur`.)
+Emitted when the window loses focus. (Also drives `app`'s `browser-window-blur`.) As in Electron, a sheet, a dialog or a menu opened over the window does not blur it on macOS: focus follows the main window, not the key window, so `isFocused()` can be `false` while a dialog is up without a `blur`.
 
 ```ts
 win.on('blur', () => console.log('blurred'));

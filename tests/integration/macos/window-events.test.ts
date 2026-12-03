@@ -56,10 +56,7 @@ if (currentPlatform() === 'macos') {
 
     test('setSize() emits a resize event via the window delegate', async () => {
       // `resize` proves the NSWindowDelegate notifications are delivered on the
-      // real backend (windowDidResize:). `focus`/`blur` map to
-      // windowDidBecomeKey:/windowDidResignKey:, which a headless test process
-      // never receives because it cannot acquire keyboard focus; those are
-      // covered by the unit suite's fake instead. (Documented platform limit.)
+      // real backend (windowDidResize:).
       const win = new BrowserWindow({ width: 360, height: 240, title: 'resize', show: true });
       try {
         let resized = 0;

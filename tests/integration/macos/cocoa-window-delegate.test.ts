@@ -53,8 +53,8 @@ if (currentPlatform() === 'macos') {
       const seen: WindowEventType[] = [];
       const d = createWindowDelegate(handlers({ event: (type) => seen.push(type) }));
       const map: ReadonlyArray<readonly [string, WindowEventType]> = [
-        ['windowDidBecomeKey:', 'focus'],
-        ['windowDidResignKey:', 'blur'],
+        ['windowDidBecomeMain:', 'focus'],
+        ['windowDidResignMain:', 'blur'],
         ['windowDidResize:', 'resize'],
         ['windowDidMove:', 'move'],
         ['windowDidMiniaturize:', 'minimize'],

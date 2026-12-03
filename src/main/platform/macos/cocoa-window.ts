@@ -158,7 +158,7 @@ export class MacOSWindow implements NativeWindow {
       );
       msgSendU8(app, rt.selectors.get('activateIgnoringOtherApps:'), 1);
     }
-    // AppKit has no windowDidShow: notification; focus arrives via windowDidBecomeKey:.
+    // AppKit has no windowDidShow: notification; focus arrives via windowDidBecomeMain:.
     this.emitEvent('show');
   }
 

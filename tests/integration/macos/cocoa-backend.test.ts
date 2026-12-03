@@ -10,6 +10,7 @@ import {
   msgSendI64,
   msgSendPtr,
   msgSendPtrI64,
+  msgSendPtrPtr,
   msgSendPtrReturnsU8,
   msgSendReturnsI64,
   msgSendReturnsU8,
@@ -464,6 +465,36 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       expect(retainedBlockCount()).toBe(baseline);
     } finally {
       pump.quit();
+    }
+  });
+
+  test('a sheet takes key status without a blur, as in Electron', async () => {
+    const app = createMacOSApplication();
+    app.start();
+    const sel = (name: string): bigint => cocoa().selectors.get(name);
+    try {
+      const win = app.createWindow({ width: 320, height: 240, title: 'sheet-focus', show: false });
+      const events: string[] = [];
+      win.onWindowEvent('focus', () => events.push('focus'));
+      win.onWindowEvent('blur', () => events.push('blur'));
+      win.show();
+      await waitFor(() => events.length > 0);
+      expect(events).toEqual(['focus']);
+      const window = nsWindowTitled('sheet-focus');
+      const alert = cocoa().msgSend(
+        cocoa().msgSend(cocoa().classes.get('NSAlert'), sel('alloc')),
+        sel('init'),
+      );
+      msgSendPtrPtr(alert, sel('beginSheetModalForWindow:completionHandler:'), window, 0n);
+      await waitFor(() => !win.isFocused());
+      await delay(100);
+      expect(win.isFocused()).toBe(false);
+      expect(events).toEqual(['focus']);
+      msgSendPtr(window, sel('endSheet:'), cocoa().msgSend(window, sel('attachedSheet')));
+      cocoa().msgSend(alert, sel('release'));
+      win.destroy();
+    } finally {
+      app.quit();
     }
   });
 
