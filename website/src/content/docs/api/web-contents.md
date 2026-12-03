@@ -245,7 +245,7 @@ win.webContents.setUserAgent('Bunmaska/1.0');
 
 ### `contents.getUserAgent()`
 
-Returns `string` - the User-Agent override set via `setUserAgent`, or `''` if none (in which case the platform default is used).
+Returns `string` - the User-Agent set via `setUserAgent`, else the session's (see [`ses.getUserAgent()`](/docs/api/session#sesgetuseragent)).
 
 ### `contents.sendInputEvent(event)`
 

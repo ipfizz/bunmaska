@@ -342,7 +342,7 @@ There is one session, `session.defaultSession`. `fromPartition('')` returns it; 
 
 - **Permissions:** `setPermissionRequestHandler` decides camera and microphone requests on macOS; without one, WebKit prompts. On Linux and Windows the engine never asks the app (WebKitGTK denies by default), so the handler goes unheard and Bunmaska logs that once. `setPermissionCheckHandler` is accepted and never called.
 
-- **Every OS:** `setUserAgent` sets the User-Agent for windows created after the call. Use `webContents.setUserAgent` for a window that already exists. `getUserAgent()` returns `''` until you set one, where Electron returns the default.
+- **Every OS:** `setUserAgent` sets the User-Agent for windows created after the call. Use `webContents.setUserAgent` for a window that already exists. `getUserAgent()` returns the engine's own User-Agent until you set one, as Electron does, so `${ses.getUserAgent()} MyApp/1.2` keeps WebKit's tokens.
 - **macOS and Linux:** `cookies.get`, `set` and `remove` work, matching cookies the way browsers do (RFC 6265).
   - `httpOnly` and `secure` are kept.
   - `sameSite` isn't supported: `set` ignores it (TypeScript flags it) and `get` doesn't report it. On macOS, every cookie you set is stored as `lax`.
@@ -463,7 +463,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`dialog`'s open, save and message methods return Promises** (no `*Sync` variants) and ignore the parent window. `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
-- **`cookies.set` defaults `path` to `/`**, not the URL's directory, and `session.getUserAgent()` returns `''` until you set one.
+- **`cookies.set` defaults `path` to `/`**, not the URL's directory.
 - **`safeStorage` has no plaintext fallback**, and its blobs are Bunmaska's own format, so Electron can't read them.
 - **`autoUpdater` doesn't download on its own.** You call `downloadUpdate()`, and `before-quit-for-update` is not emitted.
 - **`MenuItem` properties are read-only** after construction, except `checked`.

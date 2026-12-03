@@ -411,6 +411,11 @@ export class WindowsApplication implements NativeApplication {
     setAppUserModelId(id);
   }
 
+  /** WebCore's frozen Windows default (UserAgentWin.cpp), with no application name appended. */
+  defaultUserAgent(): string {
+    return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  }
+
   quit(): void {
     if (!this.#started) {
       return;

@@ -48,6 +48,21 @@ if (currentPlatform() === 'macos') {
       }
     });
 
+    test("the session's default user agent is the one the page sees", async () => {
+      const win = new BrowserWindow({ show: false });
+      try {
+        win.loadURL('about:blank');
+        let seen: unknown = '';
+        for (let waited = 0; seen === '' && waited < 5000; waited += 50) {
+          await delay(50);
+          seen = await win.webContents.executeJavaScript('navigator.userAgent').catch(() => '');
+        }
+        expect(seen).toBe(win.webContents.session.getUserAgent());
+      } finally {
+        win.close();
+      }
+    });
+
     test('the window is registered and discoverable via fromId', () => {
       const win = new BrowserWindow({ show: false });
       try {

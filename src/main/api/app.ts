@@ -10,7 +10,7 @@ import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
 import { type Dock, displayBadgeCount, getDock } from './app-desktop';
 import { installQuitHandler, Menu } from './menu';
-import { nativeApp } from '../native-app';
+import { engineUserAgent, nativeApp } from '../native-app';
 import {
   hasAppInstanceLock,
   releaseAppInstanceLock,
@@ -43,7 +43,7 @@ export class App extends EventEmitter {
   #badgeCount = 0;
   #env: AppEnvironment | undefined;
   #nameOverride: string | undefined;
-  #userAgentFallback = '';
+  #userAgentFallback: string | undefined;
   #commandLine: CommandLine | undefined;
   readonly #pathOverrides = new Map<AppPathName, string>();
 
@@ -56,7 +56,7 @@ export class App extends EventEmitter {
         app.#env = undefined;
         app.#nameOverride = undefined;
         setAppSingleInstanceForTesting(app, undefined);
-        app.#userAgentFallback = '';
+        app.#userAgentFallback = undefined;
         app.#pathOverrides.clear();
         resetAppQuitting(app);
         for (const event of RESET_EVENTS) {
@@ -103,9 +103,9 @@ export class App extends EventEmitter {
     return resolveAppVersion(this.#environment().manifest);
   }
 
-  /** `''` means the WebKit default; a per-session `session.setUserAgent` wins. */
+  /** The engine's own until set; a per-session `session.setUserAgent` wins. */
   get userAgentFallback(): string {
-    return this.#userAgentFallback;
+    return this.#userAgentFallback ?? engineUserAgent();
   }
 
   set userAgentFallback(value: string) {

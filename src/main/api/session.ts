@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../common/errors';
 import { reportCallbackError } from '../../common/report-error';
 import { unsupportedMember, warnInert } from '../member-shims';
+import { app } from './app';
 import { service } from '../platform/index';
 import { ensureNativeStarted } from '../bootstrap';
 import {
@@ -118,19 +119,19 @@ const requestHandlers = new WeakMap<Session, PermissionRequestHandler>();
 let resetUserAgent: (target: Session) => void;
 
 export class Session extends EventEmitter {
-  #userAgent = '';
+  #userAgent: string | undefined;
 
   static {
     resetUserAgent = (target) => {
-      target.#userAgent = '';
+      target.#userAgent = undefined;
     };
   }
 
   readonly cookies = new Cookies();
 
-  /** `''` when no override is set. */
+  /** `app.userAgentFallback` (the engine's own, by default) until set. */
   getUserAgent(): string {
-    return this.#userAgent;
+    return this.#userAgent ?? app.userAgentFallback;
   }
 
   /** Applies to windows created afterwards; use `webContents.setUserAgent` for a live one. */

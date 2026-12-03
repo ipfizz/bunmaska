@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../../../src/common/errors';
 import type { Cookie, CookieFilter } from '../../../../src/common/cookie-util';
 import {
@@ -7,6 +7,8 @@ import {
   session,
   setSessionBackendForTesting,
 } from '../../../../src/main/api/session';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
+import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type { SessionBackend } from '../../../../src/main/platform/services';
 
 /** A fake backend recording calls; every method resolves unless overridden. */
@@ -46,19 +48,43 @@ describe('session.defaultSession', () => {
     expect(session.defaultSession).toBeInstanceOf(Session);
   });
 
-  test('getUserAgent defaults to an empty override', () => {
-    expect(session.defaultSession.getUserAgent()).toBe('');
-  });
+  describe('user agent', () => {
+    const ENGINE_UA = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko)';
 
-  test('setUserAgent stores the override and getUserAgent returns it', () => {
-    session.defaultSession.setUserAgent('Bunmaska/1.0');
-    expect(session.defaultSession.getUserAgent()).toBe('Bunmaska/1.0');
-  });
+    beforeEach(() => {
+      setNativeAppForTesting({
+        start: () => undefined,
+        onReady: () => undefined,
+        quit: () => undefined,
+        createWindow: () => {
+          throw new Error('createWindow unused');
+        },
+        defaultUserAgent: () => ENGINE_UA,
+      });
+    });
 
-  test('the test reset clears the override', () => {
-    session.defaultSession.setUserAgent('Bunmaska/1.0');
-    resetSessionForTesting(session.defaultSession);
-    expect(session.defaultSession.getUserAgent()).toBe('');
+    afterEach(() => {
+      setNativeAppForTesting(undefined);
+      resetAppForTesting(app);
+    });
+
+    test("is the engine's own until set, so Electron's append idiom keeps its tokens", () => {
+      const ses = session.defaultSession;
+      expect(ses.getUserAgent()).toBe(ENGINE_UA);
+      ses.setUserAgent(`${ses.getUserAgent()} MyApp/1.2`);
+      expect(ses.getUserAgent()).toBe(`${ENGINE_UA} MyApp/1.2`);
+    });
+
+    test('falls back to app.userAgentFallback, as in Electron', () => {
+      app.userAgentFallback = 'Fallback/1.0';
+      expect(session.defaultSession.getUserAgent()).toBe('Fallback/1.0');
+    });
+
+    test('the test reset clears the override', () => {
+      session.defaultSession.setUserAgent('Bunmaska/1.0');
+      resetSessionForTesting(session.defaultSession);
+      expect(session.defaultSession.getUserAgent()).toBe(ENGINE_UA);
+    });
   });
 
   test('clearStorageData delegates to the native backend', async () => {

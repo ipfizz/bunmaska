@@ -524,7 +524,7 @@ if (app.commandLine.hasSwitch('verbose')) {
 
 ### `app.userAgentFallback`
 
-A `string` - the default User-Agent applied to new windows whose session has no explicit override. `''` means "use the platform WebKit default". A per-session `session.setUserAgent` takes precedence. Set this early in initialization.
+A `string` - the User-Agent a session uses when it has none of its own. It starts as the engine's own (WebKit's on macOS, Linux and Windows), and a value you set applies to windows created afterwards. A per-session `session.setUserAgent` takes precedence. Set this early in initialization.
 
 ```ts
 import { app } from 'bunmaska'

@@ -1167,6 +1167,11 @@ class MacOSApplication implements NativeApplication {
     cocoaApp.showAboutPanel();
   }
 
+  /** WKWebView's frozen default; no `applicationNameForUserAgent` is set. */
+  defaultUserAgent(): string {
+    return 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  }
+
   createWindow(options: NativeWindowOptions): NativeWindow {
     return createMacOSWindow(options, attachWebKitView);
   }

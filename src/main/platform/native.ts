@@ -256,4 +256,6 @@ export interface NativeApplication {
   setUserDataPath?(path: string): void;
   /** Windows: the process's taskbar and notification identity (AppUserModelID). */
   setAppUserModelId?(id: string): void;
+  /** The engine's own User-Agent, what a page sees with no override. */
+  defaultUserAgent?(): string;
 }

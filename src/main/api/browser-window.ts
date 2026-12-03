@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
 import type { NativeWindow, WindowEventType } from '../platform/native';
 import { ensureNativeStarted } from '../bootstrap';
-import { nativeApp } from '../native-app';
+import { engineUserAgent, nativeApp } from '../native-app';
 import type { Rect } from '../platform/native';
 import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
@@ -101,10 +101,10 @@ export class BrowserWindow extends EventEmitter {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),
       closePopupMenu: () => this.#native.closePopupMenu(),
     });
-    const sessionUserAgent = session.defaultSession.getUserAgent();
-    const effectiveUserAgent = sessionUserAgent !== '' ? sessionUserAgent : app.userAgentFallback;
-    if (effectiveUserAgent !== '') {
-      this.webContents.setUserAgent(effectiveUserAgent);
+    // Only an app's own user agent: pinning the engine's would freeze it across WebKit updates.
+    const userAgent = session.defaultSession.getUserAgent();
+    if (userAgent !== engineUserAgent()) {
+      this.webContents.setUserAgent(userAgent);
     }
     app.emit('web-contents-created', makeCancelableEvent(), this.webContents);
 

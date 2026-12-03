@@ -14,7 +14,7 @@ The module exposes one object, `session`, with `defaultSession` and `fromPartiti
 import { app, session } from 'bunmaska';
 
 app.whenReady().then(() => {
-  console.log(session.defaultSession.getUserAgent()); // '' until you set one
+  console.log(session.defaultSession.getUserAgent()); // the engine's own until you set one
 });
 ```
 
@@ -125,14 +125,16 @@ await session.defaultSession.cookies.remove('https://example.com', 'token');
 
 `getUserAgent(): string`
 
-Returns the session's User-Agent override, or `''` when none has been set. An empty string means the underlying platform WebKit default User-Agent is used.
+Returns the session's User-Agent: the one you set, else [`app.userAgentFallback`](/docs/api/app#appuseragentfallback), which is the engine's own until you set it. So Electron's append idiom keeps the engine's tokens:
 
 ```ts
 import { session } from 'bunmaska';
 
-const ua = session.defaultSession.getUserAgent();
-console.log(ua === '' ? 'using WebKit default' : ua);
+const ses = session.defaultSession;
+ses.setUserAgent(`${ses.getUserAgent()} MyApp/1.2`);
 ```
+
+With the Blink engine the default is not known up front, so `getUserAgent()` returns `''` until you set one.
 
 ### `ses.setUserAgent(userAgent)`
 

@@ -118,6 +118,10 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.cstring],
     returns: FFIType.void,
   },
+  // () -> WebKitSettings* (a new reference, holding the engine's defaults)
+  webkit_settings_new: { args: [], returns: FFIType.pointer },
+  // (settings) -> const gchar*: owned by the settings, so read it before the unref
+  webkit_settings_get_user_agent: { args: [FFIType.pointer], returns: FFIType.pointer },
   webkit_web_view_get_inspector: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,

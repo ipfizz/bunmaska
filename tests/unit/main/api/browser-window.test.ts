@@ -255,6 +255,7 @@ const makeFakeApp = (): {
 
 let created: NativeWindowOptions[];
 let windows: FakeWindow[];
+let fakeApp: ReturnType<typeof makeFakeApp>;
 
 beforeEach(() => {
   armInertObservers();
@@ -263,10 +264,10 @@ beforeEach(() => {
   resetWebContentsIdsForTesting();
   resetBootstrapForTesting();
   installSafeAppExit();
-  const fake = makeFakeApp();
-  created = fake.created;
-  windows = fake.windows;
-  setNativeAppForTesting(fake.native);
+  fakeApp = makeFakeApp();
+  created = fakeApp.created;
+  windows = fakeApp.windows;
+  setNativeAppForTesting(fakeApp.native);
 });
 
 afterEach(() => {
@@ -287,6 +288,13 @@ describe('BrowserWindow default-session user agent', () => {
   test('does not override the user agent when the session has none', () => {
     new BrowserWindow();
     expect(windows[0]?.appliedUserAgent()).toBeUndefined();
+  });
+
+  test("never pins the engine's own user agent, which the session reports by default", () => {
+    setNativeAppForTesting({ ...fakeApp.native, defaultUserAgent: () => 'Engine/1.0' });
+    const win = new BrowserWindow();
+    expect(windows[0]?.appliedUserAgent()).toBeUndefined();
+    expect(win.webContents.getUserAgent()).toBe('Engine/1.0');
   });
 
   test('applies app.userAgentFallback when the session has no override', () => {

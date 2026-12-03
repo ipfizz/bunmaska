@@ -329,11 +329,24 @@ describe('App name & version', () => {
     expect(appWith().getVersion()).toBe('4.2.0');
   });
 
-  test('userAgentFallback defaults to empty and is settable', () => {
-    const a = appWith();
-    expect(a.userAgentFallback).toBe('');
-    a.userAgentFallback = 'MyApp/1.0';
-    expect(a.userAgentFallback).toBe('MyApp/1.0');
+  test("userAgentFallback defaults to the engine's user agent and is settable", () => {
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: () => undefined,
+      quit: () => undefined,
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+      defaultUserAgent: () => 'Engine/1.0',
+    });
+    try {
+      const a = appWith();
+      expect(a.userAgentFallback).toBe('Engine/1.0');
+      a.userAgentFallback = 'MyApp/1.0';
+      expect(a.userAgentFallback).toBe('MyApp/1.0');
+    } finally {
+      setNativeAppForTesting(undefined);
+    }
   });
 });
 

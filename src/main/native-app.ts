@@ -15,3 +15,6 @@ export const nativeApp = (): NativeApplication => {
 export const setNativeAppForTesting = (fake: NativeApplication | undefined): void => {
   instance = fake;
 };
+
+/** `''` when the backend cannot tell (Blink). */
+export const engineUserAgent = (): string => nativeApp().defaultUserAgent?.() ?? '';

@@ -81,7 +81,7 @@ export class WebContents extends EventEmitter {
   readonly #view: NativeWebContents;
   #cssCounter = 0;
   #zoomFactor = 1;
-  #userAgent = '';
+  #userAgent: string | undefined;
   #isLoading = false;
   #devToolsOpen = false;
   #destroyed = false;
@@ -268,9 +268,9 @@ export class WebContents extends EventEmitter {
     this.#native.setUserAgent(userAgent);
   }
 
-  /** `''` when none is set, meaning the platform default. */
+  /** The session's until set. */
   getUserAgent(): string {
-    return this.#userAgent;
+    return this.#userAgent ?? this.session.getUserAgent();
   }
 
   /** An `isTrusted` event via the engine: Windows and Blink; WebKit on macOS and Linux throws. */

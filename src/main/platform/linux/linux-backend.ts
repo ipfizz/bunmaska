@@ -1,4 +1,4 @@
-import type { Pointer } from 'bun:ffi';
+import { CString, type Pointer } from 'bun:ffi';
 import { isDevRestart } from '../../dev-reload';
 import { FFIError, UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
@@ -718,6 +718,21 @@ export class LinuxApplication implements NativeApplication {
     const dialog = gtk.symbols.gtk_about_dialog_new(); // ponytail: no name, version or parent; needs gtk_about_dialog_set_* in gtk-ffi
     if (dialog !== null) {
       gtk.symbols.gtk_window_present(dialog);
+    }
+  }
+
+  /** A fresh WebKitSettings carries the engine's default User-Agent. */
+  defaultUserAgent(): string {
+    const webkit = loadWebKitGtkFFI().symbols;
+    const settings = webkit.webkit_settings_new();
+    if (settings === null) {
+      return '';
+    }
+    try {
+      const userAgent = webkit.webkit_settings_get_user_agent(settings);
+      return userAgent === null ? '' : new CString(userAgent).toString();
+    } finally {
+      loadGObjectFFI().symbols.g_object_unref(settings);
     }
   }
 
