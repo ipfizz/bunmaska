@@ -124,10 +124,7 @@ const readTrimmed = (path: string): string | undefined => {
   }
 };
 
-/**
- * True when sysfs shows an AC adapter offline or a battery discharging.
- * `dir` is injectable so tests never touch the real host.
- */
+/** True when sysfs shows a battery discharging and no AC adapter online; `dir` is a test seam. */
 export const readSysfsOnBattery = (dir: string = POWER_SUPPLY_DIR): boolean => {
   let names: string[];
   try {

@@ -211,7 +211,7 @@ export class WebContents extends EventEmitter {
     return this.#native.executeJavaScript(code);
   }
 
-  /** macOS only; WebKitGTK and WinCairo have no page-to-PDF call, so Linux and Windows reject. */
+  /** macOS and Linux; Windows rejects (WinCairo has no page-to-PDF call). */
   async printToPDF(): Promise<Buffer> {
     return Buffer.from(await this.#native.printToPDF());
   }

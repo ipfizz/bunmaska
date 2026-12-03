@@ -26,7 +26,7 @@ const AC_LINE_OFFLINE = 0;
 const WTS_SESSION_LOCK = 0x7;
 const WTS_SESSION_UNLOCK = 0x8;
 
-/** Route a power/session message (`wParam` is the event code) to its handler. Pure. */
+/** Route a power/session message (`wParam` is the event code) to its handler. */
 export const dispatchPowerMessage = (
   handlers: PowerEventHandlers,
   message: number,

@@ -98,7 +98,7 @@ export interface NativeWebContents {
    * results survive (anything else rejects); a throw or a rejected Promise rejects.
    */
   executeJavaScript(code: string): Promise<unknown>;
-  /** PDF bytes; rejects on Linux and Windows (no page-to-PDF API). */
+  /** PDF bytes; rejects on Windows (WinCairo has no page-to-PDF call). */
   printToPDF(): Promise<Uint8Array>;
   /** PNG bytes; rejects on Windows (WinCairo has no UI-process snapshot). */
   capturePage(): Promise<Uint8Array>;

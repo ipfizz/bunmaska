@@ -106,8 +106,8 @@ const ensureDelegateClass = (): Handle => {
             url === 0n ? '' : nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))),
           );
         }
-        // nil: no child web view; the app opens the URL from its handler.
-        return 0n; // ponytail: deny-only, allowing needs a child BrowserWindow
+        // nil: no child web view; an `allow` opens a sibling BrowserWindow from the handler.
+        return 0n; // ponytail: window.open gets null and no opener; a child view gives both
       },
     },
     {

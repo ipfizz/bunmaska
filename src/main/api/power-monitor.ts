@@ -10,8 +10,9 @@ const { get: getBackend, setForTesting } = service('powerMonitor');
 export const setPowerMonitorBackendForTesting = setForTesting;
 
 /**
- * Emits `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery`.
- * Linux listens only with `BUNMASKA_ENABLE_LINUX_POWER=1` and a system bus (D037).
+ * Emits `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery`. Linux
+ * polls sysfs for `on-ac`/`on-battery`; the others need `BUNMASKA_ENABLE_LINUX_POWER=1` and a
+ * system bus (D037).
  */
 export class PowerMonitorImpl extends EventEmitter {
   getSystemIdleTime(): number {
