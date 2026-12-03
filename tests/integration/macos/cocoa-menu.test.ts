@@ -3,6 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import {
   clickRegistrySize,
   disposeMenu,
+  handOverRoleMenus,
   menuItemCount,
   performMenuItem,
   realizeMenu,
@@ -10,6 +11,7 @@ import {
 } from '../../../src/main/platform/macos/cocoa-menu';
 import {
   msgSendI64,
+  msgSendPtr,
   msgSendReturnsI64,
   msgSendReturnsU8,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
@@ -130,7 +132,16 @@ if (currentPlatform() === 'macos') {
         rt.classes.get('NSApplication'),
         rt.selectors.get('sharedApplication'),
       );
-      expect(rt.msgSend(app, rt.selectors.get('windowsMenu'))).toBe(submenu);
+      // As a real app: the Window menu is part of the main menu. Earlier files in this process leave
+      // their own main menu behind, so set this one and put theirs back after.
+      const previous = rt.msgSend(app, rt.selectors.get('mainMenu'));
+      msgSendPtr(app, rt.selectors.get('setMainMenu:'), menu);
+      handOverRoleMenus(menu);
+      try {
+        expect(rt.msgSend(app, rt.selectors.get('windowsMenu'))).toBe(submenu);
+      } finally {
+        msgSendPtr(app, rt.selectors.get('setMainMenu:'), previous);
+      }
     });
 
     test("a hidden item stays in the menu with its shortcut working (Electron's alias idiom)", () => {

@@ -141,9 +141,9 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
     const submenu = realizeMenu(spec.submenu);
     msgSendPtr(item, rt.selectors.get('setSubmenu:'), submenu);
     const setter = appMenuSetter(spec.role);
-    // As in Electron, only a non-empty Window menu is handed over.
+    // As in Electron, only a non-empty Window menu is handed over (by handOverRoleMenus).
     if (setter !== undefined && (setter !== 'setWindowsMenu:' || spec.submenu.length > 0)) {
-      msgSendPtr(sharedApplication(), rt.selectors.get(setter), submenu);
+      roleSubmenus.set(submenu, setter);
     }
     rt.msgSend(submenu, rt.selectors.get('release'));
   }
@@ -173,6 +173,25 @@ export const realizeMenu = (items: ReadonlyArray<NativeMenuItemSpec>): Handle =>
   return menu;
 };
 
+/** The Window, Help and Services submenus a role asks to hand to NSApp, keyed by submenu. */
+const roleSubmenus = new Map<Handle, string>();
+
+/**
+ * Hand the main menu's role submenus to NSApp. Only once the menu IS the main menu: with another
+ * main menu installed (the default one always is), AppKit kept its own Window menu instead.
+ */
+export const handOverRoleMenus = (menu: Handle): void => {
+  const rt = cocoa();
+  for (let i = 0; i < menuItemCount(menu); i += 1) {
+    const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), BigInt(i));
+    const submenu = rt.msgSend(item, rt.selectors.get('submenu'));
+    const setter = roleSubmenus.get(submenu);
+    if (setter !== undefined) {
+      msgSendPtr(sharedApplication(), rt.selectors.get(setter), submenu);
+    }
+  }
+};
+
 const forgetItems = (menu: Handle): void => {
   const rt = cocoa();
   for (let i = menuItemCount(menu) - 1; i >= 0; i -= 1) {
@@ -180,6 +199,7 @@ const forgetItems = (menu: Handle): void => {
     clickRegistry.delete(item);
     const submenu = rt.msgSend(item, rt.selectors.get('submenu'));
     if (submenu !== 0n) {
+      roleSubmenus.delete(submenu);
       forgetItems(submenu);
     }
   }
@@ -205,6 +225,9 @@ let lastPopup: Handle = 0n;
 /** Install `menu` as the main menu; `0n` (nil) clears the menu bar. The replaced menu is disposed. */
 export const setApplicationMenu = (menu: Handle): void => {
   msgSendPtr(sharedApplication(), cocoa().selectors.get('setMainMenu:'), menu);
+  if (menu !== 0n) {
+    handOverRoleMenus(menu);
+  }
   if (mainMenu !== menu) {
     disposeMenu(mainMenu);
     mainMenu = menu;
