@@ -46,12 +46,12 @@ On macOS and Linux the page can reach `window.api`, but it cannot reach the brid
 - On **macOS and Linux** the preload really does run in a separate JS world (`WKContentWorld` / a WebKitGTK named world), so the page cannot see preload globals. But the transport between the worlds is a shared-DOM `CustomEvent` channel, not Electron's V8-level boundary - a hostile page can observe those events and forge requests to the API you exposed. Treat the bridge as a way to keep your API surface small and deliberate, not as a wall a malicious page cannot see through.
 - On **Windows** (WinCairo) there is no isolated-world API at all yet, so the preload runs in the **page world** - the page shares a global scope with it, `__bunmaska` included, so any page script can `invoke` any `ipcMain` handler. Don't rely on world isolation as a security boundary there, and check `event.sender.getURL()` in handlers that matter.
 
-Practical consequences of the DOM-channel design, on every platform:
+What crosses the bridge, on every platform:
 
-- **Async-only.** Every exposed function returns a `Promise` on the page side, even if the real handler is synchronous. Porting `ipcRenderer.sendSync`? It becomes `invoke`.
-- **Data only.** Arguments and return values are structured-clone copied - no functions as arguments, no callbacks, no live object references. A call with uncloneable arguments rejects at once; as in Electron, there is no timeout.
-- **Same copy rules on both hops.** Page to preload and preload to main both copy with structured-clone rules, so a `Date`, `Map` or typed array survives the whole trip. A function never does.
-- **Snapshot semantics for values.** Non-function properties are deep-cloned and frozen into the page once, at expose time; later mutations on the preload side are not reflected.
+- **Synchronous calls, as in Electron.** An exposed function returns its result to the page directly; one that returns a Promise (anything built on `invoke`) gives the page a Promise. There is no timeout. `ipcRenderer.sendSync` still throws: porting it means `invoke`.
+- **Functions both ways.** A callback the page passes to the preload works when the preload calls it later, so Electron's `onSomething(callback)` pattern runs unchanged, and nested objects keep their functions. Errors cross as `Error` objects with their name and message.
+- **Copies for everything else.** Other values are copied with structured-clone rules, so a `Date`, `Map` or typed array survives the page-to-preload and preload-to-main hops alike. A function crosses only the first hop, as a proxy; IPC to main refuses it, as Electron's does. A circular structure or a symbol throws, and DOM elements and `Blob`s cannot cross the DOM channel.
+- **Snapshot semantics for values.** The exposed object is copied and frozen into the page once, at expose time; later mutations on the preload side are not reflected.
 
 ## Why a context bridge at all?
 

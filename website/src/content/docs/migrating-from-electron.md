@@ -40,7 +40,7 @@ Windows, web contents, IPC, context isolation (macOS and Linux), menus, dialogs,
 ## What needs real work
 
 - **`BrowserView` / `WebContentsView`** - Bunmaska is single-process; these aren't available.
-- **Synchronous IPC** (`ipcRenderer.sendSync`) - the context bridge is async-only. Move to `invoke`.
+- **Synchronous IPC** (`ipcRenderer.sendSync`) - there is no synchronous channel to main, so it throws. Move to `invoke`.
 - **The Chromium-internal surface** - `desktopCapturer`, `net`/`netLog`, `webRequest`/proxy, `crashReporter`, `contentTracing`, extensions. Out of scope by design.
 
 ## The one migration detail that bites

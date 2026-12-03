@@ -328,7 +328,7 @@ contextBridge.exposeInMainWorld('updates', { latest: () => latest });
 
 ```js
 // page
-const info = await window.updates.latest(); // exposed functions are async
+const info = window.updates.latest(); // synchronous, as in Electron
 ```
 
 ## Events

@@ -15,7 +15,7 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 
 ## How to read the table
 
-- <span class="st st-full" role="img" aria-label="full"></span> **Full.** Everything Bunmaska offers in this module works on this OS. A few differences from Electron apply on every OS, such as async clipboard reads or async `contextBridge` calls. The note and the module's section list them.
+- <span class="st st-full" role="img" aria-label="full"></span> **Full.** Everything Bunmaska offers in this module works on this OS. A few differences from Electron apply on every OS, such as async clipboard reads. The note and the module's section list them.
 - <span class="st st-partial" role="img" aria-label="partial"></span> **Partial.** It works on this OS, with gaps you should plan around. The note and the module's section say exactly which.
 - <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> **Engine-blocked.** It can't be built on this OS today, because the WebKit build Bunmaska uses there lacks the piece it needs. `printToPDF` and `capturePage` reject with `UnsupportedPlatformError`. `protocol.handle` is the exception: it registers without an error but never serves anything (see [`protocol`](#protocol)). This changes only if WebKit adds the missing piece. See [why](#why-some-things-cant-work-on-an-os).
 - <span class="st st-none" role="img" aria-label="not implemented"></span> **Not implemented.** Not built on this OS yet, though nothing in the platform stops it. Calling it throws `UnsupportedPlatformError`, or rejects with it when the method returns a Promise. To fall back, catch it: import `UnsupportedPlatformError` from `bunmaska/main`, or check `err.code === 'ERR_UNSUPPORTED_PLATFORM'`. [Still to do](#still-to-do) says what is planned.
@@ -163,8 +163,8 @@ Who can reach your handlers:
 
 On every OS:
 
-- Every function you expose is async on the page side and returns a `Promise`, even if your implementation is synchronous. Each call is passed between the two worlds as a message rather than made directly. Design the API as async from the start.
-- Arguments and return values are copied (structured clone), so only data crosses. That breaks Electron's common `window.api.onSomething(callback)` pattern, because the page can't hand a callback to the preload. Keep the `ipcRenderer.on` listener in the preload, and have the page ask for the latest value through an exposed async function. See [Forwarding events from the preload](/docs/api/context-bridge#forwarding-events-from-the-preload).
+- Electron's rules hold: calls are synchronous, functions are proxied in both directions (so `window.api.onSomething(callback)` works), promises and errors cross, and nested objects keep their functions. Exposing `ipcRenderer` itself gives the page an empty object, as in Electron.
+- Everything else is copied with structured-clone rules. Unlike Electron, a circular structure or a symbol throws, an object passed twice arrives as two copies, and DOM elements and `Blob`s cannot cross. See [contextBridge](/docs/api/context-bridge#contextbridgeexposeinmainworldapikey-api).
 - Calls have no timeout, as in Electron.
 - The preload and the bridge run in the top frame only, not in iframes.
 
@@ -444,10 +444,10 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 
 ## Where Bunmaska behaves differently from Electron
 
-Differences in behavior today, on every OS unless noted. Some are by design, like async `contextBridge`. Others are on the list to fix. Each is also documented on its API page.
+Differences in behavior today, on every OS unless noted. Some are by design, like async clipboard reads. Others are on the list to fix. Each is also documented on its API page.
 
 - **IPC copies like structured clone, but without identity.** A value sent twice in one message arrives as two copies, and a circular structure is refused. `ipcRenderer.sendSync` throws. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
-- **`contextBridge` functions are always async** on the page side, and `ipcRenderer` exists only in the preload on macOS and Linux.
+- **`contextBridge` can't copy circular structures, symbols, DOM elements or `Blob`s**, and `ipcRenderer` exists only in the preload on macOS and Linux.
 - **`protocol.handle` serves custom schemes only**, and its handler returns `{ data, mimeType }` synchronously instead of a `Response`. Electron can intercept `http`, `https` and `file`.
 - **The default application menu exists on macOS only.** Linux and Windows get no menu bar until you set one.
 - **`app.quit()` runs no `beforeunload` handlers.** Only main-process listeners and window `close` listeners can cancel it.

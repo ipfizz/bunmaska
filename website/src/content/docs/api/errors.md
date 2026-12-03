@@ -14,7 +14,7 @@ Errors from Bunmaska's own contracts are a `BunmaskaError`. Branch on `instanceo
 
 A few throws are deliberately something else, mostly where Electron itself throws a plain type:
 
-- `TypeError` - `Object has been destroyed` from a closed window or its `webContents` (as in Electron), a malformed `webContents.sendInputEvent` event, and preload IPC arguments that JSON cannot carry.
+- `TypeError` - `Object has been destroyed` from a closed window or its `webContents` (as in Electron), a malformed `webContents.sendInputEvent` event, and IPC or `contextBridge` values that structured clone cannot copy (`An object could not be cloned`).
 - `Error` - everything `autoUpdater` throws or rejects with, and the "not implemented" error the `bunmaska/electron` shim raises for a known Electron module Bunmaska lacks.
 
 | Class | `code` | Thrown when |
