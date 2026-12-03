@@ -34,6 +34,7 @@ import {
 import { buildRenderer } from './renderer-build';
 import { runEngine } from './engine-command';
 import { runDoctor } from './engine-doctor';
+import { linkApp } from '../common/engine-links';
 import { engineDir, enginesPath, isInstalled } from '../common/engine-store';
 import { runInit } from './init';
 import { runKeygen } from './keygen';
@@ -235,7 +236,7 @@ const runBuild = async (
   command: Extract<Command, { kind: 'build' }>,
   deps: DispatchDeps,
 ): Promise<number> => {
-  const { config } = await loadConfig(process.cwd());
+  const { config, configPath } = await loadConfig(process.cwd());
   const entry = command.entry ?? config.entry;
   if (entry === undefined) {
     err(
@@ -381,6 +382,8 @@ const runBuild = async (
         return 1;
       }
       embedEngine = join(engineDir(root, engineId), 'lib');
+      // Builds never launch the engine, so only this link stops a prune from deleting it.
+      linkApp(root, resolve(configPath ?? 'bunmaska.config.ts'), engineId);
     }
     const result = await (deps.buildWindows ?? buildWindowsApp)({
       entry,
