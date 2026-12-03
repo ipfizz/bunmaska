@@ -104,6 +104,7 @@ const wireAction = (
 ): void => {
   ctx.retained.push(ctx.b.connectActivate(action, reportingThrows(thunk)));
   ctx.b.gActionMapAddAction(ctx.group, action);
+  ctx.b.unref(action); // the group holds it now
   ctx.actionNames.push(name);
   ctx.b.gMenuAppend(model, gtkLabel(label), detailedAction(name));
 };
@@ -122,12 +123,14 @@ const appendItems = (
       // GTK draws a divider only above a NON-empty section, so later items go inside it.
       model = ctx.b.gMenuNew();
       ctx.b.gMenuAppendSection(root, model);
+      ctx.b.unref(model); // `root` holds the section; later items still go in through `model`.
       continue;
     }
     if (spec.type === 'submenu' && spec.submenu !== undefined) {
       const child = ctx.b.gMenuNew();
       appendItems(ctx, child, spec.submenu);
       ctx.b.gMenuAppendSubmenu(model, gtkLabel(spec.label), child);
+      ctx.b.unref(child);
       continue;
     }
     // Role items act on THIS window via dispatchRole (D039). Roles with no Linux action, or

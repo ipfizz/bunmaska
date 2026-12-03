@@ -380,6 +380,26 @@ describe('check marks (fake bindings)', () => {
   });
 });
 
+describe('references (fake bindings)', () => {
+  test('drops its own reference to each section, submenu and action the menu then holds', () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const handle = linuxMenuRealizer.realize([
+      { label: 'A', type: 'normal', enabled: true, onClick: () => undefined },
+      { label: '', type: 'separator', enabled: true },
+      {
+        label: 'More',
+        type: 'submenu',
+        enabled: true,
+        submenu: [{ label: 'B', type: 'checkbox', enabled: true, onClick: () => undefined }],
+      },
+    ]);
+    const created = calls.filter((c) => c.ret !== undefined).map((c) => c.ret);
+    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
+    expect(unrefs.sort()).toEqual(created.filter((h) => h !== handle).sort());
+  });
+});
+
 describe('realizeForWindow (per-window role wiring)', () => {
   const role = (label: string, extra: Partial<NativeMenuItemSpec>): NativeMenuItemSpec => ({
     label,
