@@ -142,6 +142,31 @@ describe('Tray construction', () => {
     expect(createOptions.map((options) => options?.template)).toEqual([true, true, false]);
     expect(created[2]?.imageOptions).toEqual([{ template: true }]);
   });
+
+  test("a NativeImage icon's temp folder is removed at exit, even without destroy()", async () => {
+    const { existsSync } = await import('node:fs');
+    const fakeImage = {
+      toPNG: () => Buffer.from([0x89]),
+      isTemplateImage: () => false,
+    } as unknown as TrayImage;
+    const before = process.listeners('exit');
+    new Tray(fakeImage);
+    const added = process.listeners('exit').filter((listener) => !before.includes(listener));
+    expect(added).toHaveLength(1);
+    added[0]?.(0);
+    process.removeListener('exit', added[0] as () => void);
+    expect(existsSync(created[0]?.image ?? '')).toBe(false);
+  });
+
+  test('destroy() drops the exit hook along with the temp folder', () => {
+    const fakeImage = {
+      toPNG: () => Buffer.from([0x89]),
+      isTemplateImage: () => false,
+    } as unknown as TrayImage;
+    const before = process.listeners('exit').length;
+    new Tray(fakeImage).destroy();
+    expect(process.listeners('exit')).toHaveLength(before);
+  });
 });
 
 describe('Tray forwarding', () => {

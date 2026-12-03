@@ -30,7 +30,7 @@ const NO_BOUNDS: Rect = { x: 0, y: 0, width: 0, height: 0 };
 export class Tray extends EventEmitter {
   #instance: TrayInstance;
   #destroyed = false;
-  #iconDir: string | undefined;
+  #iconDir: { readonly path: string; readonly remove: () => void } | undefined;
 
   constructor(image: TrayImage) {
     super();
@@ -49,10 +49,16 @@ export class Tray extends EventEmitter {
     if (typeof image === 'string') {
       return image;
     }
-    this.#iconDir ??= mkdtempSync(join(tmpdir(), 'bunmaska-tray-'));
-    const path = join(this.#iconDir, 'icon.png');
-    writeFileSync(path, image.toPNG());
-    return path;
+    if (this.#iconDir === undefined) {
+      const path = mkdtempSync(join(tmpdir(), 'bunmaska-tray-'));
+      // Most apps quit without destroy(), and Windows never empties %TEMP%.
+      const remove = (): void => rmSync(path, { recursive: true, force: true });
+      process.once('exit', remove);
+      this.#iconDir = { path, remove };
+    }
+    const file = join(this.#iconDir.path, 'icon.png');
+    writeFileSync(file, image.toPNG());
+    return file;
   }
 
   setToolTip(toolTip: string): void {
@@ -98,7 +104,8 @@ export class Tray extends EventEmitter {
     this.#destroyed = true;
     this.#instance.destroy();
     if (this.#iconDir !== undefined) {
-      rmSync(this.#iconDir, { recursive: true, force: true });
+      process.removeListener('exit', this.#iconDir.remove);
+      this.#iconDir.remove();
     }
   }
 
