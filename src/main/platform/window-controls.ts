@@ -1,28 +1,16 @@
 // Frameless title bars (D045): mirrors `--app-region` onto `-webkit-app-region`, only in an engine
-// that parses it (CSS.supports; this macOS 26 WKWebView does not). The mirror never observes the
-// `style` attribute it writes, so it cannot loop. ponytail: no Linux drag yet (gdk_toplevel_begin_move).
+// that parses it (CSS.supports; this macOS 26 WKWebView does not, so macOS drags through
+// dragRegionScript). The mirror never observes the `style` attribute it writes, so it cannot loop.
+// ponytail: no Linux drag yet (gdk_toplevel_begin_move).
 export const WINDOW_HANDLER_NAME = 'bunmaskaWindow';
 
-/**
- * `nativeOpChannel` adds `window.__bunmaska.window` controls and a mousedown drag. Pass it ONLY
- * where the page world IS the bridge world (Windows): on macOS/Linux a page-world `__bunmaska`
- * would defeat context isolation.
- */
-export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}): string {
-  const ops = options.nativeOpChannel
-    ? `  var post = function(op){
+const POST_OP = `  var post = function(op){
     try { window.webkit.messageHandlers.${WINDOW_HANDLER_NAME}.postMessage(JSON.stringify({ op: op })); } catch (e) {}
   };
-  var b = (window.__bunmaska = window.__bunmaska || {});
-  b.window = {
-    minimize: function(){ post('minimize'); },
-    maximize: function(){ post('maximize'); },
-    unmaximize: function(){ post('unmaximize'); },
-    toggleMaximize: function(){ post('toggleMaximize'); },
-    close: function(){ post('close'); },
-    startDrag: function(){ post('drag'); }
-  };
-  document.addEventListener('mousedown', function(e){
+`;
+
+/** A left press on an `--app-region: drag` element posts `drag`; custom properties inherit, so a no-drag child opts out. */
+const DRAG_ON_MOUSEDOWN = `  document.addEventListener('mousedown', function(e){
     if (e.button !== 0) return;
     var n = e.target;
     var el = n && n.nodeType === 1 ? n : (n && n.parentElement);
@@ -32,7 +20,32 @@ export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}
       post('drag');
     }
   }, true);
-`
+`;
+
+/**
+ * The drag alone, for an isolated world whose `WINDOW_HANDLER_NAME` handler moves the window
+ * (macOS): the DOM and computed styles are shared, the handler never reaches page scripts.
+ */
+export const dragRegionScript = (): string => `(function(){
+${POST_OP}${DRAG_ON_MOUSEDOWN}})();`;
+
+/**
+ * `nativeOpChannel` adds `window.__bunmaska.window` controls and a mousedown drag. Pass it ONLY
+ * where the page world IS the bridge world (Windows): on macOS/Linux a page-world `__bunmaska`
+ * would defeat context isolation.
+ */
+export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}): string {
+  const ops = options.nativeOpChannel
+    ? `${POST_OP}  var b = (window.__bunmaska = window.__bunmaska || {});
+  b.window = {
+    minimize: function(){ post('minimize'); },
+    maximize: function(){ post('maximize'); },
+    unmaximize: function(){ post('unmaximize'); },
+    toggleMaximize: function(){ post('toggleMaximize'); },
+    close: function(){ post('close'); },
+    startDrag: function(){ post('drag'); }
+  };
+${DRAG_ON_MOUSEDOWN}`
     : '';
   return `(function(){
 ${ops}  if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('-webkit-app-region', 'drag')) return;

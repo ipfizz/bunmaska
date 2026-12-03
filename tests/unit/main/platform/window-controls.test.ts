@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  dragRegionScript,
   WINDOW_HANDLER_NAME,
   windowControlsScript,
 } from '../../../../src/main/platform/window-controls';
@@ -10,8 +11,7 @@ describe('windowControlsScript', () => {
     const script = windowControlsScript();
     expect(script).not.toContain('__bunmaska');
     expect(script).not.toContain(WINDOW_HANDLER_NAME);
-    // It still does the cross-platform job: mirror --app-region -> -webkit-app-region,
-    // which is what makes macOS drag natively.
+    // It still mirrors --app-region -> -webkit-app-region, for an engine that parses it.
     expect(script).toContain('--app-region');
     expect(script).toContain('-webkit-app-region');
   });
@@ -171,5 +171,59 @@ describe('the --app-region mirror', () => {
       attributes: true,
       attributeFilter: ['class'],
     });
+  });
+});
+
+describe('dragRegionScript', () => {
+  type Target = {
+    readonly nodeType: number;
+    readonly region?: string;
+    readonly parentElement?: Target;
+  };
+
+  /** Fires one mousedown at `target` with `button` and returns what the script posted. */
+  const mousedown = (target: Target, button = 0): { posted: string[]; prevented: boolean } => {
+    const posted: string[] = [];
+    let listener: (event: unknown) => void = () => undefined;
+    let prevented = false;
+    const window = {
+      webkit: {
+        messageHandlers: { [WINDOW_HANDLER_NAME]: { postMessage: (m: string) => posted.push(m) } },
+      },
+    };
+    const document = {
+      addEventListener: (_type: string, callback: (event: unknown) => void) => {
+        listener = callback;
+      },
+    };
+    const getComputedStyle = (el: Target) => ({ getPropertyValue: () => el.region ?? '' });
+    new Function('window', 'document', 'getComputedStyle', dragRegionScript())(
+      window,
+      document,
+      getComputedStyle,
+    );
+    listener({
+      button,
+      target,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    return { posted, prevented };
+  };
+
+  test('a left press on a drag region asks the native side to move the window', () => {
+    expect(mousedown({ nodeType: 1, region: ' drag' })).toEqual({
+      posted: [JSON.stringify({ op: 'drag' })],
+      prevented: true,
+    });
+    const bar: Target = { nodeType: 1, region: 'drag' };
+    expect(mousedown({ nodeType: 3, parentElement: bar }).posted).toHaveLength(1);
+  });
+
+  test('a no-drag child, another button or plain content never moves it', () => {
+    expect(mousedown({ nodeType: 1, region: 'no-drag' }).posted).toEqual([]);
+    expect(mousedown({ nodeType: 1, region: 'drag' }, 2).posted).toEqual([]);
+    expect(mousedown({ nodeType: 1 }).posted).toEqual([]);
   });
 });

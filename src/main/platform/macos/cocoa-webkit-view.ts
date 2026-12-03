@@ -1,7 +1,9 @@
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import type { NativeWindowOptions } from '../native';
 import { IPC_HANDLER_NAME, injectedScripts, PRELOAD_WORLD_NAME } from '../web-scripts';
+import { WINDOW_HANDLER_NAME } from '../window-controls';
 import { getContentWorld, pageWorld } from './cocoa-content-world';
+import { startWindowDrag } from './cocoa-frameless-window';
 import { nsString } from './cocoa-foundation';
 import { observeKeyPath } from './cocoa-key-value-observer';
 import {
@@ -88,6 +90,14 @@ const addUserScripts = (
   }
 };
 
+const isDrag = (json: string): boolean => {
+  try {
+    return (JSON.parse(json) as { op?: unknown }).op === 'drag';
+  } catch {
+    return false;
+  }
+};
+
 /** Ends element fullscreen and picture-in-picture at once (macOS 12+). */
 const closeMediaPresentations = (webview: Handle): void => {
   const rt = cocoa();
@@ -125,6 +135,15 @@ export const attachWebKitView = (
       name: DOM_READY_HANDLER_NAME,
       onMessage: () => contents?.deliverNavigation({ type: 'dom-ready' }),
     },
+    // WKWebView ignores -webkit-app-region, so a frameless window's page reports its drags.
+    ...(options.frame === false
+      ? [
+          {
+            name: WINDOW_HANDLER_NAME,
+            onMessage: (op: string) => isDrag(op) && startWindowDrag(window),
+          },
+        ]
+      : []),
   ]);
   addUserScripts(
     userContentController,
@@ -132,6 +151,7 @@ export const attachWebKitView = (
       preloadScript: options.preloadScript,
       frame: options.frame,
       domReadyWorld: 'isolated',
+      isolatedDrag: true,
     }),
     isolatedWorld,
   );

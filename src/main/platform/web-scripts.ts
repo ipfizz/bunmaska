@@ -6,7 +6,7 @@ import {
 } from '../../renderer/api/cross-world-bridge';
 import { generatePreloadBootstrap } from '../../renderer/preload-bootstrap';
 import { generateDomReadyScript } from './dom-ready';
-import { windowControlsScript } from './window-controls';
+import { dragRegionScript, windowControlsScript } from './window-controls';
 
 export { IPC_HANDLER_NAME } from '../../common/wire-names';
 
@@ -27,6 +27,8 @@ export type InjectedScriptOptions = {
   readonly domReadyWorld: 'isolated' | 'page' | 'none';
   /** Only where the page world IS the bridge world (Windows), see {@link windowControlsScript}. */
   readonly nativeOpChannel?: boolean;
+  /** A frameless window's drag regions report from the isolated world (macOS), see {@link dragRegionScript}. */
+  readonly isolatedDrag?: boolean;
 };
 
 /**
@@ -46,6 +48,7 @@ export const injectedScripts = (
       generateIsolatedHostSource(channelId),
       ...(options.preloadScript !== undefined ? [options.preloadScript] : []),
       ...(options.domReadyWorld === 'isolated' ? [domReady] : []),
+      ...(options.frame === false && options.isolatedDrag === true ? [dragRegionScript()] : []),
     ],
     // Where the page world is separate, never put __bunmaska in it: that defeats context isolation.
     page: [
