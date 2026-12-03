@@ -40,7 +40,6 @@ export const powerMonitor = new PowerMonitorImpl();
 export type PowerMonitor = PowerMonitorImpl;
 
 let observing = false;
-let locked = false;
 
 /** Called once from bootstrap `onReady` (D034); later calls are no-ops. @internal */
 export const startPowerMonitorObserving = (
@@ -58,11 +57,9 @@ export const startPowerMonitorObserving = (
       powerMonitor.emit('resume');
     },
     onLockScreen: () => {
-      locked = true;
       powerMonitor.emit('lock-screen');
     },
     onUnlockScreen: () => {
-      locked = false;
       powerMonitor.emit('unlock-screen');
     },
     onAc: () => {
@@ -74,11 +71,7 @@ export const startPowerMonitorObserving = (
   });
 };
 
-/** Screen-lock latch the API last saw. Backends may also report lock themselves. @internal */
-export const isScreenLockedForTesting = (): boolean => locked;
-
 /** @internal */
 export const resetPowerMonitorObservingForTesting = (): void => {
   observing = false;
-  locked = false;
 };
