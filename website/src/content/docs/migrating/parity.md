@@ -328,14 +328,15 @@ The `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery
 `isEncryptionAvailable`, `encryptString` and `decryptString` work. Strings are encrypted with AES-256-GCM, so a tampered blob makes `decryptString` throw instead of returning garbage.
 
 - **macOS:** the key lives in the Keychain.
-- **Windows:** the key is sealed with DPAPI, Windows' built-in per-user encryption. It is stored as `safestorage.<app.getName()>.key` in the folder `BUNMASKA_HOME` names, or in `.bunmaska` in the user's home folder when that isn't set.
+- **Windows:** the key is sealed with DPAPI, Windows' built-in per-user encryption. It is stored as `safestorage.<app.getName()>.key` in the folder `BUNMASKA_HOME` names, or in `.bunmaska` in the user's home folder when that isn't set. A name with characters other than letters, digits, `.`, `_` and `-` is escaped and gets a short hash.
 - **Linux:** off by default. Turn it on with the `BUNMASKA_ENABLE_LINUX_KEYRING` [opt-in switch](#linux-opt-in-switches) to keep the key in the desktop keyring through libsecret.
-  - With it off, or with no keyring, `isEncryptionAvailable()` returns `false` and `encryptString` / `decryptString` throw.
-  - If the keyring is locked, the first `encryptString` or `decryptString` waits for the user to unlock it, and your main process is frozen until they do.
+  - With it off, or with no Secret Service (such as GNOME Keyring or KWallet) running or startable on the session bus, `isEncryptionAvailable()` returns `false` and `encryptString` / `decryptString` throw.
+  - If the keyring is locked, the first `encryptString` or `decryptString` waits for the user to unlock it, and your main process is frozen until they do. If they dismiss the prompt, the call throws and the key is left alone; the next call asks again.
 
-Two differences from Electron on every OS:
+On every OS:
 
-- **The key is scoped to `app.getName()`.** Two apps that share a name share a key. Blobs sealed by older alpha builds (one shared `master-key` / `safestorage.key`) will not decrypt.
+- **One key per `app.getName()`.** Two apps that share a name share a key. Alpha builds kept one key for every Bunmaska app. An app with no key of its own copies that one if the machine has it, so blobs sealed by alpha builds still decrypt, and the old key stays for other apps. A new key is made only when neither exists.
+- **A per-app key is not access control.** On Linux and Windows any process running as the same user can read it, and on macOS any app the user lets through the Keychain prompt can. Electron documents the same limit on Windows. Treat `safeStorage` as protection against other users and a stolen disk, not against other apps.
 - **There is no plaintext fallback.** Without a keyring, Electron falls back to a weak built-in key. Bunmaska refuses and throws instead. Blobs are Bunmaska's own format and can't be read by Electron.
 
 ### `session`
@@ -448,7 +449,7 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 
 ## Where Bunmaska behaves differently from Electron
 
-Differences in behavior today, on every OS unless noted. Some are by design, like JSON IPC and async `contextBridge`. Others, like the shared `safeStorage` key, are on the list to fix. Each is also documented on its API page.
+Differences in behavior today, on every OS unless noted. Some are by design, like JSON IPC and async `contextBridge`. Others are on the list to fix. Each is also documented on its API page.
 
 - **IPC is JSON, not structured clone.** `Map`, `Set`, `ArrayBuffer`, typed arrays, functions, symbols and `bigint` throw in both directions. A `Date` arrives as a string, and a `Buffer` sent from main arrives as `{ type, data }`. `ipcRenderer.sendSync` doesn't exist. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
 - **`contextBridge` functions are always async** on the page side, and `ipcRenderer` exists only in the preload on macOS and Linux.
@@ -463,7 +464,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory, and `session.getUserAgent()` returns `''` until you set one.
-- **`safeStorage` keys off `app.getName()`** and has no plaintext fallback. Older alpha blobs sealed under the shared key will not decrypt.
+- **`safeStorage` has no plaintext fallback**, and its blobs are Bunmaska's own format, so Electron can't read them.
 - **`autoUpdater` doesn't download on its own.** You call `downloadUpdate()`, and `before-quit-for-update` is not emitted.
 - **`MenuItem` properties are read-only** after construction, except `checked`.
 - **`setWindowOpenHandler` `{ action: 'allow' }` opens a sibling `BrowserWindow`**, not a native child view, and only on macOS and Linux.
