@@ -1,13 +1,13 @@
 import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
-import { dlopen } from '../dlopen';
 import { loadGdkFFI } from './gdk-ffi';
 import { loadGioFFI } from './gio-ffi';
+import { dlopenLinux } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { connectSignal } from './gtk-signals';
 
 const loadFractionalScale = () =>
-  dlopen('libgtk-4.so.1', {
+  dlopenLinux('libgtk-4.so.1', {
     gdk_monitor_get_scale: { args: [FFIType.pointer], returns: FFIType.f64 },
   });
 
