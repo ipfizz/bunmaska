@@ -1,4 +1,4 @@
-import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
+import { type Pointer, toArrayBuffer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import type { ClipboardBackend, ClipboardData } from '../services';
@@ -123,25 +123,20 @@ const bitmapToPackedDib = (handle: bigint, width: number, height: number): Uint8
   rectView.setInt32(8, width, true);
   rectView.setInt32(12, height, true);
   const data = new Uint8Array(32); // BitmapData { Width, Height, Stride@8, PixelFormat, Scan0@16, Reserved }
-  const dataPtr = ptr(data);
+  // The view first and the arrays themselves to each call: UnlockBits reads data again (S09-01).
+  const dataView = new DataView(data.buffer);
   if (
-    gdip.GdipBitmapLockBits(
-      handle,
-      ptr(rect),
-      IMAGE_LOCK_MODE_READ,
-      PIXEL_FORMAT_32BPP_ARGB,
-      dataPtr,
-    ) !== GDIP_OK
+    gdip.GdipBitmapLockBits(handle, rect, IMAGE_LOCK_MODE_READ, PIXEL_FORMAT_32BPP_ARGB, data) !==
+    GDIP_OK
   ) {
     throw new FFIError('clipboard: GdipBitmapLockBits failed');
   }
-  // Native writes land behind ptr(): read them via read.*, never the JS array (CODEMAP).
-  const stride = Math.abs(read.i32(dataPtr, 8));
-  const scan0 = read.u64(dataPtr, 16);
+  const stride = Math.abs(dataView.getInt32(8, true));
+  const scan0 = dataView.getBigUint64(16, true);
   const pixels = new Uint8Array(
     toArrayBuffer(Number(scan0) as Pointer, 0, stride * height),
   ).slice();
-  gdip.GdipBitmapUnlockBits(handle, dataPtr);
+  gdip.GdipBitmapUnlockBits(handle, data);
   return buildPackedDib(width, height, pixels, stride);
 };
 
@@ -206,15 +201,12 @@ export const windowsClipboardBackend: ClipboardBackend = {
     }
     ensureGdiplus();
     const gdip = loadGdiplus().symbols;
-    const out = new Uint8Array(8);
-    const outPtr = ptr(out);
+    const out = new BigUint64Array(1);
     pinnedDibs.add(dib);
-    const status = gdip.GdipCreateBitmapFromGdiDib(
-      ptr(dib),
-      ptr(dib.subarray(dibBitsOffset(dib))),
-      outPtr,
-    );
-    const handle = status === GDIP_OK ? read.u64(outPtr, 0) : 0n;
+    // subarray() may move a small dib's storage, so it runs before any pointer to dib is taken.
+    const bits = dib.subarray(dibBitsOffset(dib));
+    const status = gdip.GdipCreateBitmapFromGdiDib(dib, bits, out);
+    const handle = status === GDIP_OK ? (out[0] ?? 0n) : 0n;
     try {
       return windowsNativeImageBackend.encodePng(handle);
     } finally {
