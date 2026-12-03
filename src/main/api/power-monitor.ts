@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { service } from '../platform/index';
-import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../platform/services';
+import type { PowerEventHandlers, SystemIdleState } from '../platform/services';
 
 export type { SystemIdleState };
 

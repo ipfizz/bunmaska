@@ -535,7 +535,7 @@ describe('WebContents.setWindowOpenHandler', () => {
     const wc = new WebContents(native);
     const opened: Array<{ url: string; width?: number }> = [];
     setChildWindowOpenerForTesting((url, options) => {
-      opened.push({ url, width: options?.width });
+      opened.push(options?.width === undefined ? { url } : { url, width: options.width });
     });
     try {
       wc.setWindowOpenHandler(() => ({
