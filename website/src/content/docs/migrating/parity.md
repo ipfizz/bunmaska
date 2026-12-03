@@ -243,7 +243,7 @@ Loading an image (from a path, a buffer or a data URL), encoding it as PNG or JP
 `shouldUseDarkColors` reads the real OS setting on all three. `themeSource` can force `'light'` or `'dark'` on all three: `shouldUseDarkColors` follows it, and setting it always emits `updated`.
 
 - **macOS:** forcing `themeSource` also restyles your windows, and the page's `prefers-color-scheme` follows. When the user switches dark mode, `updated` fires.
-- **Linux:** when the user switches dark mode, `updated` fires. Forcing `themeSource` only changes what `shouldUseDarkColors` reports. Native widgets and the page's `prefers-color-scheme` don't follow, so drive your page's theme from `shouldUseDarkColors`.
+- **Linux:** the dark style comes from the desktop's settings portal, which GNOME and KDE set, else from GTK's own setting or a `-dark` theme name. When the user switches dark mode, `updated` fires. Forcing `themeSource` only changes what `shouldUseDarkColors` reports. Native widgets and the page's `prefers-color-scheme` don't follow, so drive your page's theme from `shouldUseDarkColors`.
 - **Windows:** forcing `themeSource` works as on Linux. Windows doesn't tell Bunmaska when the user switches dark mode, so `updated` doesn't fire for it. `shouldUseDarkColors` reads the setting fresh each time, so checking it again (for example when a window gains focus) picks up the change.
 - **Linux and Windows:** `prefersReducedTransparency` is always `false`.
 
