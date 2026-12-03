@@ -197,16 +197,16 @@ describe('Menu checkbox/radio items', () => {
 });
 
 describe('MenuItem visible', () => {
-  test('an item with visible false is left out of the native menu', () => {
+  test('an item with visible false reaches the realizers marked hidden, never shown as visible', () => {
     realizeMenu(
       Menu.buildFromTemplate([
         { label: 'Shown' },
-        { label: 'Mac only', visible: false },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', visible: false, click: () => undefined },
         { type: 'separator', visible: false },
-        { label: 'Also shown' },
       ]),
     );
-    expect(realized?.map((spec) => spec.label)).toEqual(['Shown', 'Also shown']);
+    expect(realized?.map((spec) => spec.visible)).toEqual([undefined, false, false]);
+    expect(realized?.[1]?.accelerator).toBe('CmdOrCtrl+=');
   });
 });
 

@@ -97,6 +97,9 @@ export const createWindowsMenuRealizer = (
     const api = user32();
     const hmenu = bar ? api.CreateMenu() : api.CreatePopupMenu();
     for (const item of items) {
+      if (item.visible === false) {
+        continue;
+      }
       if (item.type === 'separator') {
         if (!bar) {
           api.AppendMenuW(hmenu, MF_SEPARATOR, 0n, null);

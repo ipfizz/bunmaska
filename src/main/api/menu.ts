@@ -21,7 +21,7 @@ export type MenuItemOptions = {
   /** A stable id for {@link Menu.getMenuItemById}. */
   readonly id?: string;
   readonly enabled?: boolean;
-  /** `false` leaves the item out of the native menu. */
+  /** `false` hides it; on macOS its accelerator still works, Electron's default. */
   readonly visible?: boolean;
   /** Only meaningful for `checkbox`/`radio`. */
   readonly checked?: boolean;
@@ -114,7 +114,7 @@ const activate = (item: MenuItem, siblings: readonly MenuItem[]): void => {
 };
 
 const toSpecs = (items: readonly MenuItem[]): NativeMenuItemSpec[] =>
-  items.filter((item) => item.visible).map((item) => toSpec(item, items));
+  items.map((item) => toSpec(item, items));
 
 const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSpec => {
   const base = {
@@ -122,6 +122,7 @@ const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSp
     type: item.type,
     enabled: item.enabled,
     checked: item.checked,
+    ...(item.visible ? {} : { visible: false }),
     ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
     ...(item.role !== undefined ? roleSpecFields(item.role) : {}),
   };

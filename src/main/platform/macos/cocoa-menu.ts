@@ -160,6 +160,11 @@ export const realizeMenu = (items: ReadonlyArray<NativeMenuItemSpec>): Handle =>
   );
   for (const spec of items) {
     const item = realizeItem(spec);
+    if (spec.visible === false) {
+      // Electron's acceleratorWorksWhenHidden default: a hidden item is often a shortcut alias.
+      msgSendU8(item, rt.selectors.get('setHidden:'), 1);
+      msgSendU8(item, rt.selectors.get('setAllowsKeyEquivalentWhenHidden:'), 1);
+    }
     msgSendPtr(menu, rt.selectors.get('addItem:'), item);
     if (spec.type !== 'separator') {
       rt.msgSend(item, rt.selectors.get('release')); // separatorItem is +0

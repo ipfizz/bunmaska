@@ -87,6 +87,8 @@ export type NativeMenuItemSpec = {
   readonly label: string;
   readonly type: 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
   readonly enabled: boolean;
+  /** `false` hides it: macOS keeps its shortcut working, as Electron does; Linux and Windows omit it. */
+  readonly visible?: boolean;
   /** Initial check mark of a checkbox/radio item; absent means unchecked. */
   readonly checked?: boolean;
   /** Electron's accelerator string (`'CmdOrCtrl+Q'`); each realizer parses it for its OS. */

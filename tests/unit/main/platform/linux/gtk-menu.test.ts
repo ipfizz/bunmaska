@@ -259,6 +259,18 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
     expect(enabledCalls[0]?.args[1]).toBe(0);
   });
 
+  test('leaves a hidden item and a hidden separator out of the model', () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    linuxMenuRealizer.realize([
+      { label: 'Shown', type: 'normal', enabled: true },
+      { label: 'Debug', type: 'normal', enabled: true, visible: false, onClick: () => undefined },
+      { label: '', type: 'separator', enabled: true, visible: false },
+    ]);
+    expect(calls.filter((c) => c.fn === 'gMenuAppend').map((c) => c.args[1])).toEqual(['Shown']);
+    expect(calls.filter((c) => c.fn === 'gMenuAppendSection')).toHaveLength(0);
+  });
+
   test('does not create an action for an item without onClick', () => {
     const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);

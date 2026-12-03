@@ -95,6 +95,15 @@ describe('createWindowsMenuRealizer command ids', () => {
   });
 });
 
+describe('createWindowsMenuRealizer visible', () => {
+  test('a hidden item is left out of the menu', () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    realizer.realize([item('Shown'), { ...item('Debug', () => undefined), visible: false }]);
+    expect(fake.commandIds).toHaveLength(1);
+  });
+});
+
 describe('createWindowsMenuRealizer setApplicationMenu', () => {
   test('destroys the realized popup tree it only reads the items from', () => {
     const fake = fakeUser32();

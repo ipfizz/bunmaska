@@ -133,6 +133,23 @@ if (currentPlatform() === 'macos') {
       expect(rt.msgSend(app, rt.selectors.get('windowsMenu'))).toBe(submenu);
     });
 
+    test("a hidden item stays in the menu with its shortcut working (Electron's alias idiom)", () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        {
+          label: 'Zoom In',
+          type: 'normal',
+          enabled: true,
+          visible: false,
+          accelerator: 'CmdOrCtrl+=',
+          onClick: () => undefined,
+        },
+      ]);
+      const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
+      expect(msgSendReturnsU8(item, rt.selectors.get('isHidden'))).toBe(1);
+      expect(msgSendReturnsU8(item, rt.selectors.get('allowsKeyEquivalentWhenHidden'))).toBe(1);
+    });
+
     test('performMenuItem fires the clicked item JS callback with the right item', () => {
       const fired: string[] = [];
       const menu = realizeMenu([

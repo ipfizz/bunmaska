@@ -22,7 +22,7 @@ import { MenuItem } from 'bunmaska';
 - `type` string - one of `'normal'`, `'separator'`, `'submenu'`, `'checkbox'`, `'radio'`. Defaults to `'submenu'` when a `submenu` is given, otherwise `'normal'`.
 - `id` string - a stable id used by [`Menu.getMenuItemById`](/docs/api/menu#menugetmenuitembyidid).
 - `enabled` boolean - defaults to `true`. A disabled item is greyed out and unclickable.
-- `visible` boolean - defaults to `true`. `false` leaves the item out of the native menu.
+- `visible` boolean - defaults to `true`. `false` hides the item. On macOS its `accelerator` keeps working, as with Electron's default `acceleratorWorksWhenHidden`, so a hidden item can be a second shortcut (a hidden `zoomIn` on `CmdOrCtrl+=` is the usual one); Linux and Windows leave it out.
 - `checked` boolean - defaults to `false`. Only meaningful for `'checkbox'` / `'radio'` items.
 - `accelerator` string - a keyboard accelerator like `'CmdOrCtrl+Q'` (see the limitations note below).
 - `role` [`MenuRole | MenuMacroRole`](#roles) - a predefined action. When set, the role supplies Electron's default label and accelerator and provides the native behavior; if both a `role` and a `click` are given, the role wins and the `click` runs only when the role has nothing to act on, as in Electron. Role names match case-insensitively; an unknown role gives a plain item with an empty label, as in Electron.
@@ -148,7 +148,7 @@ Bunmaska's `MenuItem` is a deliberately small, immutable subset of Electron's. N
 - **`icon`** - no per-item icons (`NativeImage` / file path). The option is accepted and ignored.
 - **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are shown; `sublabel` and `toolTip` are accepted and ignored.
 - **`commandId`, `menu`, `userAccelerator`** - no back-references from an item to its sequential id, owning menu, or user-assigned accelerator.
-- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported; the first two are accepted and ignored.
+- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported; the first two are accepted and ignored (a hidden item's accelerator always works on macOS, Electron's default).
 - **Click event details** - the signature matches Electron, but `event` is empty (no modifier keys, no `triggeredByAccelerator`).
 - **`type: 'header'` / `'palette'`** (macOS 14+) - not in the supported `type` set.
 - **`recentDocuments` and `shareMenu` contents** - `recentDocuments` is a plain "Open Recent" submenu (macOS does not fill it with your recent files), and `shareMenu` stays empty (there is no `sharingItem`).

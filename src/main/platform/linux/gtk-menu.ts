@@ -188,6 +188,9 @@ const appendItems = (
 ): void => {
   let model = root;
   for (const spec of items) {
+    if (spec.visible === false) {
+      continue;
+    }
     if (spec.type === 'separator') {
       // GTK draws a divider only above a NON-empty section, so later items go inside it.
       model = ctx.b.gMenuNew();
