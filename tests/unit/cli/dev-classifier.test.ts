@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
-import { devClassifier } from '../../../src/cli/index';
+import { devClassifier } from '../../../src/cli/dev-command';
 
 const DIR = resolve('/proj');
 const silent = (): void => undefined;
