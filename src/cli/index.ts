@@ -381,6 +381,13 @@ const runBuild = async (
       err('bunmaska build: engine.embed is not supported on Linux yet; remove it or set it false.');
       return 1;
     }
+    if (engineId !== 'system') {
+      // ponytail: Linux pins are dev-only until build-engine.yml packs and publishes an engine.
+      err(
+        `bunmaska build: baking ${engineId}, but no Linux engine is on the engine feed yet: ` +
+          'users who have not installed it themselves run their system WebKitGTK.',
+      );
+    }
     const maintainer = debMaintainer(readAppPackage()['author']);
     const result = await (deps.buildLinux ?? buildLinuxApp)({
       entry,

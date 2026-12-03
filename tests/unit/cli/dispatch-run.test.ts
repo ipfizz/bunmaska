@@ -98,6 +98,32 @@ describe('dispatch run with a Blink pin', () => {
   });
 });
 
+describe('dispatch build --target linux with an engine pin', () => {
+  test('bakes the pin but warns that no Linux engine is on the feed', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-build-'));
+    const pin = `webkitgtk-6.0-2.52.4-built1-linux-${currentArch()}`;
+    writeFileSync(
+      join(dir, 'bunmaska.config.ts'),
+      `export default { engine: { webkit: '${pin}' } };\n`,
+    );
+    process.chdir(dir);
+    let baked: string | undefined;
+    const streams = await captureStdio(async () => {
+      await dispatch(
+        { kind: 'build', entry: 'app.ts', options: { target: 'linux' } },
+        {
+          buildLinux: async (opts) => {
+            baked = opts.engineId;
+            return { appDir: '', tarball: '', deb: '' };
+          },
+        },
+      );
+    });
+    expect(baked).toBe(pin);
+    expect(streams.err.join('')).toContain('no Linux engine is on the engine feed');
+  });
+});
+
 describe('dispatch build with a Blink pin', () => {
   test('refuses a Linux build that would bake a Blink engine', async () => {
     dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-build-'));
