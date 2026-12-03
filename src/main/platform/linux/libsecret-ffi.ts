@@ -7,7 +7,6 @@ import { dlopenLinux } from './glib-ffi';
 /**
  * Every variadic attribute list is pinned to one name/value pair and its trailing NULL. A NULL
  * name ends the list early: that is how the zero-attribute legacy schema is called.
- * Every `GError**` is NULL: a NULL/0 return already means absent or failed.
  */
 
 const LIBSECRET_PATH = 'libsecret-1.so.0';
@@ -22,6 +21,8 @@ const SECRET_SCHEMA_NONE = 0;
 export const SECRET_SCHEMA_ATTRIBUTE_STRING = 0;
 /** The app schema's one attribute; its value is `app.getName()`. */
 export const APP_ATTRIBUTE = 'application';
+/** `SECRET_SEARCH_NONE`: at most one item, locked or not, with no unlock prompt and no secret load. */
+export const SECRET_SEARCH_NONE = 0;
 
 export const LIBSECRET_FFI_SYMBOLS = {
   // (name, flags, attr_name|NULL, attr_type, NULL) -> SecretSchema* (transfer-full).
@@ -44,10 +45,25 @@ export const LIBSECRET_FFI_SYMBOLS = {
     ],
     returns: FFIType.i32,
   },
-  // (schema, cancellable|null, error|null, attr|NULL, value, NULL) -> gchar*
+  // (schema, cancellable|null, error|null, attr|NULL, value, NULL) -> gchar*. NULL with no
+  //  GError is "absent" AND a dismissed unlock prompt: only a search can tell them apart.
   secret_password_lookup_sync: {
     args: [
       FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.cstring,
+      FFIType.pointer,
+    ],
+    returns: FFIType.pointer,
+  },
+  // (schema, flags, cancellable|null, error|null, attr|NULL, value, NULL) -> GList* of SecretItem*
+  //  (transfer-full: g_object_unref each, then g_list_free). libsecret 0.19+.
+  secret_password_search_sync: {
+    args: [
+      FFIType.pointer,
+      FFIType.i32,
       FFIType.pointer,
       FFIType.pointer,
       FFIType.cstring,
