@@ -1,10 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { UpdateManifest } from '../../../../src/common/manifest';
 import type { StagedUpdate } from '../../../../src/main/api/update-feed';
 import {
+  assertSwappable,
   buildCmdInstallScript,
   buildShInstallScript,
   deriveInstallRoot,
@@ -108,8 +118,8 @@ const waitForFile = async (path: string): Promise<void> => {
 
 /** Runs the real sh helper against a temp install root holding `v` = "old". */
 const runShHelper = async (
-  tarContents: 'new-bundle' | 'missing-tar',
-): Promise<{ root: string; relaunched: string; cleanup: () => void }> => {
+  tarContents: 'new-bundle' | 'missing-tar' | 'corrupt-tar',
+): Promise<{ root: string; tarPath: string; relaunched: string; cleanup: () => void }> => {
   const dir = mkdtempSync(join(tmpdir(), 'bunmaska-helper-'));
   const root = join(dir, 'Demo');
   mkdirSync(root);
@@ -119,6 +129,8 @@ const runShHelper = async (
     mkdirSync(join(dir, 'src', 'Demo'), { recursive: true });
     writeFileSync(join(dir, 'src', 'Demo', 'v'), 'new');
     Bun.spawnSync(['tar', '-cf', tarPath, '-C', join(dir, 'src'), 'Demo']);
+  } else if (tarContents === 'corrupt-tar') {
+    writeFileSync(tarPath, 'not a tar');
   }
   const exited = Bun.spawn(['true']);
   await exited.exited;
@@ -135,7 +147,12 @@ const runShHelper = async (
     }),
   );
   Bun.spawnSync(['/bin/sh', scriptPath]);
-  return { root, relaunched, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    root,
+    tarPath,
+    relaunched,
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
 };
 
 describe('buildShInstallScript', () => {
@@ -162,6 +179,20 @@ describe('buildShInstallScript', () => {
         await waitForFile(run.relaunched);
         expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('old');
         expect(existsSync(`${run.root}.update-staging`)).toBe(false);
+      } finally {
+        run.cleanup();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'a failed extract relaunches the old app and drops the staged tar',
+    async () => {
+      const run = await runShHelper('corrupt-tar');
+      try {
+        await waitForFile(run.relaunched);
+        expect(readFileSync(join(run.root, 'v'), 'utf8')).toBe('old');
+        expect(existsSync(run.tarPath)).toBe(false);
       } finally {
         run.cleanup();
       }
@@ -241,6 +272,7 @@ const makeDeps = (execPath: string, os: 'macos' | 'linux' | 'windows'): Harness 
     writeScript: (path, text) => scripts.push({ path, text }),
     spawnDetached: (argv) => spawns.push([...argv]),
     quit: () => quits.push(1),
+    assertSwappable: () => undefined,
   };
   return { deps, scripts, spawns, quits };
 };
@@ -252,6 +284,18 @@ describe('installStagedUpdate', () => {
     expect(h.scripts).toHaveLength(0);
     expect(h.spawns).toHaveLength(0);
     expect(h.quits).toHaveLength(0);
+  });
+
+  test('refuses, without quitting, when the install folder cannot take the swap', () => {
+    const h = makeDeps('/Volumes/My App/My App.app/Contents/MacOS/My App', 'macos');
+    const deps: InstallerDeps = {
+      ...h.deps,
+      assertSwappable: () => {
+        throw new Error('read-only volume');
+      },
+    };
+    expect(() => installStagedUpdate(staged(), deps)).toThrow('read-only volume');
+    expect([h.scripts, h.spawns, h.quits]).toEqual([[], [], []]);
   });
 
   test('macOS: writes the sh helper, spawns it detached via /bin/sh, then quits', () => {
@@ -304,6 +348,28 @@ describe('spawnDetachedScript', () => {
         expect(readFileSync(out, 'utf8').trim()).not.toBe(pgidOf(process.pid));
       } finally {
         rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+describe('assertSwappable', () => {
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'passes for a writable install folder and fails for a read-only one',
+    () => {
+      const parent = mkdtempSync(join(tmpdir(), 'bunmaska-swap-'));
+      const root = join(parent, 'Demo.app');
+      mkdirSync(root);
+      try {
+        assertSwappable(root, `${root}.update-probe-1`);
+        expect(readdirSync(parent)).toEqual(['Demo.app']);
+        chmodSync(parent, 0o555);
+        expect(() => assertSwappable(root, `${root}.update-probe-1`)).toThrow(
+          /cannot replace .*Demo\.app \(EACCES\)/,
+        );
+      } finally {
+        chmodSync(parent, 0o755);
+        rmSync(parent, { recursive: true, force: true });
       }
     },
   );

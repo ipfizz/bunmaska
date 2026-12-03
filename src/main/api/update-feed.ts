@@ -16,7 +16,7 @@ import { type Arch, currentArch, currentPlatform } from '../../common/platform';
 import { isEd25519PublicKey } from '../../common/signature';
 import { appIdentity } from '../engine/resolve';
 import { app } from './app';
-import { defaultInstall } from './update-installer';
+import { assertInstallable, defaultInstall } from './update-installer';
 
 export type FeedURLOptions = {
   readonly url: string;
@@ -50,6 +50,8 @@ export type AutoUpdaterDeps = {
   readonly install: (staged: StagedUpdate) => void;
   /** The bundle name and channel the build baked in; `undefined` in a dev run. */
   readonly builtFor: () => BuiltFor | undefined;
+  /** Throws when quitAndInstall could not swap this app in place; checked before downloading. */
+  readonly assertInstallable: () => void;
 };
 
 /** `setFeedURL`'s argument, checked: https only (http on localhost for dev), an Ed25519 key. */
@@ -145,4 +147,5 @@ export const productionDeps = (): AutoUpdaterDeps => ({
   stage: (tarBytes) => stageUpdate(stageDirFor(appIdentity(process.execPath, Bun.main)), tarBytes),
   install: defaultInstall,
   builtFor: readBuiltFor,
+  assertInstallable,
 });

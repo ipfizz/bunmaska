@@ -3,7 +3,7 @@
  * root and rename-swaps it in, so a half-finished extract can never brick the installed app.
  */
 
-import { chmodSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdirSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { ArtifactOs } from '../../common/manifest';
 import { currentPlatform } from '../../common/platform';
@@ -85,8 +85,8 @@ export const buildShInstallScript = (spec: ShInstallSpec): string => {
   return [
     '#!/bin/sh',
     '# bunmaska auto-update helper: waits for the app to exit, swaps, relaunches.',
-    // Every failure relaunches the old app; a failed update must not leave the user with none.
-    `fail() { rm -rf ${staging}; ${relaunch} & exit 1; }`,
+    // Every failure relaunches the old app and drops the staged tar: the next launch fetches anew.
+    `fail() { rm -rf ${staging}; rm -f ${tar}; ${relaunch} & rm -f -- "$0"; exit 1; }`,
     `while kill -0 ${spec.pid} 2>/dev/null; do sleep 0.5; done`,
     `rm -rf ${staging} ${old}`,
     `mkdir -p ${staging} || fail`,
@@ -149,6 +149,36 @@ export const buildCmdInstallScript = (spec: CmdInstallSpec): string => {
   ].join('\r\n');
 };
 
+/**
+ * Throws unless the helper's renames can work at `installRoot`: a read-only volume (a mounted DMG,
+ * App Translocation) or a folder this user may not write (Program Files, a root-owned /opt) fails
+ * here, before the app quits, instead of after it, which looped quit, relaunch, re-download.
+ */
+export const assertSwappable = (installRoot: string, probeDir: string): void => {
+  try {
+    accessSync(installRoot, constants.W_OK);
+    mkdirSync(probeDir);
+    rmdirSync(probeDir);
+  } catch (cause) {
+    const reason = (cause as NodeJS.ErrnoException).code ?? String(cause);
+    throw new Error(
+      `autoUpdater: cannot replace ${installRoot} (${reason}); move the app to a folder you can write to and start it from there`,
+      { cause },
+    );
+  }
+};
+
+const probeDirFor = (installRoot: string, pid: number): string =>
+  `${installRoot}.update-probe-${pid}`;
+
+/** {@link assertSwappable} for this process; a dev run has no installed bundle to check. */
+export const assertInstallable = (): void => {
+  const installRoot = deriveInstallRoot(process.execPath, currentPlatform());
+  if (installRoot !== undefined) {
+    assertSwappable(installRoot, probeDirFor(installRoot, process.pid));
+  }
+};
+
 export type InstallerDeps = {
   readonly execPath: () => string;
   readonly os: () => ArtifactOs;
@@ -156,9 +186,10 @@ export type InstallerDeps = {
   readonly writeScript: (path: string, text: string) => void;
   readonly spawnDetached: (argv: readonly string[]) => void;
   readonly quit: () => void;
+  readonly assertSwappable: (installRoot: string, probeDir: string) => void;
 };
 
-/** Writes and spawns the helper, then quits; throws, without quitting, for an unswappable layout. */
+/** Writes and spawns the helper, then quits; throws, without quitting, when it cannot swap. */
 export const installStagedUpdate = (staged: StagedUpdate, deps: InstallerDeps): void => {
   const os = deps.os();
   const execPath = deps.execPath();
@@ -169,8 +200,9 @@ export const installStagedUpdate = (staged: StagedUpdate, deps: InstallerDeps): 
         `refusing to swap (staged tar left at ${staged.tarPath})`,
     );
   }
-  const bundleDirName = stagedBundleDirName(staged.manifest.name, os);
   const pid = deps.pid();
+  deps.assertSwappable(installRoot, probeDirFor(installRoot, pid));
+  const bundleDirName = stagedBundleDirName(staged.manifest.name, os);
   if (os === 'windows') {
     const scriptPath = join(dirname(staged.tarPath), 'install.cmd');
     deps.writeScript(
@@ -223,5 +255,6 @@ export const defaultInstall = (staged: StagedUpdate): void => {
     },
     spawnDetached: spawnDetachedScript,
     quit: () => app.quit(),
+    assertSwappable,
   });
 };

@@ -51,7 +51,9 @@ export class AutoUpdaterImpl extends EventEmitter {
 
   constructor(deps?: Partial<AutoUpdaterDeps>) {
     super();
-    this.#deps = { ...productionDeps(), ...deps };
+    // A custom installer decides for itself where it can write.
+    const custom = deps?.install === undefined ? {} : { assertInstallable: () => undefined };
+    this.#deps = { ...productionDeps(), ...custom, ...deps };
   }
 
   /** Base URL of the channel feed; https only, except http on localhost for dev. */
@@ -223,6 +225,7 @@ export class AutoUpdaterImpl extends EventEmitter {
     try {
       // checkForUpdates verified update.json under this same key: a key change clears #available.
       const publicKey = this.#requirePublicKey();
+      this.#deps.assertInstallable();
       assertSizeWithin(manifest.size, MAX_COMPRESSED_ARTIFACT_BYTES, 'compressed artifact');
       const bytes = await this.#deps.fetchBytes(
         feedFileUrl(feedURL, manifest.artifact),

@@ -332,6 +332,24 @@ describe('autoUpdater.downloadUpdate', () => {
     expect(h.events).toContain('error');
   });
 
+  test('refuses to download an update this install could not take', async () => {
+    let fetched = false;
+    const h = makeUpdater({
+      assertInstallable: () => {
+        throw new Error('autoUpdater: cannot replace /Volumes/My App/My App.app (EROFS)');
+      },
+      fetchBytes: async () => {
+        fetched = true;
+        return ARTIFACT;
+      },
+    });
+    h.updater.autoDownload = false;
+    h.updater.setFeedURL(FEED);
+    await h.updater.checkForUpdates();
+    await expect(h.updater.downloadUpdate()).rejects.toThrow(/EROFS/);
+    expect(fetched).toBe(false);
+  });
+
   test('rejects + emits error on an artifact size mismatch', async () => {
     const h = makeUpdater({ fetchBytes: async () => new Uint8Array([1, 2]) }, '2.0.0');
     h.updater.setFeedURL(FEED);
