@@ -68,10 +68,13 @@ class MacOSApplication implements NativeApplication {
       msgSendU8(this.#app, rt.selectors.get('activateIgnoringOtherApps:'), 1);
     }
 
-    // The mode string is autoreleased; retain it for the app's lifetime.
+    // The date and the mode string are autoreleased; retain them for the app's lifetime.
     this.#nextEventSel = rt.selectors.get('nextEventMatchingMask:untilDate:inMode:dequeue:');
     this.#sendEventSel = rt.selectors.get('sendEvent:');
-    this.#distantPast = rt.msgSend(rt.classes.get('NSDate'), rt.selectors.get('distantPast'));
+    this.#distantPast = rt.msgSend(
+      rt.msgSend(rt.classes.get('NSDate'), rt.selectors.get('distantPast')),
+      rt.selectors.get('retain'),
+    );
     this.#eventPumpMode = rt.msgSend(nsString('kCFRunLoopDefaultMode'), rt.selectors.get('retain'));
 
     this.#pump = new AdaptiveBlockingPump(
