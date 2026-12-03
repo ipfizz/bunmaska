@@ -262,6 +262,26 @@ describe.skipIf(!isWindows)('NativeWin32Window on Windows', () => {
     }
   });
 
+  test('minimizing a maximized window emits no unmaximize; it comes back restore, maximize', () => {
+    const win = new NativeWin32Window({ title: 'MaxMin', width: 400, height: 300, show: false });
+    const events: string[] = [];
+    for (const type of ['minimize', 'restore', 'maximize', 'unmaximize'] as const) {
+      win.onWindowEvent(type, () => events.push(type));
+    }
+    try {
+      loadUser32().symbols.ShowWindow(win.hwnd(), SW_MAXIMIZE);
+      pollWindows();
+      loadUser32().symbols.ShowWindow(win.hwnd(), SW_MINIMIZE);
+      pollWindows();
+      // SW_RESTORE brings a window minimized from maximized back maximized.
+      loadUser32().symbols.ShowWindow(win.hwnd(), SW_RESTORE);
+      pollWindows();
+      expect(events).toEqual(['maximize', 'minimize', 'restore', 'maximize']);
+    } finally {
+      win.destroy();
+    }
+  });
+
   test('minimize and restore fire without resizing the view to 0x0', () => {
     const win = new NativeWin32Window({ title: 'Min', width: 400, height: 300, show: false });
     let moves = 0;

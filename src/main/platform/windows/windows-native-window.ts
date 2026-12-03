@@ -7,6 +7,7 @@ import type { Rect, WindowEventType } from '../native';
 import { readRect, registerWindowClass, wstr } from './win32';
 import { loadKernel32, loadOle32, loadUser32 } from './win32-ffi';
 import { monitorRectsForWindow } from './windows-screen';
+import { showStateEvents } from './windows-window-state';
 
 // The WKView's direct host must keep the native DefWindowProcW: WebKit's re-entrant
 // flood during a load crashes a JSCallback WndProc (D043). Only the top-level frame,
@@ -285,12 +286,16 @@ export const pollWindows = (): void => {
       continue;
     }
     const minimized = user32.symbols.IsIconic(hwnd) !== 0;
-    if (minimized !== h.minimized) {
-      h.minimized = minimized;
-      h.events.get(minimized ? 'minimize' : 'restore')?.();
+    // An iconic window is never zoomed, whatever it restores to (S09-M01).
+    const zoomed = !minimized && user32.symbols.IsZoomed(hwnd) !== 0;
+    const showEvents = showStateEvents(h, minimized, zoomed);
+    h.minimized = minimized;
+    h.maximized = minimized ? h.maximized : zoomed;
+    for (const type of showEvents) {
+      h.events.get(type)?.();
     }
     // An iconic window's client rect is 0x0: never size the view (or fire resize) from it.
-    if (!minimized) {
+    if (!minimized && !h.closed) {
       user32.symbols.GetClientRect(hwnd, RECT);
       const width = rectAt(2);
       const height = rectAt(3);
@@ -308,11 +313,6 @@ export const pollWindows = (): void => {
         h.y = y;
         h.events.get('move')?.();
       }
-    }
-    const maximized = user32.symbols.IsZoomed(hwnd) !== 0;
-    if (maximized !== h.maximized) {
-      h.maximized = maximized;
-      h.events.get(maximized ? 'maximize' : 'unmaximize')?.();
     }
     const focused = foreground === hwnd;
     if (focused !== h.focused) {
