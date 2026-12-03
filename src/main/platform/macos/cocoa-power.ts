@@ -12,11 +12,14 @@ const WILL_SLEEP = 'NSWorkspaceWillSleepNotification';
 const DID_WAKE = 'NSWorkspaceDidWakeNotification';
 const SCREEN_LOCKED = 'com.apple.screenIsLocked';
 const SCREEN_UNLOCKED = 'com.apple.screenIsUnlocked';
+const SCREENSAVER_STARTED = 'com.apple.screensaver.didstart';
+const SCREENSAVER_STOPPED = 'com.apple.screensaver.didstop';
 const K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION = 0;
 /** `kCGAnyInputEventType` (~0u). */
 const K_CG_ANY_INPUT_EVENT_TYPE = 0xffffffff;
 
-let locked = false;
+let screenLocked = false;
+let screensaverRunning = false;
 let lastOnBattery: boolean | undefined;
 
 /** Register the four power/lock observers. Retained for the process lifetime. */
@@ -29,12 +32,19 @@ export const observePowerEvents = (handlers: PowerEventHandlers): void => {
   });
   const distributed = distributedNotificationCenter();
   observeNotification(distributed, SCREEN_LOCKED, () => {
-    locked = true;
+    screenLocked = true;
     handlers.onLockScreen();
   });
   observeNotification(distributed, SCREEN_UNLOCKED, () => {
-    locked = false;
+    screenLocked = false;
     handlers.onUnlockScreen();
+  });
+  // Chromium's idle state counts a running screensaver as locked (idle_mac.mm).
+  observeNotification(distributed, SCREENSAVER_STARTED, () => {
+    screensaverRunning = true;
+  });
+  observeNotification(distributed, SCREENSAVER_STOPPED, () => {
+    screensaverRunning = false;
   });
   emitPowerSource(handlers);
   const timer = setInterval(() => emitPowerSource(handlers), 2_000);
@@ -67,7 +77,7 @@ export const macosGetSystemIdleTime = (): number => {
 };
 
 export const macosGetSystemIdleState = (idleThreshold: number): SystemIdleState =>
-  idleStateFrom(macosGetSystemIdleTime(), idleThreshold, locked);
+  idleStateFrom(macosGetSystemIdleTime(), idleThreshold, screenLocked || screensaverRunning);
 
 export const macosPowerMonitorBackend: PowerMonitorBackend = {
   observe: observePowerEvents,
