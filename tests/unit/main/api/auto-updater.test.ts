@@ -215,6 +215,17 @@ describe('autoUpdater.checkForUpdates', () => {
     expect(h.events).toContain('error');
   });
 
+  test('with a key, refuses a re-labelled update.json before announcing it (rollback guard)', async () => {
+    const h = makeUpdater(
+      // A genuinely signed 2.0.0 release re-served under a forged version.
+      { fetchText: signedFeed(manifest('99.0.0'), manifest('2.0.0')) },
+      '99.0.0',
+    );
+    h.updater.setFeedURL(FEED);
+    await expect(h.updater.checkForUpdates()).rejects.toThrow(/update\.json signature/);
+    expect(h.events).toEqual(['checking-for-update', 'error']);
+  });
+
   test('accepts a matching configured channel', async () => {
     const h = makeUpdater({}, '2.0.0');
     h.updater.setFeedURL({ url: 'https://feed', publicKey: KEYS.publicKey, channel: 'stable' });
@@ -277,30 +288,14 @@ describe('autoUpdater.downloadUpdate', () => {
   });
 
   test('rejects an artifact whose signature does not verify against the public key', async () => {
-    const h = makeUpdater({}, '2.0.0');
-    h.updater.setFeedURL({ url: 'https://feed', publicKey: generateSigningKeyPair().publicKey });
-    await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/signature/i);
-    expect(h.events).toContain('error');
-  });
-
-  test('refuses a re-labelled update.json before fetching the artifact (rollback guard)', async () => {
-    let fetched = false;
-    const h = makeUpdater(
-      {
-        // A genuinely signed 2.0.0 release re-served under a forged version.
-        fetchText: signedFeed(manifest('99.0.0'), manifest('2.0.0')),
-        fetchBytes: async () => {
-          fetched = true;
-          return ARTIFACT;
-        },
-      },
-      '99.0.0',
-    );
+    const feed = signedFeed(manifest('2.0.0'));
+    const otherSig = signArtifact(generateSigningKeyPair().privateKey, ARTIFACT);
+    const h = makeUpdater({
+      fetchText: async (url) => (url.endsWith('.tar.zst.sig') ? otherSig : feed(url)),
+    });
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/update\.json signature/);
-    expect(fetched).toBe(false);
+    await expect(h.updater.downloadUpdate()).rejects.toThrow(/artifact signature/i);
     expect(h.events).toContain('error');
   });
 

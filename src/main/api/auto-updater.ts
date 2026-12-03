@@ -102,7 +102,8 @@ export class AutoUpdaterImpl extends EventEmitter {
   #feedURL: string | undefined;
   #publicKey: string | undefined;
   #channel: string | undefined;
-  #available: { readonly manifest: UpdateManifest; readonly text: string } | undefined;
+  /** Signature-checked when a key is set; any setFeedURL change clears it. */
+  #available: UpdateManifest | undefined;
   #staged: StagedUpdate | undefined;
 
   constructor(deps?: Partial<AutoUpdaterDeps>) {
@@ -205,11 +206,20 @@ export class AutoUpdaterImpl extends EventEmitter {
         ),
       );
     }
-    let text: string;
     let manifest: UpdateManifest;
     try {
-      text = await this.#deps.fetchText(feedFileUrl(feedURL, 'update.json'));
+      const url = feedFileUrl(feedURL, 'update.json');
+      const text = await this.#deps.fetchText(url);
       manifest = parseUpdateManifest(text);
+      if (this.#publicKey !== undefined) {
+        // Nothing below may act on a version, name or channel the publisher did not sign.
+        await this.#verifySignature(
+          this.#publicKey,
+          url,
+          new TextEncoder().encode(text),
+          'update.json',
+        );
+      }
     } catch (cause) {
       throw this.#emitError(cause);
     }
@@ -234,7 +244,7 @@ export class AutoUpdaterImpl extends EventEmitter {
       this.emit('update-not-available', toUpdateInfo(manifest));
       return null;
     }
-    this.#available = { manifest, text };
+    this.#available = manifest;
     this.emit('update-available', toUpdateInfo(manifest));
     return { updateInfo: toUpdateInfo(manifest), manifest };
   }
@@ -249,22 +259,15 @@ export class AutoUpdaterImpl extends EventEmitter {
 
   async #download(): Promise<StagedUpdate> {
     const feedURL = this.#requireFeedURL();
-    const available = this.#available;
-    if (available === undefined) {
+    const manifest = this.#available;
+    if (manifest === undefined) {
       throw this.#emitError(
         new Error('autoUpdater.downloadUpdate: no update available; call checkForUpdates first'),
       );
     }
-    const { manifest } = available;
     try {
+      // checkForUpdates verified update.json under this same key: a key change clears #available.
       const publicKey = this.#requirePublicKey();
-      // Authenticates every field checkForUpdates acted on (version, os/arch, channel, name).
-      await this.#verifySignature(
-        publicKey,
-        feedFileUrl(feedURL, 'update.json'),
-        new TextEncoder().encode(available.text),
-        'update.json',
-      );
       assertSizeWithin(manifest.size, MAX_COMPRESSED_ARTIFACT_BYTES, 'compressed artifact');
       const bytes = await this.#deps.fetchBytes(
         feedFileUrl(feedURL, manifest.artifact),
