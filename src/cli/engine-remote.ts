@@ -7,6 +7,7 @@ import { BunmaskaError } from '../common/errors';
 import { feedFileUrl, fetchCapped, withPathSuffix } from '../common/feed-fetch';
 import { verifyArtifact } from '../common/signature';
 import { installFromSource, type InstallResult } from '../common/engine-install';
+import { tarEnv } from './tar-zstd';
 
 /**
  * The official feed. A self-hosted mirror overrides it via `bunmaska.config`
@@ -60,6 +61,7 @@ export const zstdTarExtract = async (bytes: Uint8Array, destDir: string): Promis
   // extract via cwd, not `-C <dir>`: Windows bsdtar mangles backslash paths
   const proc = Bun.spawn(['tar', '-xf', '-'], {
     cwd: destDir,
+    env: tarEnv(),
     stdin: tarBytes,
     stdout: 'ignore',
     stderr: 'pipe',
