@@ -739,12 +739,16 @@ describe('App.exit', () => {
     expect(exits).toEqual([3]);
   });
 
-  test('an exit from a quit listener ends the quit once', async () => {
+  test('an exit from a quit listener ends the quit: quit fires once, then one exit', async () => {
     const exits: number[] = [];
     const a = appWith({ exit: (code) => exits.push(code) });
-    a.on('will-quit', () => a.exit(9));
+    const heard: string[] = [];
+    a.on('before-quit', () => a.exit(9));
+    a.on('will-quit', () => heard.push('will-quit'));
+    a.on('quit', (_event: unknown, code: number) => heard.push(`quit ${code}`));
     a.quit();
     await Bun.sleep(0);
+    expect(heard).toEqual(['quit 9']);
     expect(exits).toEqual([9]);
   });
 

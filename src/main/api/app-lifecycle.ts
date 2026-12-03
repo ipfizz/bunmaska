@@ -122,19 +122,24 @@ const emitReporting = (app: App, state: Lifecycle, name: string, ...args: unknow
   }
 };
 
+/** `false` when a step cancels; a listener's `app.exit()` ends the quit in its own way. */
 const runQuitEvents = (app: App, state: Lifecycle, exitCode: number): boolean => {
   const beforeQuit = makeCancelableEvent();
   emitReporting(app, state, 'before-quit', beforeQuit);
-  if (beforeQuit.defaultPrevented || !(state.windowCloser?.('close', state.report) ?? true)) {
+  if (
+    state.exiting ||
+    beforeQuit.defaultPrevented ||
+    !(state.windowCloser?.('close', state.report) ?? true)
+  ) {
     return false;
   }
   const willQuit = makeCancelableEvent();
   emitReporting(app, state, 'will-quit', willQuit);
-  if (willQuit.defaultPrevented) {
+  if (state.exiting || willQuit.defaultPrevented) {
     return false;
   }
   emitReporting(app, state, 'quit', makeCancelableEvent(), exitCode);
-  return true;
+  return !state.exiting;
 };
 
 /** The native teardown, then the exit; a teardown that throws or rejects still exits. */
@@ -171,10 +176,9 @@ export const quitApp = (app: App, exitCode: number, exit: (code: number) => void
   try {
     proceed = runQuitEvents(app, state, exitCode);
   } finally {
-    state.quitting = proceed;
+    state.quitting = proceed || state.exiting;
   }
-  // A listener's `app.exit()` already ran the shutdown and the exit.
-  if (proceed && !state.exiting) {
+  if (proceed) {
     shutdownThenExit(state, exitCode, exit);
   }
 };
