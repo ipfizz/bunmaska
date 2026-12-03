@@ -43,9 +43,16 @@ export const allowNavigation = (
 /** Re-emits a main-frame navigation event on `contents` with Electron's arguments. */
 export const emitNavigationEvent = (contents: WebContents, event: NativeNavigationEvent): void => {
   if (event.type === 'did-start-navigation') {
-    const { url } = event;
-    const ids = [contents.id, MAIN_FRAME_ROUTING_ID] as const;
-    contents.emit('did-start-navigation', navigationDetails(url), url, false, true, ...ids);
+    const details = navigationDetails(event.url);
+    contents.emit(
+      'did-start-navigation',
+      details,
+      event.url,
+      false,
+      true,
+      contents.id,
+      MAIN_FRAME_ROUTING_ID,
+    );
   } else if (event.type === 'did-navigate') {
     contents.emit('did-navigate', {}, contents.getURL());
   } else if (event.type === 'did-fail-load') {

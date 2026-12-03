@@ -94,9 +94,9 @@ const MAX_APP_NAVIGATIONS = 16;
 const canonicalUrl = (url: string): string => (URL.canParse(url) ? new URL(url).href : url);
 
 /**
- * The loads the app started itself (loadURL, loadHTML), which Electron's will-navigate never asks
- * about. Matched by URL, not by "the next navigation": a page navigating at the same moment, or a
- * load that never reached the engine, must not slip past the app's will-navigate listener.
+ * The loads the app started itself (loadURL, loadHTML, a reload), which Electron's will-navigate
+ * never asks about. Matched by URL, not by "the next navigation": a page navigating at the same
+ * moment, or a load that never reached the engine, must not slip past the app's listener.
  */
 export class AppNavigations {
   readonly #urls: string[] = [];
