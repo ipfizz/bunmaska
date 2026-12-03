@@ -109,6 +109,8 @@ export type BuildLinuxAppOptions = {
   readonly engineId?: string;
   /** The app's own version for the .deb; defaults to the framework version. */
   readonly version?: string;
+  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
+  readonly channel?: string;
   /** The .deb `Maintainer`, `Name <email>`; defaults to one derived from the bundle id. */
   readonly maintainer?: string;
   /** Target architecture; defaults to the host's. */
@@ -148,7 +150,7 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   const assetsDir = dirname(layout.binPath);
   copyAppAssets(opts.entry, assetsDir);
   bundlePreloadAssets(opts.entry, assetsDir, opts.preloads);
-  writeAppManifest(assetsDir, opts.entry, opts.name, version);
+  writeAppManifest(assetsDir, opts.entry, opts.name, version, opts.channel);
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(assetsDir, 'renderer'), { recursive: true });
   }

@@ -114,13 +114,14 @@ describe('dispatch build rejects unusable update options before building', () =>
 });
 
 describe('dispatch build --update manifest', () => {
-  test("uses the config's updates.channel when --channel is absent", async () => {
+  test("uses the config's updates.channel when --channel is absent, and bakes it", async () => {
     const { root, bundle } = setupProject();
     writeFileSync(
       join(root, 'bunmaska.config.ts'),
       "export default { updates: { channel: 'beta' } };\n",
     );
     let code = -1;
+    let baked: string | undefined;
     await captureStdio(async () => {
       code = await dispatch(
         {
@@ -128,12 +129,18 @@ describe('dispatch build --update manifest', () => {
           entry: 'app.ts',
           options: { target: 'linux', name: 'Demo', update: true },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        {
+          buildLinux: async (opts) => {
+            baked = opts.channel;
+            return { appDir: bundle, tarball: '', deb: '' };
+          },
+        },
       );
     });
     expect(code).toBe(0);
     const manifest = JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
     expect(manifest.channel).toBe('beta');
+    expect(baked).toBe('beta');
   });
 
   test('a Windows feed is labelled x64 whatever the host arch', async () => {

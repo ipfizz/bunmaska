@@ -139,6 +139,8 @@ export type BuildWindowsAppOptions = {
   readonly embedEngine?: string;
   /** The app's own version for the .exe; defaults to the framework version. */
   readonly version?: string;
+  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
+  readonly channel?: string;
 };
 
 export type BuildWindowsAppResult = {
@@ -192,7 +194,13 @@ export const buildWindowsApp = async (
 
   copyAppAssets(opts.entry, layout.appDir);
   bundlePreloadAssets(opts.entry, layout.appDir, opts.preloads);
-  writeAppManifest(layout.appDir, opts.entry, opts.name, opts.version ?? BUNMASKA_VERSION);
+  writeAppManifest(
+    layout.appDir,
+    opts.entry,
+    opts.name,
+    opts.version ?? BUNMASKA_VERSION,
+    opts.channel,
+  );
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(layout.appDir, 'renderer'), { recursive: true });
   }

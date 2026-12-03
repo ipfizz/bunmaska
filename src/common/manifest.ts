@@ -33,6 +33,25 @@ export type UpdateManifest = {
   readonly artifact: string;
 };
 
+/** The package.json key where `bunmaska build` records the feed identity an update must carry. */
+export const BUILT_FOR_KEY = 'bunmaskaUpdate';
+
+/** The bundle name and channel a build was made for; a signed update.json must match both. */
+export type BuiltFor = { readonly name: string; readonly channel: Channel };
+
+/** The {@link BuiltFor} recorded in a parsed package.json, or `undefined`. */
+export const builtForOf = (pkg: unknown): BuiltFor | undefined => {
+  const record =
+    typeof pkg === 'object' && pkg !== null
+      ? (pkg as Record<string, unknown>)[BUILT_FOR_KEY]
+      : undefined;
+  if (typeof record !== 'object' || record === null) {
+    return undefined;
+  }
+  const { name, channel } = record as Record<string, unknown>;
+  return typeof name === 'string' && typeof channel === 'string' ? { name, channel } : undefined;
+};
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it rejects.
 const UNSAFE_NAME_CHARS = /["%/\\\u0000-\u001f\u007f]/;
 

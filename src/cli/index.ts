@@ -335,8 +335,9 @@ const runBuild = async (
       return 1;
     }
   }
-  const feed =
-    update === true ? { channel: channel ?? configChannel(config), signingKeyPem } : undefined;
+  // Baked even without --update: the binary shipped first is the one later feeds must match.
+  const builtChannel = channel ?? configChannel(config);
+  const feed = update === true ? { channel: builtChannel, signingKeyPem } : undefined;
 
   // A configured renderer builds first and ships as `renderer/` beside the
   // executable; nothing else in the build copies it (assets are entry siblings).
@@ -365,6 +366,7 @@ const runBuild = async (
       name,
       engineId,
       version: readAppVersion(),
+      channel: builtChannel,
       ...(maintainer !== undefined ? { maintainer } : {}),
       ...(id !== undefined ? { id } : {}),
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
@@ -403,6 +405,7 @@ const runBuild = async (
       name,
       engineId,
       version: readAppVersion(),
+      channel: builtChannel,
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
       ...(icon !== undefined ? { icon } : {}),
       ...(embedEngine !== undefined ? { embedEngine } : {}),
@@ -433,6 +436,7 @@ const runBuild = async (
     entry,
     name,
     version: readAppVersion(),
+    channel: builtChannel,
     ...(id !== undefined ? { id } : {}),
     ...(command.options.out !== undefined ? { out: command.options.out } : {}),
     ...(icon !== undefined ? { icon } : {}),

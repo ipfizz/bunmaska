@@ -19,6 +19,7 @@ import {
   sourceDirDefine,
   writeAppManifest,
 } from '../../../src/cli/app-assets';
+import { builtForOf } from '../../../src/common/manifest';
 import {
   readManifest,
   resolveAppName,
@@ -75,6 +76,13 @@ describe('writeAppManifest', () => {
   test('falls back to the build name when the project names nothing', () => {
     expect(resolveAppName(built())).toBe('Notes App');
     expect(resolveAppVersion(built())).toBe('2.0.1');
+  });
+
+  test('records the bundle name and channel an update must be built for', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bunmaska-manifest-'));
+    writeAppManifest(root, join(root, 'main.ts'), 'Notes App', '2.0.1', 'beta');
+    const pkg: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    expect(builtForOf(pkg)).toEqual({ name: 'Notes App', channel: 'beta' });
   });
 });
 

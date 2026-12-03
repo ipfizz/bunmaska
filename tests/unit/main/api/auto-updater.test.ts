@@ -226,6 +226,25 @@ describe('autoUpdater.checkForUpdates', () => {
     expect(h.events).toEqual(['checking-for-update', 'error']);
   });
 
+  test('a packaged app refuses an update built under another name (one key, two apps)', async () => {
+    const h = makeUpdater({ builtFor: () => ({ name: 'Other App', channel: 'stable' }) });
+    h.updater.setFeedURL(FEED);
+    await expect(h.updater.checkForUpdates()).rejects.toThrow(
+      /"My App", not this app's "Other App"/,
+    );
+    expect(h.events).not.toContain('update-available');
+  });
+
+  test('a packaged app holds a feed to the channel it was built for unless told otherwise', async () => {
+    const h = makeUpdater({ builtFor: () => ({ name: 'My App', channel: 'canary' }) });
+    h.updater.setFeedURL(FEED); // the feed's manifest is on "stable"
+    await expect(h.updater.checkForUpdates()).rejects.toThrow(
+      /channel "stable", not the configured "canary"/,
+    );
+    h.updater.setFeedURL({ ...FEED, channel: 'stable' });
+    expect(await h.updater.checkForUpdates()).not.toBeNull();
+  });
+
   test('accepts a matching configured channel', async () => {
     const h = makeUpdater({}, '2.0.0');
     h.updater.setFeedURL({ url: 'https://feed', publicKey: KEYS.publicKey, channel: 'stable' });

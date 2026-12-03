@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   artifactBaseName,
   artifactFileName,
+  builtForOf,
   compareVersions,
   contentHash,
   isNewerVersion,
@@ -157,5 +158,15 @@ describe('parseUpdateManifest / serializeUpdateManifest', () => {
     for (const name of ['My App', "Tom & Jerry's (Beta)", 'Café 2.0', 'a..b']) {
       expect(parseUpdateManifest(JSON.stringify({ ...sample, name })).name).toBe(name);
     }
+  });
+});
+
+describe('builtForOf', () => {
+  test('reads the name and channel a build recorded, and nothing from a partial record', () => {
+    const pkg = { name: 'notes', bunmaskaUpdate: { name: 'Notes', channel: 'stable' } };
+    expect(builtForOf(pkg)).toEqual({ name: 'Notes', channel: 'stable' });
+    expect(builtForOf({ bunmaskaUpdate: { name: 'Notes' } })).toBeUndefined();
+    expect(builtForOf({ name: 'notes' })).toBeUndefined();
+    expect(builtForOf(null)).toBeUndefined();
   });
 });

@@ -332,6 +332,8 @@ export type BuildMacAppOptions = {
   readonly notarize?: (appPath: string) => Promise<void>;
   /** The app's own version for Info.plist; defaults to the framework version. */
   readonly version?: string;
+  /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
+  readonly channel?: string;
 };
 
 const compileBinary = (entry: string, outfile: string): Promise<void> =>
@@ -361,7 +363,7 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
 
   copyAppAssets(opts.entry, layout.macosDir);
   bundlePreloadAssets(opts.entry, layout.macosDir, opts.preloads);
-  writeAppManifest(layout.macosDir, opts.entry, opts.name, version);
+  writeAppManifest(layout.macosDir, opts.entry, opts.name, version, opts.channel);
   if (opts.rendererDir !== undefined) {
     cpSync(opts.rendererDir, join(layout.macosDir, 'renderer'), { recursive: true });
   }

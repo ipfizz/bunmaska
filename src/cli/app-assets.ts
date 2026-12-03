@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { InvalidArgumentError } from '../common/errors';
+import { BUILT_FOR_KEY, type BuiltFor, DEFAULT_CHANNEL } from '../common/manifest';
 import { createLogger } from '../common/logger';
 import { defaultPreloadBundler, type PreloadBundler } from '../common/preload-bundle';
 import { findManifest } from '../main/api/app-metadata';
@@ -77,19 +78,25 @@ const readIfPresent = (path: string): string | undefined =>
 /**
  * The runtime reads a compiled app's name and version only from `package.json` beside it. The
  * name is the one dev reads from the entry's project (so `userData` stays put), else `name`.
+ * It also records the bundle name and channel that autoUpdater binds a signed feed to.
  */
 export const writeAppManifest = (
   destination: string,
   entry: string,
   name: string,
   version: string,
+  channel: string = DEFAULT_CHANNEL,
 ): void => {
   const project = findManifest(dirname(resolve(entry)), readIfPresent)?.manifest;
   const named = project?.productName !== undefined || project?.name !== undefined;
   const manifest = named
     ? { name: project?.name, productName: project?.productName, version }
     : { productName: name, version };
-  writeFileSync(join(destination, 'package.json'), `${JSON.stringify(manifest)}\n`);
+  const builtFor: BuiltFor = { name, channel };
+  writeFileSync(
+    join(destination, 'package.json'),
+    `${JSON.stringify({ ...manifest, [BUILT_FOR_KEY]: builtFor })}\n`,
+  );
 };
 
 // A script whose path names a preload (`preload.js`, `src/preload/index.ts`), never a test or `.d.ts`.

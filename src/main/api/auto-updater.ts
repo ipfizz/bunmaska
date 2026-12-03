@@ -1,9 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   type ArtifactOs,
+  type BuiltFor,
+  builtForOf,
   contentHash,
   isNewerVersion,
   parseUpdateManifest,
@@ -30,7 +32,10 @@ export type FeedURLOptions = {
    * required to download. The publisher's own release key, not a Bunmaska key.
    */
   readonly publicKey?: string;
-  /** If set, a manifest whose `channel` differs is rejected (channel confusion). */
+  /**
+   * A manifest on another channel is rejected (channel confusion). Defaults to the channel
+   * `bunmaska build` baked into a packaged app.
+   */
   readonly channel?: string;
 };
 
@@ -65,6 +70,8 @@ export type AutoUpdaterDeps = {
   readonly decompress: (bytes: Uint8Array) => Promise<Uint8Array>;
   readonly stage: (tarBytes: Uint8Array, manifest: UpdateManifest) => Promise<string>;
   readonly install: (staged: StagedUpdate) => void;
+  /** The bundle name and channel the build baked in; `undefined` in a dev run. */
+  readonly builtFor: () => BuiltFor | undefined;
 };
 
 const toUpdateInfo = (manifest: UpdateManifest): UpdateInfo => ({
@@ -85,6 +92,21 @@ export const stageToTmp = async (tarBytes: Uint8Array): Promise<string> => {
   return tarPath;
 };
 
+/** What `bunmaska build` recorded beside a compiled app's binary; older builds recorded none. */
+const readBuiltFor = (): BuiltFor | undefined => {
+  if (!app.isPackaged) {
+    return undefined;
+  }
+  try {
+    const pkg: unknown = JSON.parse(
+      readFileSync(join(dirname(process.execPath), 'package.json'), 'utf8'),
+    );
+    return builtForOf(pkg);
+  } catch {
+    return undefined;
+  }
+};
+
 const productionDeps = (): AutoUpdaterDeps => ({
   fetchText: httpFetchText,
   fetchBytes: fetchCapped,
@@ -95,6 +117,7 @@ const productionDeps = (): AutoUpdaterDeps => ({
   decompress: async (bytes) => new Uint8Array(await Bun.zstdDecompress(bytes)),
   stage: stageToTmp,
   install: defaultInstall,
+  builtFor: readBuiltFor,
 });
 
 export class AutoUpdaterImpl extends EventEmitter {
@@ -232,10 +255,20 @@ export class AutoUpdaterImpl extends EventEmitter {
         ),
       );
     }
-    if (this.#channel !== undefined && manifest.channel !== this.#channel) {
+    // One key may sign several apps and channels: a feed must serve the build this app came from.
+    const builtFor = this.#deps.builtFor();
+    const channel = this.#channel ?? builtFor?.channel;
+    if (channel !== undefined && manifest.channel !== channel) {
       throw this.#emitError(
         new Error(
-          `autoUpdater: update is on channel "${manifest.channel}", not the configured "${this.#channel}"`,
+          `autoUpdater: update is on channel "${manifest.channel}", not the configured "${channel}"`,
+        ),
+      );
+    }
+    if (builtFor !== undefined && manifest.name !== builtFor.name) {
+      throw this.#emitError(
+        new Error(
+          `autoUpdater: update is for "${manifest.name}", not this app's "${builtFor.name}"`,
         ),
       );
     }
