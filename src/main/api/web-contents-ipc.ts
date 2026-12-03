@@ -1,7 +1,13 @@
 import { createLogger } from '../../common/logger';
-import { decodeEnvelope, encodeEnvelope, type ReplyEnvelope } from '../ipc/ipc-protocol';
-import { dispatchIpc, ipcMain } from './ipc-main';
+import {
+  decodeEnvelope,
+  encodeEnvelope,
+  type FrameStamp,
+  type ReplyEnvelope,
+} from '../ipc/ipc-protocol';
+import { dispatchIpc, ipcMain, type SenderFrame } from './ipc-main';
 import type { WebContents } from './web-contents';
+import { MAIN_FRAME_ROUTING_ID } from './web-contents-events';
 
 const log = createLogger('web-contents');
 
@@ -20,6 +26,21 @@ const encodeReply = (reply: ReplyEnvelope): string => {
   }
 };
 
+const senderFrame = (stamp: FrameStamp, processId: number): SenderFrame => {
+  const frame: SenderFrame = Object.freeze({
+    url: stamp.url,
+    origin: stamp.origin,
+    name: '',
+    get top(): SenderFrame {
+      return frame;
+    },
+    parent: null,
+    processId,
+    routingId: MAIN_FRAME_ROUTING_ID,
+  });
+  return frame;
+};
+
 const handleRendererEnvelope = async (
   sender: WebContents,
   json: string,
@@ -36,7 +57,11 @@ const handleRendererEnvelope = async (
     return;
   }
   const reply = await dispatchIpc(ipcMain, envelope, {
+    type: 'frame',
+    processId: sender.id,
+    frameId: MAIN_FRAME_ROUTING_ID,
     sender,
+    senderFrame: envelope.frame === undefined ? null : senderFrame(envelope.frame, sender.id),
     reply: (channel, ...args) => sender.send(channel, ...args),
   });
   if (reply !== undefined && !sender.isDestroyed()) {

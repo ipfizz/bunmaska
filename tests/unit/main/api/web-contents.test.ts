@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { fileURLToPath } from 'node:url';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
-import { ipcMain } from '../../../../src/main/api/ipc-main';
+import { type IpcMainInvokeEvent, ipcMain } from '../../../../src/main/api/ipc-main';
 import {
   decidePermissionRequest,
   resetSessionForTesting,
@@ -514,6 +514,37 @@ describe('WebContents <-> ipcMain auto-wiring', () => {
     ipcMain.handle('add', () => 1);
     fireRenderer(encodeEnvelope({ kind: 'invoke', id: 4, channel: 'add', args: [] }));
     await flush();
+  });
+
+  test("the event carries Electron's type, ids and the frame the page stamped", async () => {
+    const { native, fireRenderer } = makeFakeNative();
+    const wc = new WebContents(native);
+    let seen: IpcMainInvokeEvent | undefined;
+    ipcMain.handle('add', (event) => {
+      seen = event;
+      return 1;
+    });
+    const frame = { url: 'https://app.test/page', origin: 'https://app.test' };
+    fireRenderer(encodeEnvelope({ kind: 'invoke', id: 8, channel: 'add', args: [], frame }));
+    await flush();
+    expect(seen).toMatchObject({ type: 'frame', processId: wc.id, frameId: 1, sender: wc });
+    expect(seen?.senderFrame).toMatchObject({
+      ...frame,
+      parent: null,
+      processId: wc.id,
+      routingId: 1,
+    });
+    expect(seen?.senderFrame?.top === seen?.senderFrame).toBe(true);
+  });
+
+  test("a message that names no frame has Electron's null senderFrame", async () => {
+    const { native, fireRenderer } = makeFakeNative();
+    new WebContents(native);
+    const frames: unknown[] = [];
+    ipcMain.on('greet', (event) => frames.push(event.senderFrame));
+    fireRenderer(encodeEnvelope({ kind: 'send', channel: 'greet', args: [] }));
+    await flush();
+    expect(frames).toEqual([null]);
   });
 
   test('a malformed renderer envelope is dropped without throwing', async () => {

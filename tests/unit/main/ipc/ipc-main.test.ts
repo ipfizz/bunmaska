@@ -16,7 +16,15 @@ const invoke = (id: number, channel: string, ...args: unknown[]): InvokeEnvelope
   channel,
   args,
 });
-const event: IpcMainEvent = { sender: {} as WebContents, reply: () => undefined };
+const eventFrom = (sender: WebContents): IpcMainEvent => ({
+  type: 'frame',
+  processId: 1,
+  frameId: 1,
+  sender,
+  senderFrame: null,
+  reply: () => undefined,
+});
+const event = eventFrom({} as WebContents);
 
 let ipc: IpcMainImpl;
 let listenerErrors: unknown[];
@@ -223,10 +231,11 @@ describe('the reserved webFrame.executeJavaScript channel', () => {
         return Promise.resolve(42);
       },
     } as unknown as WebContents;
-    const reply = await dispatchIpc(ipc, invoke(9, WEB_FRAME_EXECUTE_CHANNEL, 'answer'), {
-      sender,
-      reply: () => undefined,
-    });
+    const reply = await dispatchIpc(
+      ipc,
+      invoke(9, WEB_FRAME_EXECUTE_CHANNEL, 'answer'),
+      eventFrom(sender),
+    );
     expect(reply).toEqual({ kind: 'reply', id: 9, ok: true, result: 42 });
     expect(ran).toEqual(['answer']);
   });

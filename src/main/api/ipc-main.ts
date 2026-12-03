@@ -2,11 +2,33 @@ import { EventEmitter } from 'node:events';
 import { createLogger } from '../../common/logger';
 import { reportCallbackError } from '../../common/report-error';
 import { WEB_FRAME_EXECUTE_CHANNEL } from '../../common/wire-names';
-import type { InvokeEnvelope, ReplyEnvelope, SendEnvelope } from '../ipc/ipc-protocol';
+import type { FrameStamp, InvokeEnvelope, ReplyEnvelope, SendEnvelope } from '../ipc/ipc-protocol';
 import type { WebContents } from './web-contents';
 
+/**
+ * The frame a message came from, as it was when it sent: Electron's `WebFrameMain` subset that
+ * sender checks read. A snapshot, so it never follows a later navigation.
+ */
+export type SenderFrame = {
+  readonly url: string;
+  /** RFC 6454: `'https://app.example'`, or `'null'` for an opaque origin. */
+  readonly origin: string;
+  readonly name: string;
+  readonly top: SenderFrame;
+  readonly parent: null;
+  readonly processId: number;
+  readonly routingId: number;
+};
+
 export type IpcMainInvokeEvent = {
+  readonly type: 'frame';
+  /** The sender's {@link WebContents.id}: one web view, one process. */
+  readonly processId: number;
+  /** Always the main frame's: Bunmaska runs the preload in no iframe. */
+  readonly frameId: number;
   readonly sender: WebContents;
+  /** `null` when the message named no frame; see {@link FrameStamp} for who can forge it. */
+  readonly senderFrame: SenderFrame | null;
 };
 
 export type IpcMainEvent = IpcMainInvokeEvent & {

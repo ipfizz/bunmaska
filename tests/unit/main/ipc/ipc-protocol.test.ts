@@ -68,4 +68,20 @@ describe('decodeEnvelope validation', () => {
       decodeEnvelope(JSON.stringify({ kind: 'send', channel: 'x', args: 'nope' })),
     ).toThrow(InvalidArgumentError);
   });
+
+  test("keeps the sender's frame only when it names a string url and origin", () => {
+    const frame = { url: 'https://app.test/', origin: 'https://app.test' };
+    const send = (extra: object) =>
+      JSON.stringify({ kind: 'send', channel: 'x', args: [], ...extra });
+    expect(decodeEnvelope(send({ frame }))).toEqual({
+      kind: 'send',
+      channel: 'x',
+      args: [],
+      frame,
+    });
+    expect(decodeEnvelope(send({}))).toEqual({ kind: 'send', channel: 'x', args: [] });
+    expect(() => decodeEnvelope(send({ frame: { url: 1, origin: 'x' } }))).toThrow(
+      InvalidArgumentError,
+    );
+  });
 });

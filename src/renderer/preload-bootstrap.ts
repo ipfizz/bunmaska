@@ -12,7 +12,12 @@ const BOOTSTRAP_SOURCE = `(function () {
   var channel = (handlers && handlers[${JSON.stringify(IPC_HANDLER_NAME)}]) || null;
   var codec = ${IPC_CODEC_SOURCE};
 
+  // Read as it sends, in this world: main's senderFrame, which the page cannot forge.
   function post(envelope) {
+    var at = g.location;
+    if (at) {
+      envelope.frame = { url: String(at.href), origin: String(at.origin) };
+    }
     var text = codec.encode(envelope);
     if (channel) {
       channel.postMessage(text);

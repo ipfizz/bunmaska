@@ -3,10 +3,17 @@ import { decodeIpcValue, encodeIpcValue } from '../../common/ipc-codec';
 
 // Tagged-JSON wire format for IPC (D021, common/ipc-codec.ts): send | invoke (id-correlated) | reply.
 
+/**
+ * The sending frame's `location` as it sent, stamped by the bridge in the preload's isolated
+ * world, which the page cannot reach (Windows has none, so there the page can forge it).
+ */
+export type FrameStamp = { readonly url: string; readonly origin: string };
+
 export type SendEnvelope = {
   readonly kind: 'send';
   readonly channel: string;
   readonly args: readonly unknown[];
+  readonly frame?: FrameStamp;
 };
 
 export type InvokeEnvelope = {
@@ -14,6 +21,7 @@ export type InvokeEnvelope = {
   readonly id: number;
   readonly channel: string;
   readonly args: readonly unknown[];
+  readonly frame?: FrameStamp;
 };
 
 export type ReplyEnvelope =
@@ -49,7 +57,12 @@ export const decodeEnvelope = (raw: string): IpcEnvelope => {
 
   const kind = parsed['kind'];
   if (kind === 'send') {
-    return { kind: 'send', channel: requireChannel(parsed), args: requireArgs(parsed) };
+    return {
+      kind: 'send',
+      channel: requireChannel(parsed),
+      args: requireArgs(parsed),
+      ...optionalFrame(parsed),
+    };
   }
   if (kind === 'invoke') {
     return {
@@ -57,6 +70,7 @@ export const decodeEnvelope = (raw: string): IpcEnvelope => {
       id: requireId(parsed),
       channel: requireChannel(parsed),
       args: requireArgs(parsed),
+      ...optionalFrame(parsed),
     };
   }
   if (kind === 'reply') {
@@ -79,6 +93,17 @@ const requireArgs = (o: Record<string, unknown>): readonly unknown[] => {
     throw new InvalidArgumentError('IPC envelope args must be an array');
   }
   return args;
+};
+
+const optionalFrame = (o: Record<string, unknown>): { readonly frame?: FrameStamp } => {
+  const frame = o['frame'];
+  if (frame === undefined) {
+    return {};
+  }
+  if (!isObject(frame) || typeof frame['url'] !== 'string' || typeof frame['origin'] !== 'string') {
+    throw new InvalidArgumentError('IPC envelope frame must carry a string url and origin');
+  }
+  return { frame: { url: frame['url'], origin: frame['origin'] } };
 };
 
 const requireId = (o: Record<string, unknown>): number => {

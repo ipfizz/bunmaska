@@ -114,7 +114,14 @@ if (currentPlatform() === 'macos') {
         received.push(json);
         const env = decodeEnvelope(json);
         if (env.kind === 'send' || env.kind === 'invoke') {
-          const event = { sender: {} as WebContents, reply: () => undefined };
+          const event = {
+            type: 'frame' as const,
+            processId: 1,
+            frameId: 1,
+            sender: {} as WebContents,
+            senderFrame: null,
+            reply: () => undefined,
+          };
           const reply = await dispatchIpc(ipc, env, event);
           if (reply !== undefined) {
             win.webContents.sendEnvelopeToRenderer(encodeEnvelope(reply));

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { currentPlatform } from '../../../src/common/platform';
 import { BrowserWindow } from '../../../src/main/api/browser-window';
+import { ipcMain } from '../../../src/main/api/ipc-main';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
@@ -38,6 +39,11 @@ if (currentPlatform() === 'macos') {
       stopKeepAlive = keepAppAlive();
       dir = mkdtempSync(join(tmpdir(), 'bunmaska-navigation-'));
       writeFileSync(page('a.html'), '<!doctype html><title>A</title><body>a</body>');
+      writeFileSync(
+        page('preload.js'),
+        `const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who') });`,
+      );
       server = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
@@ -69,6 +75,46 @@ if (currentPlatform() === 'macos') {
         await next(win.webContents, 'did-navigate');
         expect(win.webContents.getURL()).toBe(slow);
       } finally {
+        win.close();
+      }
+    }, 20000);
+
+    test("an IPC event names its sender frame, read from the sending page's location", async () => {
+      ipcMain.handle('nav:who', (event) => ({
+        type: event.type,
+        processId: event.processId,
+        frameId: event.frameId,
+        url: event.senderFrame?.url,
+        origin: event.senderFrame?.origin,
+        top: event.senderFrame?.top === event.senderFrame,
+      }));
+      const win = new BrowserWindow({
+        width: 360,
+        height: 240,
+        show: false,
+        webPreferences: { preload: page('preload.js') },
+      });
+      try {
+        await win.loadFile(page('a.html'));
+        const who = await withDeadline(
+          win.webContents.executeJavaScript(`(async () => {
+            for (let i = 0; i < 100 && !window.api; i += 1) await new Promise((r) => setTimeout(r, 20));
+            history.pushState({}, '', '#moved');
+            return window.api.who();
+          })()`),
+          8000,
+          'the invoke',
+        );
+        expect(who).toEqual({
+          type: 'frame',
+          processId: win.webContents.id,
+          frameId: 1,
+          url: `${pathToFileURL(page('a.html')).href}#moved`,
+          origin: 'file://',
+          top: true,
+        });
+      } finally {
+        ipcMain.removeHandler('nav:who');
         win.close();
       }
     }, 20000);

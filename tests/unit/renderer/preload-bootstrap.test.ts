@@ -18,7 +18,11 @@ type Bridge = {
 const sendEnvelope = (channel: string, args: unknown[] = []): string =>
   JSON.stringify({ kind: 'send', channel, args });
 
-const evalBootstrap = (): { bridge: Bridge; posted: string[] } => {
+const evalBootstrap = (): {
+  bridge: Bridge;
+  posted: string[];
+  scope: Record<string, unknown>;
+} => {
   const posted: string[] = [];
   const scope: Record<string, unknown> = {};
   scope['webkit'] = {
@@ -26,7 +30,7 @@ const evalBootstrap = (): { bridge: Bridge; posted: string[] } => {
   };
   const fn = new Function('globalThis', generatePreloadBootstrap());
   fn(scope);
-  return { bridge: scope['__bunmaska'] as Bridge, posted };
+  return { bridge: scope['__bunmaska'] as Bridge, posted, scope };
 };
 
 describe('__bunmaska.send', () => {
@@ -38,6 +42,20 @@ describe('__bunmaska.send', () => {
       channel: 'ping',
       args: [1, 'two'],
     });
+  });
+});
+
+describe("the sender's frame", () => {
+  test('every message carries the location of the page that sent it, read as it sends', () => {
+    const { bridge, posted, scope } = evalBootstrap();
+    scope['location'] = { href: 'https://app.test/a', origin: 'https://app.test' };
+    bridge.send('ping');
+    scope['location'] = { href: 'https://app.test/b#x', origin: 'https://app.test' };
+    void bridge.invoke('who');
+    expect(posted.map((raw) => decodeEnvelope(raw))).toMatchObject([
+      { kind: 'send', frame: { url: 'https://app.test/a', origin: 'https://app.test' } },
+      { kind: 'invoke', frame: { url: 'https://app.test/b#x', origin: 'https://app.test' } },
+    ]);
   });
 });
 
