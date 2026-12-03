@@ -5,12 +5,14 @@ import {
 } from '../../../src/renderer/api/context-bridge';
 import {
   CHANNEL_GLOBAL_KEY,
-  type CustomEventCtor,
-  type EventScope,
   generatePageWorldStub,
-  installCrossWorldHost,
   replyChannel,
 } from '../../../src/renderer/api/cross-world-bridge';
+import {
+  type CustomEventCtor,
+  type EventScope,
+  installCrossWorldHost,
+} from '../../../src/renderer/api/cross-world-host';
 
 /** One mock `document` is the channel both worlds share; the page world only sees cloned values. */
 
