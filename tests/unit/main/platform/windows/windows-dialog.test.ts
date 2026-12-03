@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { ptr } from 'bun:ffi';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -169,12 +168,12 @@ describe('readFileDialogResult', () => {
   test('a single-select result stops at the first NUL, ignoring a longer default name', () => {
     // GetSaveFileNameW overwrote 'C:\\docs\\Untitled Document.txt' with a shorter path.
     const buffer = fileBuffer('C:\\docs\\a.txt\0ed Document.txt\0', 64);
-    expect(readFileDialogResult(ptr(buffer), 64, false)).toEqual(['C:\\docs\\a.txt']);
+    expect(readFileDialogResult(buffer, false)).toEqual(['C:\\docs\\a.txt']);
   });
 
   test('a multi-select result reads the directory and names up to the double NUL', () => {
     const buffer = fileBuffer('C:\\docs\0a.txt\0b.png\0', 64);
-    expect(readFileDialogResult(ptr(buffer), 64, true)).toEqual([
+    expect(readFileDialogResult(buffer, true)).toEqual([
       join('C:\\docs', 'a.txt'),
       join('C:\\docs', 'b.png'),
     ]);

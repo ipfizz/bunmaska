@@ -2,7 +2,7 @@ import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import type { ClipboardBackend, ClipboardData } from '../services';
-import { wstr } from './win32';
+import { fromWide, wstr } from './win32';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import {
   GDIP_OK,
@@ -139,20 +139,6 @@ const getClipboardBytes = (format: number): Uint8Array | undefined => {
   const bytes = new Uint8Array(toArrayBuffer(source, 0, size)).slice();
   kernel32.GlobalUnlock(handle);
   return bytes;
-};
-
-/** Decode UTF-16LE clipboard bytes, stopping at the first NUL code unit. */
-const decodeUtf16 = (bytes: Uint8Array): string => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let result = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const unit = view.getUint16(i, true);
-    if (unit === 0) {
-      break; // NUL terminator; the rest is allocation padding
-    }
-    result += String.fromCharCode(unit);
-  }
-  return result;
 };
 
 /** Decode UTF-8 clipboard bytes (CF_HTML), trimming a trailing NUL if present. */
@@ -305,7 +291,7 @@ export const windowsClipboardBackend: ClipboardBackend = {
   readText(): string {
     return withClipboard('', () => {
       const bytes = getClipboardBytes(CF_UNICODETEXT);
-      return bytes === undefined ? '' : decodeUtf16(bytes);
+      return bytes === undefined ? '' : fromWide(bytes);
     });
   },
 

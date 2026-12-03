@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { type Pointer, ptr, read } from 'bun:ffi';
 import { FFIError } from '../../../../../src/common/errors';
 import {
+  fromWide,
   readRect,
   registerWindowClass,
   wstr,
@@ -34,6 +35,19 @@ describe('wstr', () => {
 
   test('byte length is (code units + 1) * 2', () => {
     expect(wstr('abc')).toHaveLength((3 + 1) * 2);
+  });
+});
+
+describe('fromWide', () => {
+  test('reads a filled buffer up to its first NUL, surrogate pairs included', () => {
+    const buffer = new Uint8Array(64);
+    buffer.set(wstr('C:\\Größe\\\u{1f98a}.txt'));
+    buffer.set(wstr('stale tail'), 40);
+    expect(fromWide(buffer)).toBe('C:\\Größe\\\u{1f98a}.txt');
+  });
+
+  test('reads all of a buffer that holds no NUL', () => {
+    expect(fromWide(Buffer.from('abc', 'utf16le'))).toBe('abc');
   });
 });
 

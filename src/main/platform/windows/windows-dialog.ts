@@ -1,8 +1,8 @@
-import { type Pointer, ptr, read } from 'bun:ffi';
+import { ptr } from 'bun:ffi';
 import { statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { DialogBackend, MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
-import { wstr } from './win32';
+import { fromWide, wstr } from './win32';
 import { loadComdlg32 } from './win32-dialog-ffi';
 import { loadOle32, loadUser32 } from './win32-ffi';
 import { loadShell32 } from './win32-shell-ffi';
@@ -136,46 +136,18 @@ export const initialDirectory = (defaultPath: string): string =>
     ? defaultPath
     : dirname(defaultPath);
 
-/** Read a NUL-separated wide-string list from native memory up to its double-NUL. */
-const readResultString = (bufferPtr: ReturnType<typeof ptr>, maxWchars: number): string => {
-  const units: number[] = [];
-  for (let i = 0; i < maxWchars; i += 1) {
-    const unit = read.u16(bufferPtr, i * 2);
-    if (unit === 0 && read.u16(bufferPtr, (i + 1) * 2) === 0) {
-      break; // double NUL terminates the list
-    }
-    units.push(unit);
-  }
-  return String.fromCharCode(...units);
-};
-
-/** Read a single NUL-terminated wide string from native memory. */
-const readPathString = (bufferPtr: ReturnType<typeof ptr>, maxWchars: number): string => {
-  const units: number[] = [];
-  for (let i = 0; i < maxWchars; i += 1) {
-    const unit = read.u16(bufferPtr, i * 2);
-    if (unit === 0) {
-      break;
-    }
-    units.push(unit);
-  }
-  return String.fromCharCode(...units);
-};
-
 /**
  * Decode the `lpstrFile` buffer after a confirmed file dialog. A single-select result
  * stops at the first NUL: the dialog does not clear the pre-filled default name's tail.
  */
-export const readFileDialogResult = (
-  bufferPtr: Pointer,
-  maxWchars: number,
-  multi: boolean,
-): string[] => {
+export const readFileDialogResult = (buffer: Uint8Array, multi: boolean): string[] => {
   if (!multi) {
-    const path = readPathString(bufferPtr, maxWchars);
+    const path = fromWide(buffer);
     return path.length > 0 ? [path] : [];
   }
-  return parseSelectedPaths(readResultString(bufferPtr, maxWchars));
+  const list = new TextDecoder('utf-16le').decode(buffer);
+  const end = list.indexOf('\0\0'); // a double NUL ends the list
+  return parseSelectedPaths(end < 0 ? list : list.slice(0, end));
 };
 
 /** Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s). */
@@ -208,11 +180,7 @@ const runFileDialog = (
   if (call(ptr(ofn)) === 0) {
     return []; // the user cancelled
   }
-  return readFileDialogResult(
-    fileBufferPtr,
-    FILE_BUFFER_WCHARS,
-    (flags & OFN_ALLOWMULTISELECT) !== 0,
-  );
+  return readFileDialogResult(fileBuffer, (flags & OFN_ALLOWMULTISELECT) !== 0);
 };
 
 /** Show the legacy folder picker, returning the chosen directory or `[]` on cancel. */
@@ -230,10 +198,9 @@ const runFolderDialog = (): string[] => {
     return [];
   }
   const pathBuffer = new Uint8Array(MAX_PATH_WCHARS * 2);
-  const pathBufferPtr = ptr(pathBuffer);
-  const ok = shell32.SHGetPathFromIDListW(pidl, pathBufferPtr);
+  const ok = shell32.SHGetPathFromIDListW(pidl, pathBuffer);
   loadOle32().symbols.CoTaskMemFree(pidl); // the shell allocated the PIDL
-  return ok === 0 ? [] : [readPathString(pathBufferPtr, MAX_PATH_WCHARS)];
+  return ok === 0 ? [] : [fromWide(pathBuffer)];
 };
 
 const showMessageBox = (spec: MessageBoxSpec): number => {

@@ -9,6 +9,15 @@ import type { Rect } from '../native';
 /** A NUL-terminated UTF-16LE `LPCWSTR`; the caller keeps it alive across the call. */
 export const wstr = (input: string): Uint8Array => Buffer.from(`${input}\0`, 'utf16le');
 
+const utf16 = new TextDecoder('utf-16le');
+
+/** The UTF-16LE text a native call wrote into `bytes`, up to its first NUL. */
+export const fromWide = (bytes: Uint8Array): string => {
+  const text = utf16.decode(bytes);
+  const end = text.indexOf('\0');
+  return end < 0 ? text : text.slice(0, end);
+};
+
 /** Read a native `RECT` (left, top, right, bottom as LONGs) at `offset` as a {@link Rect}. */
 export const readRect = (pointer: Pointer, offset: number): Rect => {
   const left = read.i32(pointer, offset);
