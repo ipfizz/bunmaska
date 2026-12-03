@@ -1,5 +1,5 @@
 import { JSCallback, type Pointer } from 'bun:ffi';
-import { reportCallbackError } from '../../../common/report-error';
+import { reportingThrows } from '../../../common/report-error';
 import { cstr } from '../cstr';
 import type { MenuRealizer, NativeMenuItemSpec } from '../services';
 import { loadGlibFFI } from './glib-ffi';
@@ -158,15 +158,6 @@ type WalkContext = {
 const gtkLabel = (label: string): string =>
   label.replace(/_/g, '__').replace(/&(&?)/g, (_match, escaped: string) => (escaped ? '&' : '_'));
 
-/** Unwinding into the GLib dispatch would lose a click's error. */
-const guarded = (thunk: () => void) => (): void => {
-  try {
-    thunk();
-  } catch (error) {
-    reportCallbackError(error);
-  }
-};
-
 const wireAction = (
   ctx: WalkContext,
   model: bigint,
@@ -175,7 +166,7 @@ const wireAction = (
   action: bigint,
   thunk: () => void,
 ): void => {
-  ctx.retained.push(ctx.b.connectActivate(action, guarded(thunk)));
+  ctx.retained.push(ctx.b.connectActivate(action, reportingThrows(thunk)));
   ctx.b.gActionMapAddAction(ctx.group, action);
   ctx.actionNames.push(name);
   ctx.b.gMenuAppend(model, gtkLabel(label), detailedAction(name));

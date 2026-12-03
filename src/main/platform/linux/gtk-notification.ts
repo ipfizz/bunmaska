@@ -1,5 +1,6 @@
 import { JSCallback } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
+import { reportingThrows } from '../../../common/report-error';
 import type { NotificationBackend, NotificationHandle, NotificationSpec } from '../services';
 import { cstr } from '../cstr';
 import { loadGlibFFI } from './glib-ffi';
@@ -12,7 +13,7 @@ const CLOSED_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
 /** `NotifyActionCallback`: `(notification, action, user_data) -> void`. */
 const ACTION_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
 
-/** Keeps each `closed` thunk reachable until it fires; closed on a later tick (`deferCallbackClose`). */
+/** Keeps each `closed` and action thunk reachable until `closed` fires, then closes both a tick later. */
 const liveCallbacks = new Set<JSCallback>();
 
 let initialized = false;
@@ -57,9 +58,10 @@ const present = (spec: NotificationSpec): NotificationHandle => {
   let onClosed: (() => void) | undefined;
   let onClick: (() => void) | undefined;
   let open = true;
-  const actionCallback = new JSCallback((): void => {
-    onClick?.();
-  }, ACTION_CB_DEF);
+  const actionCallback = new JSCallback(
+    reportingThrows(() => onClick?.()),
+    ACTION_CB_DEF,
+  );
   liveCallbacks.add(actionCallback);
   notify.symbols.notify_notification_add_action(
     notification,
@@ -78,18 +80,21 @@ const present = (spec: NotificationSpec): NotificationHandle => {
     return { close: () => undefined, onClosed: () => undefined };
   }
 
-  const callback = new JSCallback((): void => {
-    open = false;
-    liveCallbacks.delete(callback);
-    liveCallbacks.delete(actionCallback);
-    gobject.g_signal_handler_disconnect(notification, connection.handlerId);
-    deferCallbackClose([
-      callback,
-      actionCallback,
-      { close: () => gobject.g_object_unref(notification) },
-    ]);
-    onClosed?.();
-  }, CLOSED_CB_DEF);
+  const callback = new JSCallback(
+    reportingThrows(() => {
+      open = false;
+      liveCallbacks.delete(callback);
+      liveCallbacks.delete(actionCallback);
+      gobject.g_signal_handler_disconnect(notification, connection.handlerId);
+      deferCallbackClose([
+        callback,
+        actionCallback,
+        { close: () => gobject.g_object_unref(notification) },
+      ]);
+      onClosed?.();
+    }),
+    CLOSED_CB_DEF,
+  );
   liveCallbacks.add(callback);
   const connection = connectSignal(notification, 'closed', callback);
 
