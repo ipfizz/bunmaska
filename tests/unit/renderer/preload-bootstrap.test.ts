@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { generatePreloadBootstrap } from '../../../src/renderer/preload-bootstrap';
 
 type Listener = (...args: unknown[]) => void;
@@ -84,19 +85,27 @@ describe('__bunmaska.invoke', () => {
 });
 
 describe('__bunmaska argument encoding', () => {
-  test('throws instead of silently mangling values JSON cannot carry', () => {
+  test("a renderer send decodes in main with Electron's structured-clone values intact", () => {
     const { bridge, posted } = evalBootstrap();
-    expect(() => bridge.send('x', new Map([[1, 2]]))).toThrow(/cannot send a Map/);
-    expect(() => bridge.send('x', { bytes: new Uint8Array([7]) })).toThrow(
-      /cannot send a Uint8Array/,
-    );
-    expect(() => bridge.send('x', [() => 1])).toThrow(/cannot send a function/);
-    expect(posted).toEqual([]);
+    const args = [undefined, new Map([[1, new Set(['a'])]]), new Uint8Array([7]), new Date(5)];
+    bridge.send('x', ...args);
+    expect(decodeEnvelope(posted[0] ?? '')).toEqual({ kind: 'send', channel: 'x', args });
   });
 
-  test('an invoke with an unsendable argument rejects without posting', async () => {
+  test('a main reply revives undefined and binary results in the renderer', async () => {
     const { bridge, posted } = evalBootstrap();
-    await expect(bridge.invoke('x', 10n)).rejects.toThrow(/cannot send a bigint/);
+    const pending = bridge.invoke('read');
+    const id = JSON.parse(posted[0] ?? '').id as number;
+    bridge._dispatch(
+      encodeEnvelope({ kind: 'reply', id, ok: true, result: [undefined, new Uint8Array([1, 2])] }),
+    );
+    expect(await pending).toEqual([undefined, new Uint8Array([1, 2])]);
+  });
+
+  test('an invoke with an uncloneable argument rejects without posting', async () => {
+    const { bridge, posted } = evalBootstrap();
+    await expect(bridge.invoke('x', () => 1)).rejects.toThrow(/could not be cloned/);
+    expect(() => bridge.send('x', Symbol('s'))).toThrow(/could not be cloned/);
     expect(posted).toEqual([]);
   });
 });

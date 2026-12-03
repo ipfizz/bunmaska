@@ -1,3 +1,5 @@
+import { IPC_CODEC_SOURCE } from '../common/ipc-codec';
+
 /**
  * `globalThis.__bunmaska`, the document-start bridge `ipcRenderer` and `contextBridge` build on.
  * Plain-JS text, never a stringified TS function, so no transpiler rewrites what is injected.
@@ -9,31 +11,12 @@ const BOOTSTRAP_SOURCE = `(function () {
     g.webkit && g.webkit.messageHandlers && g.webkit.messageHandlers.bunmaska
       ? g.webkit.messageHandlers.bunmaska
       : null;
-
-  // Throw on what JSON would silently drop or garble (Electron throws on functions too).
-  function unsendable(key, value) {
-    var type = typeof value;
-    if (type === 'object' && value !== null) {
-      type = Object.prototype.toString.call(value).slice(8, -1);
-    }
-    if (
-      type === 'function' ||
-      type === 'symbol' ||
-      type === 'bigint' ||
-      type === 'Map' ||
-      type === 'Set' ||
-      type === 'ArrayBuffer' ||
-      ArrayBuffer.isView(value)
-    ) {
-      throw new TypeError('IPC arguments are JSON-serialized; cannot send a ' + type);
-    }
-    return value;
-  }
+  var codec = ${IPC_CODEC_SOURCE};
 
   function post(envelope) {
-    var json = JSON.stringify(envelope, unsendable);
+    var text = codec.encode(envelope);
     if (channel) {
-      channel.postMessage(json);
+      channel.postMessage(text);
     }
   }
 
@@ -85,7 +68,7 @@ const BOOTSTRAP_SOURCE = `(function () {
       }
     },
     _dispatch: function (raw) {
-      var env = JSON.parse(raw);
+      var env = codec.decode(raw);
       if (env.kind === 'reply' && typeof env.id === 'number') {
         var slot = pending.get(env.id);
         if (slot) {
