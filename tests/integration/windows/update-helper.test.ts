@@ -89,7 +89,17 @@ describe.skipIf(!isWindows)('the Windows update helper (real cmd and tar)', () =
         throw new Error(`the helper did not swap the bundle (exit ${helper.exitCode}):\n${output}`);
       }
 
-      await waitForFile(join(parent, 'relaunched.txt'), 15_000);
+      const marker = join(parent, 'relaunched.txt');
+      try {
+        await waitForFile(marker, 15_000);
+      } catch (error) {
+        // Tell "start never launched it" from "the stand-in cannot write under these characters".
+        const direct = Bun.spawnSync(['cmd.exe', '/d', '/c', join(root, 'relaunch.cmd')]);
+        throw new Error(
+          `relaunch marker missing; running the stand-in directly ${existsSync(marker) ? 'wrote it' : 'did not write it either'} (exit ${direct.exitCode}: ${direct.stderr.toString()})\nhelper output:\n${output}`,
+          { cause: error },
+        );
+      }
       expect(readFileSync(join(root, 'v'), 'utf8')).toBe('new');
       const { staging, old } = swapDirs(root, exited.pid);
       expect([existsSync(staging), existsSync(old)]).toEqual([false, false]);
