@@ -304,7 +304,10 @@ Differences from Electron: `frameName` is always `''` (a named window is still r
 import { shell } from 'bunmaska';
 
 win.webContents.setWindowOpenHandler(({ url }) => {
-  void shell.openExternal(url);
+  // The page chose this URL: hand the OS only web and mail links.
+  if (['https:', 'http:', 'mailto:'].includes(new URL(url).protocol)) {
+    void shell.openExternal(url);
+  }
   return { action: 'deny' };
 });
 ```
@@ -392,9 +395,12 @@ This is Electron's [navigation lock](https://www.electronjs.org/docs/latest/tuto
 ```ts
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
-    if (new URL(url).origin !== 'https://app.example') {
+    const target = new URL(url);
+    if (target.origin !== 'https://app.example') {
       event.preventDefault();
-      void shell.openExternal(url);
+      if (target.protocol === 'https:') {
+        void shell.openExternal(url);
+      }
     }
   });
 });

@@ -22,6 +22,8 @@ A note on shapes: `openExternal` and `openPath` return Promises (matching Electr
 
 Returns `Promise<boolean>` - resolves to whether the URL was successfully handed off to the OS. Anything that is not an absolute URL (a bare path, a program name, a one-letter "scheme" that is really a drive letter) resolves `false` without reaching the OS, on every platform.
 
+A `file:` URL opens a local folder or document, as in Electron, but resolves `false` without reaching the OS when it would start a program: one on another host (a UNC share such as `file://server/share/setup.exe`), or one whose target is an executable, script, app bundle, installer or shortcut (by its type, and on macOS and Linux by its execute permission, after following links). Electron launches those; Bunmaska refuses them because a page's own URL often reaches `openExternal` (see [`setWindowOpenHandler`](/docs/api/web-contents#contentssetwindowopenhandlerhandler)). Use [`shell.openPath`](#shellopenpathpath) for a local path you trust. Other schemes still reach their registered handler, so check the scheme of a URL a page gave you before passing it on.
+
 Opens an external URL in the desktop's default manner - `https:` in the default browser, `mailto:` in the default mail client, and so on. On macOS this goes through `NSWorkspace`; on Linux through the GTK/GIO launcher; on Windows through `ShellExecuteW`.
 
 Note the return type difference from Electron: Electron's `openExternal` resolves to `void` and rejects on failure, whereas Bunmaska resolves to a `boolean` success flag and does not reject. Bunmaska also does not accept the second `options` argument (`activate`, `workingDirectory`, `logUsage`) - those Electron options were either macOS/Windows-specific or no-ops here.
