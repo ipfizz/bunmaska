@@ -92,7 +92,8 @@ const toRequest = ({ url, method, headers, body }: NativeProtocolRequest): Reque
   new Request(url, {
     method,
     headers,
-    ...(body !== undefined && method !== 'GET' && method !== 'HEAD' ? { body } : {}),
+    // slice(): a fresh ArrayBuffer-backed copy, the only Uint8Array the DOM's BodyInit accepts.
+    ...(body !== undefined && method !== 'GET' && method !== 'HEAD' ? { body: body.slice() } : {}),
   });
 
 const registry = new Map<string, ProtocolHandler>();
