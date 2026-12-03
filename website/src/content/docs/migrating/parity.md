@@ -109,6 +109,7 @@ Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `se
 
 `setWindowOpenHandler` is called for `window.open()` and for `target="_blank"` links and forms, and with no handler every popup opens, as in Electron. `{ action: 'allow' }` opens a real popup: the page gets its window object back, the popup keeps `window.opener` (OAuth popups work), `did-create-window` fires, and the popup closes with its opener unless you return `outlivesOpener: true`. `frameName` is always `''`, and only on macOS can the page's `features` size the popup. Blink refuses every popup, with a warning, and on Windows popups are unverified. To send the URL to the browser instead, check its scheme (`https:`, `mailto:`), call `shell.openExternal(url)` and return `{ action: 'deny' }`.
 
+- **macOS and Linux:** as in Electron, a right-click shows no built-in menu (WebKit's Reload and Inspect Element are gone) and the inspector stays off until `openDevTools()`; `webPreferences.devTools: false` keeps it off.
 - **macOS:** `openDevTools()` opens the Web Inspector through a private WebKit API. If that API is missing, it logs a warning instead of throwing. `alert()`, `confirm()` and file inputs open native sheets, or an app-modal dialog while the window is hidden or minimized, and closing the window answers an open one with cancel. `prompt()` returns `null`, as in Electron.
 - **Linux:** `openDevTools()` opens the WebKitGTK inspector.
 - **Windows:** `openDevTools()` does nothing but log a warning. The WinCairo inspector is not wired up yet.

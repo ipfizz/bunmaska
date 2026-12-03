@@ -48,6 +48,8 @@ export const SCRIPT_MESSAGE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'vo
 export const NOTIFY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
 /** `WebKitWebView::close` (the page's `window.close()`): `(self, user_data) -> void`. */
 export const WEB_VIEW_CLOSE_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
+/** `WebKitWebView::context-menu` (6.0): `(self, WebKitContextMenu*, WebKitHitTestResult*, user_data) -> gboolean`. */
+export const CONTEXT_MENU_CB_DEF = { args: ['ptr', 'ptr', 'ptr', 'ptr'], returns: 'i32' } as const;
 
 /**
  * `close-request` returns an INVERTED gboolean: 1 (TRUE) vetoes (GTK's default
@@ -74,6 +76,16 @@ export const makeWebViewCloseCallback = (onClose: () => void): JSCallback =>
       onClose();
     }, undefined),
     WEB_VIEW_CLOSE_CB_DEF,
+  );
+
+/**
+ * `context-menu` handler answering TRUE, which drops WebKitGTK's own menu (Reload, Inspect
+ * Element): Electron shows no context menu unless the app builds one.
+ */
+export const makeNoContextMenuCallback = (): JSCallback =>
+  new JSCallback(
+    guarded((): number => 1, 1),
+    CONTEXT_MENU_CB_DEF,
   );
 
 /** `notify::<prop>` handler; `onNotify` reads the new value through the widget's getter. */

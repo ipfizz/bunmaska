@@ -18,9 +18,11 @@ import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { defineObjcClass } from '../../../src/main/platform/macos/cocoa-runtime-class';
 import { createUIDelegate } from '../../../src/main/platform/macos/cocoa-ui-delegate';
 import { type Handle, LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
+import { loadPage, nsWindowTitled } from '../../helpers/macos-window';
 
 let request: Handle = 0n;
 let actionClass: Handle | undefined;
+let menuObserverClass: Handle | undefined;
 
 /** A stand-in `WKNavigationAction` whose `-request` targets `url`, with no modifier keys. */
 const navigationAction = (url: string): Handle => {
@@ -220,6 +222,110 @@ if (currentPlatform() === 'macos') {
         objc.close();
         win.destroy();
         app.quit();
+      }
+    });
+
+    test("a right-click shows no WebKit menu, and the page's contextmenu event still fires", async () => {
+      const rt = cocoa();
+      const sel = (name: string): Handle => rt.selectors.get(name);
+      const app = createMacOSApplication();
+      app.start();
+      const perform = dlopen(LIBOBJC_PATH, {
+        objc_msgSend: {
+          args: [FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64, FFIType.f64, FFIType.u64],
+          returns: FFIType.void,
+        },
+      });
+      // +[NSEvent mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:]
+      const mouse = dlopen(LIBOBJC_PATH, {
+        objc_msgSend: {
+          args: [
+            ...[FFIType.u64, FFIType.u64, FFIType.u64, FFIType.f64, FFIType.f64, FFIType.u64],
+            ...[FFIType.f64, FFIType.i64, FFIType.u64, FFIType.i64, FFIType.i64, FFIType.f32],
+          ],
+          returns: FFIType.u64,
+        },
+      });
+      const trackingMode = msgSendPtr(
+        rt.classes.get('NSArray'),
+        sel('arrayWithObject:'),
+        nsString('NSEventTrackingRunLoopMode'),
+      );
+      rt.msgSend(trackingMode, sel('retain'));
+      const menus: bigint[] = [];
+      menuObserverClass ??= defineObjcClass('BunmaskaTestMenuObserver', 'NSObject', [
+        {
+          selector: 'menuBegan:',
+          typeEncoding: 'v@:@',
+          args: ['object'],
+          impl: (_self, _cmd, note) => {
+            const menu = rt.msgSend(note, sel('object'));
+            menus.push(msgSendReturnsI64(menu, sel('numberOfItems')));
+            // Ends the menu's own loop, so a regression fails instead of hanging.
+            perform.symbols.objc_msgSend(
+              menu,
+              sel('performSelector:withObject:afterDelay:inModes:'),
+              sel('cancelTracking'),
+              0n,
+              0.1,
+              trackingMode,
+            );
+          },
+        },
+      ]);
+      const observer = rt.msgSend(rt.msgSend(menuObserverClass, sel('alloc')), sel('init'));
+      const center = rt.msgSend(rt.classes.get('NSNotificationCenter'), sel('defaultCenter'));
+      msgSendPtr4(
+        center,
+        sel('addObserver:selector:name:object:'),
+        observer,
+        sel('menuBegan:'),
+        nsString('NSMenuDidBeginTrackingNotification'),
+        0n,
+      );
+      const win = app.createWindow({ width: 320, height: 240, title: 'context-menu', show: true });
+      try {
+        await loadPage(
+          win,
+          '<body style="height:100vh;margin:0"><script>addEventListener("contextmenu", (e) => { document.title = "contextmenu " + e.defaultPrevented; })</script></body>',
+        );
+        const window = nsWindowTitled('context-menu');
+        const windowNumber = msgSendReturnsI64(window, sel('windowNumber'));
+        for (const type of [3n, 4n]) {
+          // NSEventTypeRightMouseDown, then NSEventTypeRightMouseUp, inside the page.
+          const event = mouse.symbols.objc_msgSend(
+            rt.classes.get('NSEvent'),
+            sel(
+              'mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:',
+            ),
+            type,
+            100,
+            100,
+            0n,
+            0,
+            windowNumber,
+            0n,
+            0n,
+            1n,
+            1,
+          );
+          msgSendPtr(window, sel('sendEvent:'), event);
+        }
+        let title: unknown = '';
+        for (let waited = 0; title === '' && waited < 3000; waited += 50) {
+          await Bun.sleep(50);
+          title = await win.webContents.executeJavaScript('document.title');
+        }
+        await Bun.sleep(300);
+        expect(title).toBe('contextmenu false');
+        expect(menus).toEqual([]);
+      } finally {
+        msgSendPtr(center, sel('removeObserver:'), observer);
+        rt.msgSend(observer, sel('release'));
+        win.destroy();
+        app.quit();
+        perform.close();
+        mouse.close();
       }
     });
 

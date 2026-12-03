@@ -743,17 +743,19 @@ describe('WebContents.setWindowOpenHandler', () => {
 });
 
 describe('WebContents.openDevTools', () => {
-  test('delegates to the native view', () => {
-    let opened = 0;
-    const { native } = makeFakeNative();
-    const wc = new WebContents({
-      ...native,
-      openDevTools: () => {
-        opened += 1;
-      },
-    });
-    wc.openDevTools();
-    expect(opened).toBe(1);
+  test("opens the inspector unless the window's webPreferences.devTools is false", () => {
+    const opened: string[] = [];
+    const contents = (name: string, options?: { devTools?: boolean }): WebContents => {
+      const { native } = makeFakeNative();
+      return new WebContents({ ...native, openDevTools: () => opened.push(name) }, options);
+    };
+    const allowed = contents('default');
+    const refused = contents('refused', { devTools: false });
+    allowed.openDevTools();
+    refused.openDevTools();
+    refused.toggleDevTools();
+    expect(opened).toEqual(['default']);
+    expect(refused.isDevToolsOpened()).toBe(false);
   });
 });
 

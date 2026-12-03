@@ -43,7 +43,8 @@ The supported `options` are a deliberately small subset of Electron's `BrowserWi
 - `alwaysOnTop` boolean - as `setAlwaysOnTop(true)`.
 - `opacity` number - as `setOpacity`.
 - `webPreferences.partition` string - only `''`, the default session. Bunmaska has one session, so a named partition throws a `BunmaskaError` (`ERR_NOT_SUPPORTED`) rather than quietly sharing its cookies and storage.
-- `webPreferences` object - per-window renderer preferences. The only supported key is `preload`: a path (a relative one resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath)) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. An unreadable path or a preload that fails to bundle throws `InvalidArgumentError`. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-beside-the-executable) for which files it finds.
+- `webPreferences.devTools` boolean - `false` keeps the inspector shut: `webContents.openDevTools()` does nothing, as in Electron. Default `true`.
+- `webPreferences` object - per-window renderer preferences. The other supported key is `preload`: a path (a relative one resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath)) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. An unreadable path or a preload that fails to bundle throws `InvalidArgumentError`. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-beside-the-executable) for which files it finds.
 
 ```ts
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ const win = new BrowserWindow({
 });
 ```
 
-The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload`. Two of those would change what the page can reach, so they log a warning instead of passing silently: `nodeIntegration: true` (pages never get Node) and, on macOS and Linux, `contextIsolation: false` (the preload stays isolated, so expose its API with `contextBridge`). See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
+The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload` and `devTools`. Two of those would change what the page can reach, so they log a warning instead of passing silently: `nodeIntegration: true` (pages never get Node) and, on macOS and Linux, `contextIsolation: false` (the preload stays isolated, so expose its API with `contextBridge`). See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
 
 ## Methods
 
@@ -630,6 +631,6 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.
 - **`BrowserWindow.fromBrowserView`** and the other `BrowserView` statics - there is no `BrowserView`.
 - **Events** - `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
-- **Constructor options** - beyond the documented keys (plus `webPreferences.preload`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `parent`, `modal`, `titleBarStyle`, the rest of the `webPreferences` bag) type-checks but is ignored. Preloads always run isolated on macOS and Linux, whatever `contextIsolation` says.
+- **Constructor options** - beyond the documented keys (plus `webPreferences.preload` and `webPreferences.devTools`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `parent`, `modal`, `titleBarStyle`, the rest of the `webPreferences` bag) type-checks but is ignored. Preloads always run isolated on macOS and Linux, whatever `contextIsolation` says.
 
 If you need one of these, it's genuinely not there - not hidden behind a flag.

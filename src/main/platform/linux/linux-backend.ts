@@ -43,6 +43,7 @@ import {
   makeCloseRequestCallback,
   makeCreateCallback,
   makeLoadCallbacks,
+  makeNoContextMenuCallback,
   makeNotifyCallback,
   makeWebViewCloseCallback,
   SignalRegistry,
@@ -106,9 +107,10 @@ class LinuxWebContents implements NativeWebContents {
     registerAllSchemes(this.#view, protocol);
     const webkit = loadWebKitGtkFFI();
     const settings = webkit.symbols.webkit_web_view_get_settings(this.#view);
-    webkit.symbols.webkit_settings_set_enable_developer_extras(settings, GTK_TRUE);
+    // Developer extras stay off until openDevTools: they put Inspect Element in the page's menu.
     // Electron's default file:// privileges; universal access (CORS for http too) stays off.
     webkit.symbols.webkit_settings_set_allow_file_access_from_file_urls(settings, GTK_TRUE);
+    this.#registry.connect(this.#view, 'context-menu', makeNoContextMenuCallback());
     const load = makeLoadCallbacks((event) => this.#dispatchNavigation(event));
     this.#registry.connect(this.#view, 'load-changed', load.changed);
     this.#registry.connect(this.#view, 'load-failed', load.failed);
@@ -294,9 +296,17 @@ class LinuxWebContents implements NativeWebContents {
 
   openDevTools(): void {
     const webkit = this.#live();
-    const inspector = webkit?.webkit_web_view_get_inspector(this.#view) ?? null;
+    if (webkit === undefined) {
+      return;
+    }
+    // The inspector cannot connect without developer extras.
+    webkit.webkit_settings_set_enable_developer_extras(
+      webkit.webkit_web_view_get_settings(this.#view),
+      GTK_TRUE,
+    );
+    const inspector = webkit.webkit_web_view_get_inspector(this.#view);
     if (inspector !== null) {
-      webkit?.webkit_web_inspector_show(inspector);
+      webkit.webkit_web_inspector_show(inspector);
     }
   }
 

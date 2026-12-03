@@ -71,7 +71,7 @@ export class BrowserWindow extends EventEmitter {
     this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
     // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
     forwardPageEvents(this.#window, this);
-    this.webContents = new WebContents(this.#native.webContents);
+    this.webContents = new WebContents(this.#native.webContents, options.webPreferences);
     popupTargets.set(this, {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),
       closePopupMenu: () => this.#native.closePopupMenu(),

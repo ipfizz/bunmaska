@@ -1,37 +1,13 @@
 import { createLogger } from '../../../common/logger';
 import type { NativeProtocol, NativeWindowOptions } from '../native';
 import { nsString } from './cocoa-foundation';
-import {
-  msgSendPtr,
-  msgSendPtrPtr,
-  msgSendPtrReturnsU8,
-  msgSendU8,
-} from './cocoa-msgsend-variants';
+import { msgSendPtr, msgSendPtrPtr, msgSendPtrReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { createUrlSchemeHandler } from './cocoa-url-scheme-handler';
 import { allowFileAccessFromFileUrls } from './cocoa-webkit';
 import type { Handle } from './objc';
 
 const log = createLogger('macos-backend');
-
-/** Enable the inspector through the undocumented `developerExtrasEnabled` KVC key; best-effort. */
-const enableDeveloperExtras = (preferences: Handle): void => {
-  if (preferences === 0n) {
-    return;
-  }
-  try {
-    const rt = cocoa();
-    const yes = msgSendU8(rt.classes.get('NSNumber'), rt.selectors.get('numberWithBool:'), 1);
-    msgSendPtrPtr(
-      preferences,
-      rt.selectors.get('setValue:forKey:'),
-      yes,
-      nsString('developerExtrasEnabled'),
-    );
-  } catch (error) {
-    log.warn('could not enable developer extras', error);
-  }
-};
 
 /**
  * Put every `protocol.handle` scheme on `configuration`; WebKit only accepts
@@ -100,9 +76,8 @@ export const createConfiguration = (options: NativeWindowOptions, popup?: Handle
     rt.msgSend(controller, rt.selectors.get('release'));
   }
 
-  const preferences = rt.msgSend(configuration, rt.selectors.get('preferences'));
-  enableDeveloperExtras(preferences);
-  allowFileAccessFromFileUrls(preferences);
+  // Developer extras stay off: they put Inspect Element in the page's menu (cocoa-inspector.ts).
+  allowFileAccessFromFileUrls(rt.msgSend(configuration, rt.selectors.get('preferences')));
 
   registerCustomSchemes(configuration, options.protocol);
   return configuration;

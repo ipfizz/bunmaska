@@ -42,6 +42,7 @@ export class WebContents extends EventEmitter {
   #zoomFactor = 1;
   #userAgent: string | undefined;
   readonly #loads = new LoadTracker();
+  readonly #devTools: boolean;
   #devToolsOpen = false;
   #destroyed = false;
   #windowOpenHandler: WindowOpenHandler | undefined;
@@ -53,11 +54,13 @@ export class WebContents extends EventEmitter {
     };
   }
 
-  constructor(native: NativeWebContents) {
+  /** `devTools` is the window's `webPreferences.devTools`. */
+  constructor(native: NativeWebContents, options: { readonly devTools?: boolean } = {}) {
     super();
     this.id = nextId;
     nextId += 1;
     this.#view = native;
+    this.#devTools = options.devTools !== false;
     native.onRendererEnvelope((json) =>
       routeRendererEnvelope(this, json, (reply) => this.#view.sendEnvelopeToRenderer(reply)),
     );
@@ -256,10 +259,13 @@ export class WebContents extends EventEmitter {
     this.#windowOpenHandler = handler;
   }
 
-  /** Best-effort. */
+  /** Best-effort; does nothing when the window's `webPreferences.devTools` is `false`. */
   openDevTools(): void {
-    this.#native.openDevTools();
-    this.#devToolsOpen = true;
+    const native = this.#native;
+    if (this.#devTools) {
+      native.openDevTools();
+      this.#devToolsOpen = true;
+    }
   }
 
   /** Best-effort. */

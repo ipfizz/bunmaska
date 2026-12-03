@@ -3,6 +3,9 @@ import { currentPlatform } from '../../../src/common/platform';
 import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
+import { msgSendReturnsU8 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
+import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
+import { nsWindowTitled } from '../../helpers/macos-window';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -58,6 +61,25 @@ if (currentPlatform() === 'macos') {
           seen = await win.webContents.executeJavaScript('navigator.userAgent').catch(() => '');
         }
         expect(seen).toBe(win.webContents.session.getUserAgent());
+      } finally {
+        win.close();
+      }
+    });
+
+    test('webPreferences.devTools false keeps the inspector shut', async () => {
+      const win = new BrowserWindow({
+        title: 'no-devtools',
+        show: false,
+        webPreferences: { devTools: false },
+      });
+      try {
+        win.webContents.openDevTools();
+        await delay(300);
+        const rt = cocoa();
+        const webview = rt.msgSend(nsWindowTitled('no-devtools'), rt.selectors.get('contentView'));
+        const inspector = rt.msgSend(webview, rt.selectors.get('_inspector'));
+        expect(msgSendReturnsU8(inspector, rt.selectors.get('isVisible'))).toBe(0);
+        expect(win.webContents.isDevToolsOpened()).toBe(false);
       } finally {
         win.close();
       }

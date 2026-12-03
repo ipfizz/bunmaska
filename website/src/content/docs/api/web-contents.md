@@ -314,7 +314,9 @@ win.webContents.setWindowOpenHandler(({ url }) => {
 
 ### `contents.openDevTools()`
 
-Opens the developer tools (web inspector) for this view. Best-effort: on macOS it relies on a private inspector SPI and logs a warning if unavailable; on Linux it uses the WebKitGTK inspector. On Windows it is **stubbed** (a no-op that logs a warning) - the WinCairo inspector is not wired. No `options` argument (no docking mode).
+Opens the developer tools (web inspector) for this view. Does nothing when the window was created with `webPreferences.devTools: false`, as in Electron. Best-effort: on macOS it relies on a private inspector SPI and logs a warning if unavailable; on Linux it uses the WebKitGTK inspector. On Windows it is **stubbed** (a no-op that logs a warning) - the WinCairo inspector is not wired. No `options` argument (no docking mode).
+
+Pages get no inspector until this is called: on macOS and Linux WebKit's developer extras stay off until then. As in Electron, right-clicking a page shows no built-in menu (no Reload, no Inspect Element) on macOS and Linux; the page's own `contextmenu` event still fires, so build your menu there (send the position over IPC and call [`menu.popup`](/docs/api/menu)).
 
 ```ts
 win.webContents.openDevTools();

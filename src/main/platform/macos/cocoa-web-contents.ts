@@ -1,5 +1,4 @@
 import { UnsupportedPlatformError } from '../../../common/errors';
-import { createLogger } from '../../../common/logger';
 import { runExec } from '../../ipc/exec-wrapper';
 import type {
   NativeNavigationEvent,
@@ -13,6 +12,7 @@ import { AppNavigations, askWindowOpen, Listeners, RendererBridge } from '../sea
 import { dispatchScript } from '../web-scripts';
 import { callAsyncJavaScript, evaluateProgram } from './cocoa-evaluate';
 import { nsString, nsStringToString } from './cocoa-foundation';
+import { closeInspector, showInspector } from './cocoa-inspector';
 import {
   msgSendF64,
   msgSendPtr,
@@ -24,8 +24,6 @@ import { cocoa } from './cocoa-runtime';
 import { capturePage, printToPDF } from './cocoa-web-render';
 import { committedUrlSelector } from './cocoa-webkit';
 import type { Handle } from './objc';
-
-const log = createLogger('macos-backend');
 
 /** Builds a window.open popup's window around a web view made from WebKit's `configuration`. */
 export type PopupBuilder = (
@@ -206,30 +204,15 @@ export class MacOSWebContents implements NativeWebContents {
     throw new UnsupportedPlatformError('webContents.sendInputEvent is not yet supported on macOS');
   }
 
-  /** Show the inspector through the private `-[WKWebView _inspector]` SPI; never throws. */
   openDevTools(): void {
-    try {
-      const rt = cocoa();
-      const inspector = rt.msgSend(this.#webview, rt.selectors.get('_inspector'));
-      if (inspector === 0n) {
-        return;
-      }
-      rt.msgSend(inspector, rt.selectors.get('show'));
-    } catch (error) {
-      log.warn('openDevTools failed (private inspector SPI unavailable)', error);
+    if (!this.#destroyed) {
+      showInspector(this.#webview);
     }
   }
 
   closeDevTools(): void {
-    try {
-      const rt = cocoa();
-      const inspector = rt.msgSend(this.#webview, rt.selectors.get('_inspector'));
-      if (inspector === 0n) {
-        return;
-      }
-      rt.msgSend(inspector, rt.selectors.get('close'));
-    } catch (error) {
-      log.warn('closeDevTools failed (private inspector SPI unavailable)', error);
+    if (!this.#destroyed) {
+      closeInspector(this.#webview);
     }
   }
 

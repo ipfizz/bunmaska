@@ -17,6 +17,8 @@ export type WebPreferences = {
    * preload and `__bunmaska` are page-visible there, so treat loaded content as trusted.
    */
   readonly preload?: string;
+  /** `false` keeps the inspector shut: `webContents.openDevTools()` does nothing. Defaults to `true`. */
+  readonly devTools?: boolean;
 } & IgnoredWebPreferences;
 
 /** Electron's keys Bunmaska ignores, typed so Electron code compiles: WebKit decides these. */
@@ -29,7 +31,6 @@ type IgnoredWebPreferences = {
   readonly session?: Session;
   /** Only `''`, the default session: Bunmaska has one, so a named partition throws. */
   readonly partition?: string;
-  readonly devTools?: boolean;
   readonly webSecurity?: boolean;
   readonly allowRunningInsecureContent?: boolean;
   readonly javascript?: boolean;

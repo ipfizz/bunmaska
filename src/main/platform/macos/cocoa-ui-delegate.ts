@@ -11,8 +11,8 @@ import type { Handle } from './objc';
 
 /**
  * Bridges `WKUIDelegate` to JS (D026): window.open and window.close, alert, confirm,
- * `<input type=file>` and the camera/microphone permission. `prompt()` stays unimplemented, so WebKit returns null, matching
- * Electron's unsupported prompt.
+ * `<input type=file>`, the camera/microphone permission and the context menu. `prompt()` stays
+ * unimplemented, so WebKit returns null, matching Electron's unsupported prompt.
  */
 
 const NS_MODAL_RESPONSE_CANCEL = 0n;
@@ -116,6 +116,15 @@ export const createUIDelegate: (callbacks: UIDelegateCallbacks) => RoutedObject 
       typeEncoding: 'v@:@',
       args: ['object'],
       impl: (self) => callbacksOf(self)?.onClose(),
+    },
+    {
+      // Private WKUIDelegate: Electron shows no context menu unless the app builds one, so nil
+      // drops WebKit's own (Reload, Inspect Element); the page's contextmenu event still fires.
+      selector: '_webView:contextMenu:forElement:',
+      typeEncoding: '@@:@@@',
+      args: ['object', 'object', 'object'],
+      returns: 'object',
+      impl: () => 0n,
     },
     {
       selector: 'webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:',
