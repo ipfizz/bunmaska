@@ -309,7 +309,7 @@ if (!win.webContents.isDestroyed()) {
 * `channel` string
 * `...args` any[]
 
-Sends an event on `channel` to the renderer, where `ipcRenderer.on(channel, ...)` in the preload receives it. Arguments are **JSON**-serialized, not structured-cloned as in Electron: a `Map`, `Set`, `ArrayBuffer`, typed array, function, symbol or `bigint` throws `InvalidArgumentError`, a `Date` arrives as a string, a Node `Buffer` arrives as `{ type: 'Buffer', data: [...] }`, and `undefined` properties vanish. Send plain data. A `send` before the page's first load is queued on all platforms and flushed once the bridge is up - at `dom-ready` on Linux and Windows, at `did-finish-load` on macOS - so a message fired right after `loadFile` is not lost.
+Sends an event on `channel` to the renderer, where `ipcRenderer.on(channel, ...)` in the preload receives it. Arguments are **JSON**-serialized, not structured-cloned as in Electron: a `Map`, `Set`, `ArrayBuffer`, typed array, function, symbol or `bigint` throws `InvalidArgumentError`, a `Date` arrives as a string, a Node `Buffer` arrives as `{ type: 'Buffer', data: [...] }`, and `undefined` properties vanish. Send plain data. A `send` made while the page's bridge is not up yet is held and delivered once it is, on every platform: before the first load, and after each navigation commits until the new page reaches `dom-ready` (or its preload sends its first message), so a message fired right after `loadFile` or `loadURL` is not lost.
 
 ```ts
 win.webContents.send('update-available', { version: '1.2.0' });

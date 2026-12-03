@@ -302,6 +302,40 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     }
   });
 
+  test("a send at a later page's commit reaches that page's preload", async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 't',
+        show: true,
+        preloadScript:
+          "window.__bunmaska.on('ping', function () { window.__bunmaska.send('pong', document.title); });",
+      });
+      const received: string[] = [];
+      win.webContents.onRendererEnvelope((json) => received.push(json));
+      await loadPage(win, '<title>one</title>');
+      win.webContents.onNavigation((event) => {
+        if (event.type === 'did-navigate') {
+          win.webContents.sendEnvelopeToRenderer(
+            encodeEnvelope({ kind: 'send', channel: 'ping', args: [] }),
+          );
+        }
+      });
+      win.webContents.loadHTML('<title>two</title>', 'about:blank');
+      await waitFor(() => received.length > 0);
+      await delay(100);
+      expect(received.map(decodeEnvelope)).toEqual([
+        { kind: 'send', channel: 'pong', args: ['two'] },
+      ]);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
   test('executeJavaScript resolves to the script completion value', async () => {
     const app = createMacOSApplication();
     app.start();

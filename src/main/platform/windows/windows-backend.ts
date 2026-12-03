@@ -8,6 +8,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
+import { ReadyLatch } from '../seam-state';
 import { loadUser32 } from './win32-ffi';
 import { windowsGlobalShortcutBackend } from './windows-global-shortcut';
 import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
@@ -376,13 +377,11 @@ class WindowsWindow implements NativeWindow {
   }
 }
 
-/** Windows {@link NativeApplication}: owns the live windows and drives the cooperative pump. */
+/** Windows {@link NativeApplication}: drives the cooperative pump. */
 export class WindowsApplication implements NativeApplication {
   #pump: CooperativePump | undefined;
   #started = false;
-  #ready = false;
-  readonly #readyCallbacks: Array<() => void> = [];
-  readonly #windows = new Set<NativeWindow>();
+  readonly #ready = new ReadyLatch();
 
   start(): void {
     if (this.#started) {
@@ -400,34 +399,21 @@ export class WindowsApplication implements NativeApplication {
       pollWindows();
     });
     this.#pump.start();
-    this.#ready = true;
-    for (const callback of this.#readyCallbacks.splice(0)) {
-      callback();
-    }
+    this.#ready.markReady();
   }
 
   onReady(callback: () => void): void {
-    if (this.#ready) {
-      callback();
-      return;
-    }
-    this.#readyCallbacks.push(callback);
+    this.#ready.onReady(callback);
   }
 
   createWindow(options: NativeWindowOptions): NativeWindow {
-    const window = new WindowsWindow(options);
-    this.#windows.add(window);
-    window.onClosed(() => {
-      this.#windows.delete(window);
-    });
-    return window;
+    return new WindowsWindow(options);
   }
 
   quit(): void {
     if (!this.#started) {
       return;
     }
-    this.#windows.clear();
     this.#pump?.stop();
     this.#pump = undefined;
     this.#started = false;

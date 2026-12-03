@@ -6,6 +6,7 @@ import type {
   NativeWebContents,
   NativeWindowOptions,
 } from '../native';
+import { Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   IPC_HANDLER_NAME,
@@ -63,7 +64,15 @@ export class CefWebContents implements NativeWebContents {
   readonly #ready: Promise<void>;
   readonly #closed: Promise<void>;
   readonly #registration: number;
-  readonly #queuedEnvelopes: string[] = [];
+  // Readiness is the main frame's isolated context: gone at a commit, back with the new bridge.
+  readonly #bridge = new RendererBridge((json) =>
+    this.#fireAndForget('Runtime.evaluate', {
+      expression: dispatchScript(json),
+      contextId: this.#mainIsolatedContext,
+    }),
+  );
+  readonly #envelopeListeners = new Listeners<string>();
+  readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   #mainFrameId = '';
   #mainIsolatedContext = 0;
   #title = '';
@@ -72,8 +81,6 @@ export class CefWebContents implements NativeWebContents {
   #closing = false;
   #navigated = false;
   #firstLoad = true;
-  #onEnvelope: ((json: string) => void) | undefined;
-  #onNavigation: ((event: NativeNavigationEvent) => void) | undefined;
   #onWindowOpen: ((url: string) => void) | undefined;
 
   constructor(browser: number, options: NativeWindowOptions, onFirstLoad: () => void) {
@@ -189,22 +196,24 @@ export class CefWebContents implements NativeWebContents {
       const context = p['context'] as { id: number; name: string; auxData?: { frameId?: string } };
       if (context.name === PRELOAD_WORLD_NAME && context.auxData?.frameId === this.#mainFrameId) {
         this.#mainIsolatedContext = context.id;
-        this.#flushEnvelopes();
+        this.#bridge.markReady();
       }
     });
     this.#session.on('Runtime.executionContextDestroyed', (p) => {
       if (p['executionContextId'] === this.#mainIsolatedContext) {
         this.#mainIsolatedContext = 0;
+        this.#bridge.reset();
       }
     });
     this.#session.on('Runtime.executionContextsCleared', () => {
       this.#mainIsolatedContext = 0;
+      this.#bridge.reset();
     });
     // CDP injects into every frame, but the preload is main-frame only: iframes never reach IPC.
     this.#session.on('Runtime.bindingCalled', (p) => {
       const context = p['executionContextId'];
       if (p['name'] === BINDING && context !== 0 && context === this.#mainIsolatedContext) {
-        this.#onEnvelope?.(String(p['payload']));
+        this.#envelopeListeners.emit(String(p['payload']));
       }
     });
   }
@@ -212,7 +221,7 @@ export class CefWebContents implements NativeWebContents {
   /** Nothing before the app's first load (the internal about:blank) is reported. */
   #emit(event: NativeNavigationEvent): void {
     if (this.#navigated) {
-      this.#onNavigation?.(event);
+      this.#navigationListeners.emit(event);
     }
   }
 
@@ -222,16 +231,6 @@ export class CefWebContents implements NativeWebContents {
 
   #fireAndForget(method: string, params: CdpParams): void {
     this.#call(method, params).catch((error: unknown) => log.warn(`${method} failed`, error));
-  }
-
-  #flushEnvelopes(): void {
-    while (this.#mainIsolatedContext !== 0 && this.#queuedEnvelopes.length > 0) {
-      const json = this.#queuedEnvelopes.shift() ?? '';
-      this.#fireAndForget('Runtime.evaluate', {
-        expression: dispatchScript(json),
-        contextId: this.#mainIsolatedContext,
-      });
-    }
   }
 
   loadURL(url: string): void {
@@ -375,19 +374,17 @@ export class CefWebContents implements NativeWebContents {
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (!this.#alive) {
-      return;
+    if (this.#alive) {
+      this.#bridge.send(envelopeJson);
     }
-    this.#queuedEnvelopes.push(envelopeJson);
-    this.#flushEnvelopes();
   }
 
   onRendererEnvelope(callback: (envelopeJson: string) => void): void {
-    this.#onEnvelope = callback;
+    this.#envelopeListeners.add(callback);
   }
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
-    this.#onNavigation = callback;
+    this.#navigationListeners.add(callback);
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {

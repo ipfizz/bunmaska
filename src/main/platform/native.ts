@@ -74,9 +74,8 @@ export type KeyboardInputEvent = {
 export type NativeInputEvent = MouseInputEvent | KeyboardInputEvent;
 
 /**
- * The web view in a window. The api layer registers each `on*` callback once per view; a
- * backend that also listens internally must keep both (append, never replace), or its own
- * hook silently disappears (Linux derives `ready-to-show` from `onNavigation`).
+ * The web view in a window. Every `on*` registration appends, never replaces: a backend may
+ * listen internally too (Linux and Windows derive `ready-to-show` from `onNavigation`).
  */
 export interface NativeWebContents {
   /** Any URL WebKit loads, registered custom schemes included. */
@@ -116,7 +115,7 @@ export interface NativeWebContents {
    * script-dispatched event cannot fake. Windows and Blink; WebKit on macOS and Linux throws.
    */
   sendInputEvent(event: NativeInputEvent): void;
-  /** Delivers a raw JSON envelope to the renderer's bridge. */
+  /** Delivers a raw JSON envelope to the renderer's bridge, held until it runs (seam-state.ts). */
   sendEnvelopeToRenderer(envelopeJson: string): void;
   onRendererEnvelope(callback: (envelopeJson: string) => void): void;
   onNavigation(callback: (event: NativeNavigationEvent) => void): void;

@@ -16,6 +16,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
+import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   EXEC_HANDLER_NAME,
@@ -226,10 +227,12 @@ const ensureFramelessWindowClass = (): Handle => {
 class MacOSWebContents implements NativeWebContents {
   #webview: Handle;
   readonly #isolatedWorld: Handle;
-  #envelopeCallback: ((envelopeJson: string) => void) | undefined;
-  #didFinishLoad = false;
-  readonly #pendingEnvelopes: string[] = [];
-  #navigationCallback: ((event: NativeNavigationEvent) => void) | undefined;
+  // Internal dispatch targets the ISOLATED world, where `__bunmaska` lives.
+  readonly #bridge = new RendererBridge((json) =>
+    this.#evaluateInWorld(dispatchScript(json), this.#isolatedWorld),
+  );
+  readonly #envelopeListeners = new Listeners<string>();
+  readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   #windowOpenCallback: ((url: string) => void) | undefined;
   readonly #pendingExecs = new Map<number, PendingExec>();
   #nextExecId = 1;
@@ -242,7 +245,8 @@ class MacOSWebContents implements NativeWebContents {
 
   /** @internal Called by the script message handler with renderer envelopes. */
   deliverRendererEnvelope(envelopeJson: string): void {
-    this.#envelopeCallback?.(envelopeJson);
+    this.#bridge.markReady();
+    this.#envelopeListeners.emit(envelopeJson);
   }
 
   /**
@@ -291,16 +295,8 @@ class MacOSWebContents implements NativeWebContents {
 
   /** @internal Called by the navigation delegate for each navigation event. */
   deliverNavigation(event: NativeNavigationEvent): void {
-    // Sends before the first finished load are queued, not dropped (same contract as Linux).
-    if (event.type === 'did-finish-load' && !this.#didFinishLoad) {
-      this.#didFinishLoad = true;
-      const queued = [...this.#pendingEnvelopes];
-      this.#pendingEnvelopes.length = 0;
-      for (const json of queued) {
-        this.#evaluateInWorld(dispatchScript(json), this.#isolatedWorld);
-      }
-    }
-    this.#navigationCallback?.(event);
+    this.#bridge.observe(event);
+    this.#navigationListeners.emit(event);
   }
 
   /** @internal Called by the UI delegate when the page requests a new window. */
@@ -503,15 +499,9 @@ class MacOSWebContents implements NativeWebContents {
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (this.#destroyed) {
-      return;
+    if (!this.#destroyed) {
+      this.#bridge.send(envelopeJson);
     }
-    if (!this.#didFinishLoad) {
-      this.#pendingEnvelopes.push(envelopeJson);
-      return;
-    }
-    // Internal dispatch targets the ISOLATED world, where `__bunmaska` lives.
-    this.#evaluateInWorld(dispatchScript(envelopeJson), this.#isolatedWorld);
   }
 
   /** Fire-and-forget in `world`'s main frame: nil frame, nil completion handler (D021). */
@@ -528,11 +518,11 @@ class MacOSWebContents implements NativeWebContents {
   }
 
   onRendererEnvelope(callback: (envelopeJson: string) => void): void {
-    this.#envelopeCallback = callback;
+    this.#envelopeListeners.add(callback);
   }
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
-    this.#navigationCallback = callback;
+    this.#navigationListeners.add(callback);
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {
@@ -546,7 +536,7 @@ class MacOSWindow implements NativeWindow {
   readonly #teardown: () => void;
   readonly #releaseNative: () => void;
   #tornDown = false;
-  #onClosed: (() => void) | undefined;
+  readonly #closedListeners = new Listeners<void>();
   #onClose: (() => boolean) | undefined;
   #activePopupMenu: Handle = 0n;
   #zoomed = false;
@@ -589,7 +579,7 @@ class MacOSWindow implements NativeWindow {
     // Scheduled first, so a throwing listener cannot skip it.
     setTimeout(this.#releaseNative, 0);
     this.#teardown();
-    this.#onClosed?.();
+    this.#closedListeners.emit();
   }
 
   /** @internal Surface a non-preventable lifecycle event. Called by the delegate. */
@@ -797,7 +787,7 @@ class MacOSWindow implements NativeWindow {
   }
 
   onClosed(callback: () => void): void {
-    this.#onClosed = callback;
+    this.#closedListeners.add(callback);
   }
 
   onClose(callback: () => boolean): void {
@@ -1049,7 +1039,7 @@ class MacOSApplication implements NativeApplication {
   #app: Handle = 0n;
   #appDelegate: Handle = 0n;
   #pump: AdaptiveBlockingPump | undefined;
-  #readyCallbacks: Array<() => void> = [];
+  readonly #ready = new ReadyLatch();
   #onActivate: ((hasVisibleWindows: boolean) => void) | undefined;
   #onOpenUrl: ((url: string) => void) | undefined;
   #onOpenFile: ((path: string) => void) | undefined;
@@ -1102,12 +1092,7 @@ class MacOSApplication implements NativeApplication {
     this.#pump.start();
     this.#started = true;
     log.info('application started');
-
-    const callbacks = this.#readyCallbacks;
-    this.#readyCallbacks = [];
-    for (const callback of callbacks) {
-      callback();
-    }
+    this.#ready.markReady();
   }
 
   /** Dispatch queued AppKit input events without blocking (untilDate: distantPast). */
@@ -1132,11 +1117,7 @@ class MacOSApplication implements NativeApplication {
   }
 
   onReady(callback: () => void): void {
-    if (this.#started) {
-      callback();
-    } else {
-      this.#readyCallbacks.push(callback);
-    }
+    this.#ready.onReady(callback);
   }
 
   onActivate(callback: (hasVisibleWindows: boolean) => void): void {

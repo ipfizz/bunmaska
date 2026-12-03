@@ -1,0 +1,89 @@
+import type { NativeNavigationEvent } from './native';
+
+// State every backend's side of the seam (native.ts) shares, kept once so the backends cannot drift.
+
+/** An `on*` registration: adding never replaces an earlier listener. */
+export class Listeners<T> {
+  readonly #callbacks: Array<(value: T) => void> = [];
+
+  add(callback: (value: T) => void): void {
+    this.#callbacks.push(callback);
+  }
+
+  emit(value: T): void {
+    for (const callback of this.#callbacks) {
+      callback(value);
+    }
+  }
+}
+
+/** Electron's `ready`: callbacks wait for {@link markReady}, then run at once; it never re-arms. */
+export class ReadyLatch {
+  #ready = false;
+  readonly #waiting: Array<() => void> = [];
+
+  onReady(callback: () => void): void {
+    if (this.#ready) {
+      callback();
+    } else {
+      this.#waiting.push(callback);
+    }
+  }
+
+  markReady(): void {
+    this.#ready = true;
+    for (const callback of this.#waiting.splice(0)) {
+      callback();
+    }
+  }
+}
+
+/**
+ * Envelopes for the renderer's bridge, held until the current document's bridge runs: its first
+ * message, dom-ready, or did-finish-load (a page restored from the back-forward cache fires no
+ * DOMContentLoaded). Only a main-frame commit re-arms it: a download, a vetoed navigation or a
+ * failed provisional load never commits and leaves the old bridge live, so re-arming on
+ * did-start-loading would hold every later send forever.
+ */
+export class RendererBridge {
+  readonly #deliver: (envelopeJson: string) => void;
+  readonly #held: string[] = [];
+  #ready = false;
+
+  constructor(deliver: (envelopeJson: string) => void) {
+    this.#deliver = deliver;
+  }
+
+  send(envelopeJson: string): void {
+    if (this.#ready) {
+      this.#deliver(envelopeJson);
+    } else {
+      this.#held.push(envelopeJson);
+    }
+  }
+
+  /** The bridge runs: deliver the held sends in order. */
+  markReady(): void {
+    if (this.#ready) {
+      return;
+    }
+    this.#ready = true;
+    for (const envelopeJson of this.#held.splice(0)) {
+      this.#deliver(envelopeJson);
+    }
+  }
+
+  /** A new document replaced the bridge. */
+  reset(): void {
+    this.#ready = false;
+  }
+
+  /** Applies the rules above to a main-frame navigation event. */
+  observe(event: NativeNavigationEvent): void {
+    if (event.type === 'did-navigate') {
+      this.reset();
+    } else if (event.type === 'dom-ready' || event.type === 'did-finish-load') {
+      this.markReady();
+    }
+  }
+}

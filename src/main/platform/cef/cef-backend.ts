@@ -7,6 +7,7 @@ import { createMacOSApplication, createMacOSWindow } from '../macos/cocoa-backen
 import { withAutoreleasePool } from '../macos/cocoa-run-loop';
 import { cocoa } from '../macos/cocoa-runtime';
 import type { NativeAppKit, NativeApplication, NativeWindow, NativeWindowOptions } from '../native';
+import { ReadyLatch } from '../seam-state';
 import { loadCef } from './cef-ffi';
 import {
   cefLibraryPath,
@@ -32,7 +33,7 @@ class CefApplication implements NativeApplication {
   readonly #libDir: string;
   readonly #host: NativeApplication;
   readonly #live = new Set<CefWebContents>();
-  #readyCallbacks: Array<() => void> = [];
+  readonly #ready = new ReadyLatch();
   #userDataPath = join(homedir(), '.bunmaska', 'blink-profile');
   #cefRunning = false;
   #started = false;
@@ -74,19 +75,11 @@ class CefApplication implements NativeApplication {
       throw error;
     }
     this.#cefRunning = true;
-    const callbacks = this.#readyCallbacks;
-    this.#readyCallbacks = [];
-    for (const callback of callbacks) {
-      callback();
-    }
+    this.#ready.markReady();
   }
 
   onReady(callback: () => void): void {
-    if (this.#cefRunning) {
-      callback();
-    } else {
-      this.#readyCallbacks.push(callback);
-    }
+    this.#ready.onReady(callback);
   }
 
   onActivate(callback: (hasVisibleWindows: boolean) => void): void {

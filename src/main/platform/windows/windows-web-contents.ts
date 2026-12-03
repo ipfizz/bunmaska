@@ -8,6 +8,7 @@ import type {
   NativeProtocol,
   NativeWebContents,
 } from '../native';
+import { Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   EXEC_HANDLER_NAME,
@@ -23,11 +24,12 @@ const log = createLogger('windows-web-contents');
 export class WindowsWebContents implements NativeWebContents {
   readonly #webView: WindowsWebView;
   readonly #exec: ExecResultChannel;
-  #domReady = false;
-  readonly #pendingEnvelopes: string[] = [];
-  readonly #rendererEnvelopeCallbacks: Array<(json: string) => void> = [];
-  readonly #navigationCallbacks: Array<(event: NativeNavigationEvent) => void> = [];
-  readonly #windowOpCallbacks: Array<(op: string) => void> = [];
+  readonly #bridge = new RendererBridge((json) =>
+    this.#webView.evaluateJavaScript(dispatchScript(json)),
+  );
+  readonly #envelopeListeners = new Listeners<string>();
+  readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
+  readonly #windowOpListeners = new Listeners<string>();
 
   constructor(
     hwnd: bigint,
@@ -59,9 +61,8 @@ export class WindowsWebContents implements NativeWebContents {
         {
           name: IPC_HANDLER_NAME,
           onMessage: (json) => {
-            for (const callback of this.#rendererEnvelopeCallbacks) {
-              callback(json);
-            }
+            this.#bridge.markReady();
+            this.#envelopeListeners.emit(json);
           },
         },
         {
@@ -70,7 +71,7 @@ export class WindowsWebContents implements NativeWebContents {
         },
         {
           name: DOM_READY_HANDLER_NAME,
-          onMessage: () => this.#handleDomReady(),
+          onMessage: () => this.#dispatchNavigation({ type: 'dom-ready' }),
         },
         {
           name: WINDOW_HANDLER_NAME,
@@ -82,28 +83,14 @@ export class WindowsWebContents implements NativeWebContents {
     this.#exec = new ExecResultChannel((wrapped) => this.#webView.evaluateJavaScript(wrapped));
   }
 
-  /** Flush queued envelopes once the bridge is live, then surface `dom-ready`. */
-  #handleDomReady(): void {
-    if (!this.#domReady) {
-      this.#domReady = true;
-      const queued = [...this.#pendingEnvelopes];
-      this.#pendingEnvelopes.length = 0;
-      for (const json of queued) {
-        this.#dispatchToRenderer(json);
-      }
-    }
-    this.#dispatchNavigation({ type: 'dom-ready' });
-  }
-
   #dispatchNavigation(event: NativeNavigationEvent): void {
-    for (const callback of this.#navigationCallbacks) {
-      callback(event);
-    }
+    this.#bridge.observe(event);
+    this.#navigationListeners.emit(event);
   }
 
   /** Register a handler for window ops a custom title bar triggers (drag, minimize, ...). */
   onWindowOp(callback: (op: string) => void): void {
-    this.#windowOpCallbacks.push(callback);
+    this.#windowOpListeners.add(callback);
   }
 
   #dispatchWindowOp(json: string): void {
@@ -113,16 +100,9 @@ export class WindowsWebContents implements NativeWebContents {
     } catch {
       return;
     }
-    if (typeof op !== 'string') {
-      return;
+    if (typeof op === 'string') {
+      this.#windowOpListeners.emit(op);
     }
-    for (const callback of this.#windowOpCallbacks) {
-      callback(op);
-    }
-  }
-
-  #dispatchToRenderer(json: string): void {
-    this.#webView.evaluateJavaScript(dispatchScript(json));
   }
 
   loadURL(url: string): void {
@@ -222,19 +202,15 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (!this.#domReady) {
-      this.#pendingEnvelopes.push(envelopeJson);
-      return;
-    }
-    this.#dispatchToRenderer(envelopeJson);
+    this.#bridge.send(envelopeJson);
   }
 
   onRendererEnvelope(callback: (envelopeJson: string) => void): void {
-    this.#rendererEnvelopeCallbacks.push(callback);
+    this.#envelopeListeners.add(callback);
   }
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
-    this.#navigationCallbacks.push(callback);
+    this.#navigationListeners.add(callback);
   }
 
   setWindowOpenHandler(_callback: (url: string) => void): void {

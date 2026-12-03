@@ -15,6 +15,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../native';
+import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import { injectedScripts } from '../web-scripts';
 import { ExecResultChannel } from '../exec-result-channel';
 import { linuxPrintToPDF } from './linux-print-to-pdf';
@@ -57,10 +58,9 @@ class LinuxWebContents implements NativeWebContents {
   readonly #registry: SignalRegistry;
   readonly #exec = new ExecResultChannel((source) => evalInPageWorld(this.#view, source));
   #destroyed = false;
-  #bridgeReady = false;
-  readonly #pendingEnvelopes: string[] = [];
-  readonly #navigationCallbacks: Array<(event: NativeNavigationEvent) => void> = [];
-  readonly #rendererEnvelopeCallbacks: Array<(json: string) => void> = [];
+  readonly #bridge = new RendererBridge((json) => sendToRenderer(this.#view, json));
+  readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
+  readonly #envelopeListeners = new Listeners<string>();
   #windowOpenCallback: ((url: string) => void) | undefined;
 
   constructor(userPreloadSource?: string, frame?: boolean, protocol?: NativeProtocol) {
@@ -71,18 +71,13 @@ class LinuxWebContents implements NativeWebContents {
         domReadyWorld: 'isolated',
       }),
       onMessage: (json: string) => {
-        this.#markBridgeReady();
-        for (const callback of this.#rendererEnvelopeCallbacks) {
-          callback(json);
-        }
+        this.#bridge.markReady();
+        this.#envelopeListeners.emit(json);
       },
       onExecMessage: (json: string) => {
         this.#exec.deliverExecResult(json);
       },
-      onDomReady: () => {
-        this.#markBridgeReady();
-        this.#dispatchNavigation({ type: 'dom-ready' });
-      },
+      onDomReady: () => this.#dispatchNavigation({ type: 'dom-ready' }),
     });
     this.#view = wired.view;
     this.#ucm = wired.ucm;
@@ -93,12 +88,7 @@ class LinuxWebContents implements NativeWebContents {
       webkit.symbols.webkit_web_view_get_settings(this.#view),
       GTK_TRUE,
     );
-    const load = makeLoadCallbacks((event) => {
-      if (event.type === 'did-finish-load') {
-        this.#markBridgeReady();
-      }
-      this.#dispatchNavigation(event);
-    });
+    const load = makeLoadCallbacks((event) => this.#dispatchNavigation(event));
     this.#registry.connect(this.#view, 'load-changed', load.changed);
     this.#registry.connect(this.#view, 'load-failed', load.failed);
     this.#registry.connect(
@@ -108,21 +98,9 @@ class LinuxWebContents implements NativeWebContents {
     );
   }
 
-  /** Flush queued envelopes once the first page's isolated-world bridge is running. */
-  #markBridgeReady(): void {
-    if (this.#bridgeReady) {
-      return;
-    }
-    this.#bridgeReady = true;
-    for (const json of this.#pendingEnvelopes.splice(0)) {
-      this.sendEnvelopeToRenderer(json);
-    }
-  }
-
   #dispatchNavigation(event: NativeNavigationEvent): void {
-    for (const callback of this.#navigationCallbacks) {
-      callback(event);
-    }
+    this.#bridge.observe(event);
+    this.#navigationListeners.emit(event);
   }
 
   /** The underlying `WebKitWebView*` to embed as the window's child. */
@@ -247,22 +225,18 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (this.#destroyed) {
-      return; // an invoke reply or send() after close: the view is freed.
+    // An invoke reply or send() can arrive after close, when the view is freed.
+    if (!this.#destroyed) {
+      this.#bridge.send(envelopeJson);
     }
-    if (!this.#bridgeReady) {
-      this.#pendingEnvelopes.push(envelopeJson);
-      return;
-    }
-    sendToRenderer(this.#view, envelopeJson);
   }
 
   onRendererEnvelope(callback: (envelopeJson: string) => void): void {
-    this.#rendererEnvelopeCallbacks.push(callback);
+    this.#envelopeListeners.add(callback);
   }
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
-    this.#navigationCallbacks.push(callback);
+    this.#navigationListeners.add(callback);
   }
 
   setWindowOpenHandler(callback: (url: string) => void): void {
@@ -715,9 +689,7 @@ class LinuxWindow implements NativeWindow {
 export class LinuxApplication implements NativeApplication {
   #pump: CooperativePump | undefined;
   #started = false;
-  #ready = false;
-  readonly #readyCallbacks: Array<() => void> = [];
-  readonly #windows = new Set<NativeWindow>();
+  readonly #ready = new ReadyLatch();
 
   start(): void {
     if (this.#started) {
@@ -728,21 +700,14 @@ export class LinuxApplication implements NativeApplication {
       throw new Error('gtk_init_check() failed: no display available for the Linux backend');
     }
     this.#started = true;
-    this.#ready = true;
     // Pump first: a throwing 'ready' listener must not leave GTK unpumped.
     this.#pump = new CooperativePump(createLinuxDrain());
     this.#pump.start();
-    for (const callback of this.#readyCallbacks.splice(0)) {
-      callback();
-    }
+    this.#ready.markReady();
   }
 
   onReady(callback: () => void): void {
-    if (this.#ready) {
-      callback();
-      return;
-    }
-    this.#readyCallbacks.push(callback);
+    this.#ready.onReady(callback);
   }
 
   showAboutPanel(): void {
@@ -754,19 +719,13 @@ export class LinuxApplication implements NativeApplication {
   }
 
   createWindow(options: NativeWindowOptions): NativeWindow {
-    const window = new LinuxWindow(options);
-    this.#windows.add(window);
-    window.onClosed(() => {
-      this.#windows.delete(window);
-    });
-    return window;
+    return new LinuxWindow(options);
   }
 
   quit(): void {
     if (!this.#started) {
       return;
     }
-    this.#windows.clear();
     this.#pump?.stop();
     this.#pump = undefined;
     this.#started = false;
