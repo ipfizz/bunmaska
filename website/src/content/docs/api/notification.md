@@ -139,7 +139,7 @@ n.show();
 
 Returns whether the host platform can actually deliver notifications. This is the honest answer, not a hardcoded `true`:
 
-- _Linux_ - `true` once libnotify is loaded and `notify_init` succeeded.
+- _Linux_ - `true` once libnotify is loaded and `notify_init` succeeded. Without libnotify (a minimal desktop, or a `.deb` installed without recommends) it is `false`, and `show()` quietly does nothing, as in Electron.
 - _macOS_ - `false` when run un-bundled, because the default notification center is `nil` without an app bundle. Reliable macOS delivery needs packaging (a follow-up).
 - _Windows_ - `true`; notifications are delivered as a `Shell_NotifyIcon` balloon toast.
 

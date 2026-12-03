@@ -29,11 +29,24 @@ const ensureInit = (): boolean => {
   return ok;
 };
 
+const isSupported = (): boolean => {
+  try {
+    return ensureInit();
+  } catch {
+    return false;
+  }
+};
+
+/** What `show()` gets without libnotify or a daemon, as Electron's quiet no-op. */
+const INERT_HANDLE: NotificationHandle = { close: () => undefined, onClosed: () => undefined };
+
 // ponytail: show/close are libnotify's 25 s sync D-Bus calls; bound them via linux-dbus callMethodSync (5 s).
 const present = (spec: NotificationSpec): NotificationHandle => {
+  if (!isSupported()) {
+    return INERT_HANDLE;
+  }
   const notify = loadLibnotifyFFI();
   const gobject = loadGObjectFFI().symbols;
-  ensureInit();
 
   const notification = notify.symbols.notify_notification_new(
     cstr(spec.title),
@@ -77,7 +90,7 @@ const present = (spec: NotificationSpec): NotificationHandle => {
     liveCallbacks.delete(actionCallback);
     deferCallbackClose([actionCallback]);
     gobject.g_object_unref(notification);
-    return { close: () => undefined, onClosed: () => undefined };
+    return INERT_HANDLE;
   }
 
   const callback = new JSCallback(
@@ -111,14 +124,6 @@ const present = (spec: NotificationSpec): NotificationHandle => {
       onClick = cb;
     },
   };
-};
-
-const isSupported = (): boolean => {
-  try {
-    return ensureInit();
-  } catch {
-    return false;
-  }
 };
 
 /** The libnotify notification backend. */
