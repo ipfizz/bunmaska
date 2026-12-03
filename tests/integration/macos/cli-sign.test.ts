@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMacApp } from '../../../src/cli/build-macos';
-import { currentPlatform } from '../../../src/common/platform';
+import { currentArch, currentPlatform } from '../../../src/common/platform';
 
 // Ad-hoc signing (`--sign -`) needs no certificate, so this runs on any Mac.
 if (currentPlatform() === 'macos') {
@@ -34,7 +34,7 @@ if (currentPlatform() === 'macos') {
     });
 
     test('produced the .app bundle', () => {
-      expect(appPath).toBe(join(outDir, `${name}.app`));
+      expect(appPath).toBe(join(outDir, `macos-${currentArch()}`, `${name}.app`));
       expect(existsSync(appPath)).toBe(true);
     });
 

@@ -135,7 +135,9 @@ if (currentPlatform() === 'macos') {
       expect(listing.stdout).toContain('debian-binary');
       expect(listing.stdout).toContain('control.tar.gz');
       expect(listing.stdout).toContain('data.tar.gz');
-      expect(readdirSync(outDir).filter((name) => name.startsWith('.'))).toEqual([]);
+      expect(readdirSync(join(outDir, 'linux-x64')).filter((name) => name.startsWith('.'))).toEqual(
+        [],
+      );
     });
 
     test('a rebuild drops files the previous build shipped', async () => {

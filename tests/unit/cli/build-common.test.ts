@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { compileArgs, numericVersion, resolveBuildEngineId } from '../../../src/cli/build-common';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  compileArgs,
+  numericVersion,
+  replaceBuildDir,
+  resolveBuildEngineId,
+} from '../../../src/cli/build-common';
 
 const ENGINE_ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
@@ -54,5 +62,34 @@ describe('compileArgs', () => {
     const args = compileArgs('entry.ts', 'App');
     expect(args).toContain('--no-compile-autoload-dotenv');
     expect(args).toContain('--no-compile-autoload-bunfig');
+  });
+});
+
+describe('replaceBuildDir', () => {
+  const folder = (files: readonly string[]): string => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'bunmaska-replace-')), 'My App');
+    for (const file of files) {
+      mkdirSync(join(dir, file, '..'), { recursive: true });
+      writeFileSync(join(dir, file), 'x');
+    }
+    return dir;
+  };
+
+  test('empties an earlier build, which holds the marker', () => {
+    const dir = folder(['engine.id', 'stale.html']);
+    replaceBuildDir(dir, join(dir, 'engine.id'));
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test('refuses a folder the build did not write, and leaves it alone', () => {
+    const dir = folder(['notes.txt']);
+    expect(() => replaceBuildDir(dir, join(dir, 'engine.id'))).toThrow(/not an earlier build/);
+    expect(existsSync(join(dir, 'notes.txt'))).toBe(true);
+  });
+
+  test('creates a missing folder', () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'bunmaska-replace-')), 'new', 'My App');
+    replaceBuildDir(dir, join(dir, 'engine.id'));
+    expect(readdirSync(dir)).toEqual([]);
   });
 });

@@ -3,7 +3,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -11,7 +10,7 @@ import { dirname, join, posix } from 'node:path';
 import { slugifyName } from '../common/manifest';
 import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { compileApp, stageAppPayload } from './build-common';
+import { compileApp, replaceBuildDir, stageAppPayload, targetOutDir } from './build-common';
 import { packageDeb, tarGz } from './deb';
 
 export type LinuxLayout = {
@@ -93,7 +92,8 @@ export type BuildLinuxAppResult = {
 };
 
 export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLinuxAppResult> => {
-  const out = opts.out ?? process.cwd();
+  const arch = opts.arch ?? currentArch();
+  const out = targetOutDir(opts.out ?? process.cwd(), 'linux', arch);
   const layout = linuxLayout(out, opts.name);
   if (layout.slug.length < 2) {
     throw new Error(
@@ -105,13 +105,12 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   const description = `${opts.name} built with Bunmaska`;
   const version = opts.version ?? BUNMASKA_VERSION;
 
-  // Start clean (everything the build writes is under usr/): cpSync merges into stale trees.
-  rmSync(join(layout.appDir, 'usr'), { recursive: true, force: true });
+  // Start clean: cpSync merges, so files an earlier build shipped would ship again.
+  replaceBuildDir(layout.appDir, layout.engineIdPath);
   mkdirSync(dirname(layout.binPath), { recursive: true });
   mkdirSync(dirname(layout.launcherPath), { recursive: true });
   mkdirSync(dirname(layout.desktopPath), { recursive: true });
 
-  const arch = opts.arch ?? currentArch();
   await compileApp(opts.entry, layout.binPath, [`--target=bun-linux-${arch}`]);
   chmodSync(layout.binPath, 0o755);
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);

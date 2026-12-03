@@ -14,7 +14,7 @@ From your project root:
 bunmaska build
 ```
 
-The entry comes from your `bunmaska.config.ts` (pass it explicitly - `bunmaska build src/main.ts` - if you prefer). By default this targets **the operating system you run it on**; `--target macos|linux|windows` cross-builds from another host (a macOS `.app` still needs a macOS host for codesign). A build is "your compiled code + the Bun runtime" - on macOS and Linux there is no engine to ship at all. Each build replaces its earlier output, so a file you deleted stops shipping.
+The entry comes from your `bunmaska.config.ts` (pass it explicitly - `bunmaska build src/main.ts` - if you prefer). By default this targets **the operating system you run it on**; `--target macos|linux|windows` cross-builds from another host (a macOS `.app` still needs a macOS host for codesign). A build is "your compiled code + the Bun runtime" - on macOS and Linux there is no engine to ship at all. Each target builds into its own `<os>-<arch>/` folder under `--out` (default: the current directory), such as `macos-arm64/` or `linux-x64/`, so one `--out` holds every target without their files mixing. Each build replaces its earlier output, so a file you deleted stops shipping, and it refuses to replace a folder it did not write.
 
 ### What ships beside the executable
 
@@ -37,8 +37,8 @@ Electron's path idioms work unchanged after `bunmaska build`, however the app is
 ## macOS
 
 ```sh
-bunmaska build                 # > MyApp.app
-bunmaska build --dmg           # > MyApp.app + MyApp.dmg
+bunmaska build                 # > macos-arm64/MyApp.app
+bunmaska build --dmg           # > macos-arm64/MyApp.app + MyApp.dmg
 ```
 
 You get:
@@ -86,7 +86,7 @@ Build on the architecture you're targeting: an **Apple Silicon** Mac produces `a
 ## Linux
 
 ```sh
-bunmaska build                 # > <Name>-linux-<arch>.tar.gz + <slug>_<version>_<arch>.deb
+bunmaska build                 # > linux-<arch>/<Name>-linux-<arch>.tar.gz + <slug>_<version>_<arch>.deb
 ```
 
 You get:
@@ -102,7 +102,7 @@ The build targets the host architecture: an `x64` box produces `x64`, an **ARM64
 
 ## Windows
 
-`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `<Name>/` directory and zips it (x64). Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A built app also runs where its pinned engine is installed in the store; `BUNMASKA_WEBKIT_PATH` works under `bunmaska dev` and `run` only. Only a Windows host can stamp the `.exe` icon and version info; a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
+`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `windows-x64/<Name>/` directory and zips it. Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A built app also runs where its pinned engine is installed in the store; `BUNMASKA_WEBKIT_PATH` works under `bunmaska dev` and `run` only. Only a Windows host can stamp the `.exe` icon and version info; a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
 
 ## The engine pin
 
@@ -165,7 +165,7 @@ This writes `update-public-key.pem` into your project (bake it into your app) an
 bunmaska build --update --update-key ~/.bunmaska/keys/my-app/update-signing-key.pem --channel stable
 ```
 
-This writes a content-hashed `<name>-<channel>-<os>-<arch>.tar.zst`, an `update.json` manifest (its version is read from your project's `package.json`), and a detached Ed25519 signature for each: `update.json.sig` and `<artifact>.sig`. `--channel` defaults to `updates.channel` in your config, else `stable`, and the build records that channel and the app's name in the app itself: a feed must serve an update with the same name and channel, or the app refuses it. These fail before anything is built: `--update-key` or `--channel` without `--update`, a key file that is not an Ed25519 private key, and an app name the installer cannot use as a folder name (`/`, `\`, `"`, `%` or a control character). Each target needs its own `--out` directory: there is one `update.json` per feed, and a build refuses to replace another target's. Skipping `--update-key` prints a loud warning and produces an unsigned feed **the runtime autoUpdater will refuse** - fine for a smoke test, useless for shipping. On macOS and Linux there's no 150 MB engine inside, so update payloads are small; a Windows update carries the whole app folder, including the embedded engine.
+This writes a content-hashed `<name>-<channel>-<os>-<arch>.tar.zst`, an `update.json` manifest (its version is read from your project's `package.json`), and a detached Ed25519 signature for each: `update.json.sig` and `<artifact>.sig`. `--channel` defaults to `updates.channel` in your config, else `stable`, and the build records that channel and the app's name in the app itself: a feed must serve an update with the same name and channel, or the app refuses it. These fail before anything is built: `--update-key` or `--channel` without `--update`, a key file that is not an Ed25519 private key, and an app name the installer cannot use as a folder name (`/`, `\`, `"`, `%` or a control character). Each target's feed lands in its own `<os>-<arch>/` folder, next to its build: upload that folder's four feed files. Skipping `--update-key` prints a loud warning and produces an unsigned feed **the runtime autoUpdater will refuse** - fine for a smoke test, useless for shipping. On macOS and Linux there's no 150 MB engine inside, so update payloads are small; a Windows update carries the whole app folder, including the embedded engine.
 
 **3. Host the four files** (`update.json`, `update.json.sig`, the `.tar.zst` and its `.sig`) in one https directory per OS and architecture - any static host or object store works. A token in the feed URL's query string is kept on every request, for a feed that needs one.
 

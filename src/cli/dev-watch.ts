@@ -13,10 +13,9 @@ export const DEV_STATE_FILE = '.bunmaska-dev-state.json';
 const IGNORED_ROOT_DIRS: ReadonlySet<string> = new Set(['build', 'out', 'coverage']);
 
 /**
- * Dependencies, dot directories (VCS, editor state), `.app` bundles `bunmaska build`
- * writes into the root, and the root output dirs.
- * ponytail: a Linux or Windows build writes a bare `<Name>/` into the root, which
- * stays watched; `--out` outside the root avoids the churn.
+ * Dependencies, dot directories (VCS, editor state), `.app` bundles and the root output dirs.
+ * ponytail: `bunmaska build` writes `<os>-<arch>/` folders into the root, which stay
+ * watched; `--out` outside the root avoids the churn.
  */
 const isIgnoredSegment = (name: string, depth: number): boolean =>
   name === 'node_modules' ||

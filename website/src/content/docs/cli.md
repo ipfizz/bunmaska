@@ -63,7 +63,7 @@ The entry defaults to the `entry` in your `bunmaska.config.ts` (the `init` scaff
 
 ## `bunmaska build --update`
 
-Everything `build` does, plus it emits the auto-update feed the runtime `autoUpdater` consumes: an `update.json` manifest, a content-hashed `.tar.zst`, and - with `--update-key` - a detached Ed25519 signature for each (`update.json.sig` and `<artifact>.sig`), four files in all. `--channel` defaults to the config's `updates.channel`, else `stable`. On macOS and Linux there's no 150 MB engine to re-download, so updates are small; a Windows update carries the whole app folder, including an embedded engine. Each target needs its own `--out` directory, since each feed has one `update.json`.
+Everything `build` does, plus it emits the auto-update feed the runtime `autoUpdater` consumes: an `update.json` manifest, a content-hashed `.tar.zst`, and - with `--update-key` - a detached Ed25519 signature for each (`update.json.sig` and `<artifact>.sig`), four files in all. `--channel` defaults to the config's `updates.channel`, else `stable`. On macOS and Linux there's no 150 MB engine to re-download, so updates are small; a Windows update carries the whole app folder, including an embedded engine. Each target builds into its own `<os>-<arch>/` folder under `--out`, so each feed keeps its own `update.json`.
 
 ```sh
 bunmaska build --update --update-key ~/.bunmaska/keys/my-app/update-signing-key.pem --channel stable

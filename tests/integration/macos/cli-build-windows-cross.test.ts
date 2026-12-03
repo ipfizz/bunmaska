@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildLinuxApp } from '../../../src/cli/build-linux';
 import { buildWindowsApp } from '../../../src/cli/build-windows';
 import { currentPlatform } from '../../../src/common/platform';
 
@@ -24,7 +25,7 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
     async () => {
       const entry = join(workDir, 'entry.ts');
       writeFileSync(entry, "console.log('hi');\n");
-      const staleEngine = join(workDir, 'out', 'Cross App', 'webkit');
+      const staleEngine = join(workDir, 'out', 'windows-x64', 'Cross App', 'webkit');
       mkdirSync(staleEngine, { recursive: true });
       writeFileSync(join(staleEngine, '..', 'engine.id'), 'system\n');
 
@@ -33,6 +34,21 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
       expect(peSubsystem(readFileSync(result.exePath))).toBe(2);
       expect(readFileSync(result.zip).subarray(0, 2).toString()).toBe('PK');
       expect(existsSync(staleEngine)).toBe(false);
+    },
+    120000,
+  );
+
+  test.skipIf(currentPlatform() !== 'macos')(
+    'a Windows build after a Linux one into the same --out ships no Linux file',
+    async () => {
+      const entry = join(workDir, 'shared.ts');
+      writeFileSync(entry, "console.log('hi');\n");
+      const out = join(workDir, 'shared-out');
+      const linux = await buildLinuxApp({ entry, name: 'Shared', out, arch: 'x64' });
+      const windows = await buildWindowsApp({ entry, name: 'Shared', out });
+      expect(linux.appDir).not.toBe(windows.appDir);
+      const zip = new TextDecoder().decode(readFileSync(windows.zip));
+      expect(zip).not.toContain('Shared/usr/');
     },
     120000,
   );

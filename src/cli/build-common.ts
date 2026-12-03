@@ -1,6 +1,6 @@
 /** Steps every `bunmaska build` target shares. */
 
-import { cpSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyPin } from '../common/engine-id';
 import type { Arch, Platform } from '../common/platform';
@@ -40,6 +40,21 @@ export const resolveBuildEngineId = (
   webkitPin !== undefined && classifyPin(webkitPin, target).kind === 'usable'
     ? webkitPin
     : 'system';
+
+/** Each target builds into its own `<out>/<os>-<arch>`, so targets never mix files or feeds. */
+export const targetOutDir = (out: string, os: Platform, arch: Arch): string =>
+  join(out, `${os}-${arch}`);
+
+/** Empty `dir` for a new build; only an earlier build, which holds `marker`, is ever deleted. */
+export const replaceBuildDir = (dir: string, marker: string): void => {
+  if (existsSync(dir) && readdirSync(dir).length > 0 && !existsSync(marker)) {
+    throw new Error(
+      `bunmaska build: refusing to replace ${dir}: it is not an earlier build (no ${marker}).`,
+    );
+  }
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+};
 
 /**
  * The `bun build --compile` argv after the Bun binary; `extra` (target, minify) follows `--compile`.

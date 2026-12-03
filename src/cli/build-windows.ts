@@ -1,20 +1,18 @@
 // Windows has no system WebKit: the app loads a WinCairo engine from `webkit/` (--embed-engine)
 // or the engine store (the baked `engine.id`).
 
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { compileArgs, numericVersion, stageAppPayload } from './build-common';
+import {
+  compileArgs,
+  numericVersion,
+  replaceBuildDir,
+  stageAppPayload,
+  targetOutDir,
+} from './build-common';
 import { runTool } from './run-tool';
 import { buildZipArchive, type ZipEntry } from './zip';
 
@@ -133,7 +131,7 @@ export type BuildWindowsAppResult = {
 export const buildWindowsApp = async (
   opts: BuildWindowsAppOptions,
 ): Promise<BuildWindowsAppResult> => {
-  const out = opts.out ?? process.cwd();
+  const out = targetOutDir(opts.out ?? process.cwd(), 'windows', 'x64');
   const layout = windowsLayout(out, opts.name);
 
   if (opts.icon !== undefined) {
@@ -152,11 +150,8 @@ export const buildWindowsApp = async (
     );
   }
 
-  // cpSync merges, so clear our own earlier output (it holds engine.id) or stale files ship again.
-  if (existsSync(layout.engineIdPath)) {
-    rmSync(layout.appDir, { recursive: true, force: true });
-  }
-  mkdirSync(layout.appDir, { recursive: true });
+  // Start clean: cpSync merges, so files an earlier build shipped would ship again.
+  replaceBuildDir(layout.appDir, layout.engineIdPath);
 
   if (currentPlatform() !== 'windows') {
     process.stderr.write(

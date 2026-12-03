@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMacApp } from '../../../src/cli/build-macos';
-import { currentPlatform } from '../../../src/common/platform';
+import { currentArch, currentPlatform } from '../../../src/common/platform';
 
 // `hdiutil verify` checksums the real image; no volume is mounted.
 if (currentPlatform() === 'macos') {
@@ -28,7 +28,7 @@ if (currentPlatform() === 'macos') {
         out: outDir,
         dmg: true,
       });
-      dmgPath = join(outDir, `${name}.dmg`);
+      dmgPath = join(outDir, `macos-${currentArch()}`, `${name}.dmg`);
     }, 30000);
 
     afterAll(() => {
@@ -36,7 +36,7 @@ if (currentPlatform() === 'macos') {
     });
 
     test('produced the .app bundle', () => {
-      expect(appPath).toBe(join(outDir, `${name}.app`));
+      expect(appPath).toBe(join(outDir, `macos-${currentArch()}`, `${name}.app`));
       expect(existsSync(appPath)).toBe(true);
     });
 

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildMacApp } from '../../../src/cli/build-macos';
-import { currentPlatform } from '../../../src/common/platform';
+import { currentArch, currentPlatform } from '../../../src/common/platform';
 
 // Compiles a trivial entry into a real .app and runs the binary.
 if (currentPlatform() === 'macos') {
@@ -46,7 +46,8 @@ if (currentPlatform() === 'macos') {
         version: '2.3.0',
       });
 
-      expect(appPath).toBe(join(outDir, `${name}.app`));
+      // Each target builds into its own folder, so one --out holds them all.
+      expect(appPath).toBe(join(outDir, `macos-${currentArch()}`, `${name}.app`));
       expect(existsSync(appPath)).toBe(true);
 
       const infoPlist = join(appPath, 'Contents', 'Info.plist');
@@ -148,9 +149,10 @@ if (currentPlatform() === 'macos') {
 
     test('replaces an earlier bundle instead of merging into it', async () => {
       const out = join(workDir, 'rebuild');
-      const stale = join(out, 'Re App.app', 'Contents', 'MacOS', 'stale.html');
+      const stale = join(out, `macos-${currentArch()}`, 'Re App.app', 'Contents', 'stale.html');
       mkdirSync(dirname(stale), { recursive: true });
       writeFileSync(stale, 'old');
+      writeFileSync(join(dirname(stale), 'Info.plist'), '<plist/>');
       await buildMacApp({ entry, name: 'Re App', out });
       expect(existsSync(stale)).toBe(false);
     }, 30000);
@@ -165,7 +167,17 @@ if (currentPlatform() === 'macos') {
       });
       expect(run.stderr).toBe('');
       expect(
-        existsSync(join(workDir, 'nopath', 'No Path.app', 'Contents', 'MacOS', 'No Path')),
+        existsSync(
+          join(
+            workDir,
+            'nopath',
+            `macos-${currentArch()}`,
+            'No Path.app',
+            'Contents',
+            'MacOS',
+            'No Path',
+          ),
+        ),
       ).toBe(true);
     }, 30000);
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMacApp } from '../../../src/cli/build-macos';
 import { convertPngToIcns } from '../../../src/cli/mac-icon';
-import { currentPlatform } from '../../../src/common/platform';
+import { currentArch, currentPlatform } from '../../../src/common/platform';
 import { makeTinyPng } from '../../fixtures/tiny-png';
 
 // Runs the real sips/iconutil conversion and checks the result is a genuine .icns.
@@ -39,7 +39,7 @@ if (currentPlatform() === 'macos') {
     });
 
     test('produced the .app bundle', () => {
-      expect(appPath).toBe(join(outDir, `${name}.app`));
+      expect(appPath).toBe(join(outDir, `macos-${currentArch()}`, `${name}.app`));
       expect(existsSync(appPath)).toBe(true);
     });
 

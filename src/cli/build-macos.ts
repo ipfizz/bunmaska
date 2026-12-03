@@ -6,15 +6,15 @@ import {
   mkdirSync,
   readdirSync,
   renameSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, relative } from 'node:path';
 import type { BunmaskaMacConfig } from '../common/config-mac';
 import { slugifyName } from '../common/manifest';
+import { currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { compileApp, stageAppPayload } from './build-common';
+import { compileApp, replaceBuildDir, stageAppPayload, targetOutDir } from './build-common';
 import { type BuildDmg, buildDmg } from './mac-dmg';
 import { codesignApp, type SignApp } from './mac-codesign';
 import { type ConvertIcon, convertPngToIcns } from './mac-icon';
@@ -111,13 +111,13 @@ export type BuildMacAppOptions = {
 };
 
 export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => {
-  const out = opts.out ?? process.cwd();
+  const out = targetOutDir(opts.out ?? process.cwd(), 'macos', currentArch());
   const bundleId = opts.id ?? defaultBundleId(opts.name);
   const version = opts.version ?? BUNMASKA_VERSION;
   const layout = appBundleLayout(out, opts.name);
 
   // Start clean: cpSync merges, so files an earlier build shipped would ship again.
-  rmSync(layout.appDir, { recursive: true, force: true });
+  replaceBuildDir(layout.appDir, layout.infoPlistPath);
   mkdirSync(layout.macosDir, { recursive: true });
   mkdirSync(layout.resourcesDir, { recursive: true });
 
