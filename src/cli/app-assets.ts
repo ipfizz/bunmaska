@@ -13,7 +13,7 @@ import { InvalidArgumentError } from '../common/errors';
 import { BUILT_FOR_KEY, type BuiltFor, DEFAULT_CHANNEL } from '../common/manifest';
 import { createLogger } from '../common/logger';
 import type { Platform } from '../common/platform';
-import { defaultPreloadBundler, type PreloadBundler } from '../common/preload-bundle';
+import { buildPreloadBundler, type PreloadBundler } from '../common/preload-bundle';
 import { findManifest } from '../main/api/app-metadata';
 
 const log = createLogger('build');
@@ -204,7 +204,7 @@ export const bundlePreloadAssets = (
   entry: string,
   destination: string,
   configured: readonly string[] = [],
-  bundler: PreloadBundler = defaultPreloadBundler,
+  bundler: PreloadBundler = buildPreloadBundler,
 ): string[] => {
   const root = dirname(resolve(entry));
   const named = existsSync(root) ? findPreloads(root, root, resolve(destination)) : [];

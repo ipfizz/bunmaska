@@ -276,6 +276,13 @@ describe('bundlePreloadAssets', () => {
     ).toThrow(/beside or below the entry/);
   });
 
+  test('bundles for production, as the renderer build does', () => {
+    const root = tree({ 'main.ts': '', 'preload.js': 'globalThis.mode = process.env.NODE_ENV;\n' });
+    const destination = join(root, 'out');
+    bundlePreloadAssets(join(root, 'main.ts'), destination);
+    expect(readFileSync(join(destination, 'preload.js'), 'utf8')).toContain('"production"');
+  });
+
   test('resolves preload imports from the source directory, not the copy', () => {
     const root = tree({
       'src/main.ts': '// entry',

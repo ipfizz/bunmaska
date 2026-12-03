@@ -49,6 +49,14 @@ describe('defaultPreloadBundler (real Bun bundler)', () => {
     expect(scope['n']).toBe(1);
   });
 
+  test('defines NODE_ENV as development, and as production for a build, like the renderer', () => {
+    const dir = project({ 'preload.js': 'globalThis.mode = process.env.NODE_ENV;\n' });
+    const preload = join(dir, 'preload.js');
+    expect(run(defaultPreloadBundler.bundle(preload))['mode']).toBe('development');
+    const forBuild = createPreloadBundler(undefined, 'production');
+    expect(run(forBuild.bundle(preload))['mode']).toBe('production');
+  });
+
   test('starts the bundle with the marker a packaged app injects as-is', () => {
     const dir = project({ 'preload.js': 'globalThis.x = 1;\n' });
     expect(defaultPreloadBundler.bundle(join(dir, 'preload.js'))).toStartWith(

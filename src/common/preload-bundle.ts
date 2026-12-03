@@ -69,6 +69,7 @@ const WORKER_SOURCE = `self.onmessage = async function (event) {
       files: files,
       target: 'browser',
       format: 'iife',
+      define: { 'process.env.NODE_ENV': JSON.stringify(data.nodeEnv) },
       plugins: [plugin],
       throw: false
     });
@@ -89,7 +90,14 @@ type BundleReply =
 
 let workerUrl: string | undefined;
 
-const runBuild = (absolutePath: string, renderer: string | undefined): BundleReply => {
+/** What a bundle's `process.env.NODE_ENV` reads; Bun's browser build would bake `development`. */
+type NodeEnv = 'development' | 'production';
+
+const runBuild = (
+  absolutePath: string,
+  renderer: string | undefined,
+  nodeEnv: NodeEnv,
+): BundleReply => {
   workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
   const worker = new Worker(workerUrl);
   const { port1, port2 } = new MessageChannel();
@@ -102,6 +110,7 @@ const runBuild = (absolutePath: string, renderer: string | undefined): BundleRep
         entry: join(dirname(absolutePath), VIRTUAL_ENTRY),
         name: basename(absolutePath),
         renderer,
+        nodeEnv,
       },
       [port2],
     );
@@ -117,9 +126,12 @@ const runBuild = (absolutePath: string, renderer: string | undefined): BundleRep
 };
 
 /** A bundler mapping `electron` and `bunmaska/renderer` to `rendererEntry` (absent in a compiled app). */
-export const createPreloadBundler = (rendererEntry: string | undefined): PreloadBundler => ({
+export const createPreloadBundler = (
+  rendererEntry: string | undefined,
+  nodeEnv: NodeEnv = 'development',
+): PreloadBundler => ({
   bundle: (absolutePath) => {
-    const reply = runBuild(absolutePath, rendererEntry);
+    const reply = runBuild(absolutePath, rendererEntry, nodeEnv);
     if (!reply.ok) {
       throw new InvalidArgumentError(
         `failed to bundle webPreferences.preload at ${absolutePath}\n${reply.error}`,
@@ -135,7 +147,17 @@ const rendererEntryOnDisk = (): string | undefined => {
   return existsSync(entry) ? entry : undefined;
 };
 
-/** Production bundler. */
+/** The runtime bundler: development under the Bun CLI (`bunmaska dev`, `run`), else production. */
 export const defaultPreloadBundler: PreloadBundler = {
-  bundle: (absolutePath) => createPreloadBundler(rendererEntryOnDisk()).bundle(absolutePath),
+  bundle: (absolutePath) =>
+    createPreloadBundler(
+      rendererEntryOnDisk(),
+      isBunCli(process.execPath) ? 'development' : 'production',
+    ).bundle(absolutePath),
+};
+
+/** `bunmaska build`'s bundler: production, as the renderer build defines it. */
+export const buildPreloadBundler: PreloadBundler = {
+  bundle: (absolutePath) =>
+    createPreloadBundler(rendererEntryOnDisk(), 'production').bundle(absolutePath),
 };
