@@ -12,6 +12,7 @@ import {
   applyCreationOptions,
   type BrowserWindowOptions,
   refuseUnsupportedOptions,
+  warnReplacedPreferences,
 } from './browser-window-options';
 import { installWindowResolver, type Menu, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
@@ -71,6 +72,7 @@ export class BrowserWindow extends EventEmitter {
   constructor(options: BrowserWindowOptions = {}) {
     super();
     refuseUnsupportedOptions(options);
+    warnReplacedPreferences(options);
     ensureNativeStarted();
     installDevReload(() => BrowserWindow.getAllWindows());
     this.id = nextId;

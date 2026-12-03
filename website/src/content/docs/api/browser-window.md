@@ -60,7 +60,7 @@ const win = new BrowserWindow({
 });
 ```
 
-The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload`. See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
+The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload`. Two of those would change what the page can reach, so they log a warning instead of passing silently: `nodeIntegration: true` (pages never get Node) and, on macOS and Linux, `contextIsolation: false` (the preload stays isolated, so expose its API with `contextBridge`). See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
 
 ## Methods
 

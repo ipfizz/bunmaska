@@ -476,6 +476,42 @@ describe('BrowserWindow construction', () => {
   });
 });
 
+describe('BrowserWindow webPreferences Bunmaska replaces', () => {
+  const warningsFor = (webPreferences: Record<string, unknown>): string[] => {
+    const warnings: string[] = [];
+    setLogSink((record) => {
+      if (record.level === 'warn') {
+        warnings.push(record.message);
+      }
+    });
+    try {
+      new BrowserWindow({ webPreferences });
+    } finally {
+      resetLogger();
+    }
+    return warnings;
+  };
+
+  test('nodeIntegration: true warns that pages get no Node, pointing at contextBridge', () => {
+    const warnings = warningsFor({ nodeIntegration: true });
+    expect(warnings).toEqual([expect.stringContaining('nodeIntegration')]);
+    expect(warnings[0]).toContain('contextBridge');
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'contextIsolation: false warns that the preload stays isolated',
+    () => {
+      expect(warningsFor({ contextIsolation: false })).toEqual([
+        expect.stringContaining('contextIsolation'),
+      ]);
+    },
+  );
+
+  test("Electron's secure defaults pass without a word", () => {
+    expect(warningsFor({ nodeIntegration: false, contextIsolation: true })).toEqual([]);
+  });
+});
+
 describe('BrowserWindow webPreferences.preload', () => {
   let dir: string;
 

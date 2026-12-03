@@ -1,3 +1,5 @@
+import { createLogger } from '../../common/logger';
+import { currentPlatform } from '../../common/platform';
 import { unsupportedMember } from '../member-shims';
 import type { Point } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
@@ -123,6 +125,8 @@ type IgnoredWindowOptions = {
   readonly tabbingIdentifier?: string;
 };
 
+const log = createLogger('browser-window');
+
 /** A named partition would silently share the one session's cookies and storage, so it throws. */
 export const refuseUnsupportedOptions = (options: BrowserWindowOptions): void => {
   const partition = options.webPreferences?.partition;
@@ -149,5 +153,23 @@ export const applyCreationOptions = (
   }
   if (options.opacity !== undefined) {
     window.setOpacity(options.opacity);
+  }
+};
+
+/** Options asking for a page Bunmaska never builds: said per window, never silently replaced. */
+export const warnReplacedPreferences = (options: BrowserWindowOptions): void => {
+  const preferences = options.webPreferences;
+  if (preferences?.nodeIntegration === true) {
+    log.warn(
+      'webPreferences.nodeIntegration is ignored: pages never get require or Node in Bunmaska. ' +
+        'Expose what the page needs from a preload with contextBridge.exposeInMainWorld',
+    );
+  }
+  // Windows runs the preload in the page's own world, so there it already is not isolated.
+  if (preferences?.contextIsolation === false && currentPlatform() !== 'windows') {
+    log.warn(
+      'webPreferences.contextIsolation: false is ignored: the preload runs in an isolated world, ' +
+        'so the page cannot see what it puts on window. Use contextBridge.exposeInMainWorld',
+    );
   }
 };
