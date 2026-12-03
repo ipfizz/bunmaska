@@ -198,6 +198,23 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
       }
     }, 20000);
 
+    test('a will-navigate listener may refuse a page and load another itself', async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      try {
+        await win.loadFile(page('a.html'));
+        win.webContents.once('will-navigate', (event: { preventDefault(): void }) => {
+          event.preventDefault();
+          void win.loadFile(page('b.html'));
+        });
+        const loaded = next(win.webContents, 'did-finish-load');
+        void win.webContents.executeJavaScript("location.href = 'a.html?elsewhere'");
+        await loaded;
+        expect(win.webContents.getURL()).toBe(pathToFileURL(page('b.html')).href);
+      } finally {
+        win.close();
+      }
+    }, 20000);
+
     test('a server redirect is not asked about again, for the app or the page', async () => {
       const win = new BrowserWindow({ width: 360, height: 240, show: false });
       const origin = `http://127.0.0.1:${server.port}`;
