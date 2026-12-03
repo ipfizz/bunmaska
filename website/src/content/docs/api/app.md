@@ -365,6 +365,12 @@ Does nothing: WebKit decides on GPU use itself. Accepted so Electron startup cod
 
 Does nothing: pages never get Node in Bunmaska, which is what Electron's sandbox guarantees. The first call logs a warning.
 
+### `app.setAppUserModelId(id)` _Windows_
+
+* `id` string
+
+Sets the app's AppUserModelID, the identity Windows groups taskbar buttons and notifications under, as Electron does. Windows rejects an id longer than 128 characters or one with spaces; Bunmaska then logs a warning. Does nothing on macOS and Linux.
+
 ### `app.setAsDefaultProtocolClient(protocol[, path, args])`
 
 Throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. Bunmaska can't register your app as the handler of a URL scheme, and pretending to would leave deep links silently going nowhere.
@@ -563,5 +569,5 @@ Bunmaska implements the lifecycle, paths, metadata, locale, single-instance, and
 - **macOS app-relocation / security APIs** - `isInApplicationsFolder`, `moveToApplicationsFolder`, `isSecureKeyboardEntryEnabled`, `setSecureKeyboardEntryEnabled`, `startAccessingSecurityScopedResource`.
 - **`getPath` names** - `recent` and `assets` are not supported.
 - **Properties** - `runningUnderARM64Translation` and `accessibilitySupportEnabled` are not exposed.
-- **Windows taskbar/jump-list APIs** - `setUserTasks`, `getJumpListSettings`, `setJumpList`, `setAppUserModelId`, `setToastActivatorCLSID`, and the `toastActivatorCLSID` property. (Bunmaska runs on Windows, but these jump-list/taskbar extras are not wired on any platform yet.)
+- **Windows taskbar/jump-list APIs** - `setUserTasks`, `getJumpListSettings`, `setJumpList`, `setToastActivatorCLSID`, and the `toastActivatorCLSID` property. (Bunmaska runs on Windows, but these jump-list/taskbar extras are not wired on any platform yet.)
 - **Events** - many Electron `app` events are not emitted by this module, including `will-finish-launching`, `certificate-error`, `select-client-certificate`, `login`, `gpu-info-update`, `render-process-gone`, `child-process-gone`, `accessibility-support-changed`, `session-created`, and the macOS `did-become-active` / `did-resign-active` / `new-window-for-tab` events. `activate`, `open-url` and `open-file` are emitted on macOS only (Dock reopen and Apple events) - never on Linux or Windows. Other cross-cutting events that Electron raises on `app` (`browser-window-created`/`-focus`/`-blur`, `web-contents-created`) are reserved as listenable names but are emitted by the window/web-contents subsystems rather than by this module - consult those modules' docs for current coverage.

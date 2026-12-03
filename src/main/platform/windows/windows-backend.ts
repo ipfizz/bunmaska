@@ -15,6 +15,7 @@ import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
 import { ensureOleInitialized, NativeWin32Window, pollWindows } from './windows-native-window';
 import { createWindowsDrain } from './windows-run-loop';
 import { centerIn, monitorRectsForWindow } from './windows-screen';
+import { setAppUserModelId } from './windows-shell';
 import { WindowsWebContents } from './windows-web-contents';
 
 const SW_MAXIMIZE = 3;
@@ -404,6 +405,10 @@ export class WindowsApplication implements NativeApplication {
 
   createWindow(options: NativeWindowOptions): NativeWindow {
     return new WindowsWindow(options);
+  }
+
+  setAppUserModelId(id: string): void {
+    setAppUserModelId(id);
   }
 
   quit(): void {

@@ -223,6 +223,11 @@ export class App extends EventEmitter {
     warnInert('app.enableSandbox');
   }
 
+  /** Windows: the taskbar and notification identity. A no-op elsewhere, as in Electron. */
+  setAppUserModelId(id: string): void {
+    nativeApp().setAppUserModelId?.(id);
+  }
+
   /** Throws: Bunmaska cannot register a URL scheme handler, so no link would ever arrive. */
   setAsDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): never {
     throw unsupportedMember('app.setAsDefaultProtocolClient');

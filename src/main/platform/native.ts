@@ -236,4 +236,6 @@ export interface NativeApplication {
   showAboutPanel?(): void;
   /** Blink keeps its profile here (`app.getPath('userData')`); set before {@link start}. */
   setUserDataPath?(path: string): void;
+  /** Windows: the process's taskbar and notification identity (AppUserModelID). */
+  setAppUserModelId?(id: string): void;
 }

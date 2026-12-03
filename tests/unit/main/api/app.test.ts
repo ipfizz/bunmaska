@@ -580,6 +580,23 @@ describe('App macOS desktop integration', () => {
     expect(dock?.isVisible()).toBe(false);
   });
 
+  test('setAppUserModelId reaches a backend that has app ids, and is a no-op on one without', () => {
+    const ids: string[] = [];
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: (cb) => cb(),
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+      quit: () => undefined,
+      setAppUserModelId: (id) => ids.push(id),
+    });
+    new App().setAppUserModelId('com.example.demo');
+    expect(ids).toEqual(['com.example.demo']);
+    install(true);
+    expect(() => new App().setAppUserModelId('com.example.demo')).not.toThrow();
+  });
+
   test('setBadgeCount shows on the dock and caches the value', () => {
     const calls = install(true);
     const a = new App();

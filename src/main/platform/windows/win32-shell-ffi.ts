@@ -18,6 +18,8 @@ const SHELL32_SYMBOLS = {
   SHGetPathFromIDListW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   // (const NOTIFYICONIDENTIFIER*, RECT* out) -> HRESULT; the icon's rect in screen pixels
   Shell_NotifyIconGetRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+  // (PCWSTR appId) -> HRESULT; E_INVALIDARG past 128 characters or with spaces
+  SetCurrentProcessExplicitAppUserModelID: { args: [FFIType.ptr], returns: FFIType.i32 },
 } as const;
 
 export const NIM_ADD = 0;

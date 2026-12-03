@@ -1,5 +1,6 @@
 import { ptr } from 'bun:ffi';
 import { win32 } from 'node:path';
+import { createLogger } from '../../../common/logger';
 import type { ShellBackend } from '../services';
 import { wstr } from './win32';
 import { loadUser32 } from './win32-ffi';
@@ -28,6 +29,16 @@ const shellOpen = (target: string, params?: string): boolean => {
  */
 export const explorerSelectArgs = (path: string): string | undefined =>
   path.includes('"') || !win32.isAbsolute(path) ? undefined : `/select,"${path}"`;
+
+const log = createLogger('windows-shell');
+
+/** `app.setAppUserModelId`: Electron's call; a rejected id is logged, as Windows only returns an HRESULT. */
+export const setAppUserModelId = (id: string): void => {
+  const result = loadShell32().symbols.SetCurrentProcessExplicitAppUserModelID(wstr(id));
+  if (result !== 0) {
+    log.warn(`app.setAppUserModelId('${id}') failed with HRESULT 0x${(result >>> 0).toString(16)}`);
+  }
+};
 
 export const windowsShellBackend: ShellBackend = {
   openExternal(url: string): boolean {
