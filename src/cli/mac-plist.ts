@@ -1,3 +1,4 @@
+import type { BunmaskaMacConfig, PlistValue } from '../common/config-mac';
 import { numericVersion } from './build-common';
 
 // The minos `bun build --compile` stamps into the Mach-O (Bun 1.4.2).
@@ -11,11 +12,38 @@ const escapeXml = (value: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
+const plistValue = (value: PlistValue, indent: string): string[] => {
+  if (typeof value === 'string') {
+    return [`${indent}<string>${escapeXml(value)}</string>`];
+  }
+  if (typeof value === 'boolean') {
+    return [`${indent}<${value}/>`];
+  }
+  if (typeof value === 'number') {
+    const type = Number.isSafeInteger(value) ? 'integer' : 'real';
+    return [`${indent}<${type}>${value}</${type}>`];
+  }
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    return [
+      `${indent}<array>`,
+      ...value.flatMap((item) => plistValue(item, inner)),
+      `${indent}</array>`,
+    ];
+  }
+  return [
+    `${indent}<dict>`,
+    ...Object.entries(value).flatMap(([key, item]) => [
+      `${inner}<key>${escapeXml(key)}</key>`,
+      ...plistValue(item, inner),
+    ]),
+    `${indent}</dict>`,
+  ];
+};
+
 /** One `<key>` and its value, at the top level of a plist `<dict>`. */
-export const plistEntry = (key: string, value: string | boolean): string =>
-  `  <key>${escapeXml(key)}</key>\n  ${
-    typeof value === 'boolean' ? `<${value}/>` : `<string>${escapeXml(value)}</string>`
-  }`;
+export const plistEntry = (key: string, value: PlistValue): string =>
+  [`  <key>${escapeXml(key)}</key>`, ...plistValue(value, '  ')].join('\n');
 
 /** An XML property list whose root dict holds `entries`. */
 export const plistDocument = (entries: readonly string[]): string =>
@@ -30,7 +58,7 @@ export const plistDocument = (entries: readonly string[]): string =>
     '',
   ].join('\n');
 
-export type InfoPlistOptions = {
+export type InfoPlistOptions = Pick<BunmaskaMacConfig, 'protocols' | 'extendInfo'> & {
   readonly name: string;
   readonly bundleId: string;
   readonly version: string;
@@ -52,6 +80,17 @@ export const buildInfoPlist = (opts: InfoPlistOptions): string => {
   ];
   if (opts.iconFile !== undefined) {
     entries.push(plistEntry('CFBundleIconFile', opts.iconFile));
+  }
+  if (opts.protocols !== undefined) {
+    entries.push(
+      plistEntry('CFBundleURLTypes', [
+        { CFBundleURLName: opts.bundleId, CFBundleURLSchemes: opts.protocols },
+      ]),
+    );
+  }
+  // The config refuses keys written above (config-mac.ts).
+  for (const [key, value] of Object.entries(opts.extendInfo ?? {})) {
+    entries.push(plistEntry(key, value));
   }
   return plistDocument(entries);
 };

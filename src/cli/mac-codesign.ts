@@ -9,8 +9,10 @@ import { runTool } from './run-tool';
  * the system WebKit and AppKit need nothing more. Never library validation off by default: it lets
  * any dylib the app is tricked into loading run with the app's keychain items and permissions.
  */
-export const codesignEntitlements = (): string =>
-  plistDocument([plistEntry('com.apple.security.cs.allow-jit', true)]);
+export const codesignEntitlements = (extra: readonly string[] = []): string =>
+  plistDocument(
+    [...new Set(['com.apple.security.cs.allow-jit', ...extra])].map((key) => plistEntry(key, true)),
+  );
 
 /**
  * `--options runtime` (the hardened runtime) is required for notarization; `-` signs ad hoc.
@@ -41,10 +43,14 @@ export const buildCodesignVerifyArgs = (appPath: string): string[] => [
   appPath,
 ];
 
-export const codesignApp = async (identity: string | undefined, appPath: string): Promise<void> => {
+export const codesignApp = async (
+  identity: string | undefined,
+  appPath: string,
+  entitlements: readonly string[] = [],
+): Promise<void> => {
   const entitlementsDir = mkdtempSync(join(tmpdir(), 'bunmaska-entitlements-'));
   const entitlementsPath = join(entitlementsDir, 'app.entitlements');
-  writeFileSync(entitlementsPath, codesignEntitlements());
+  writeFileSync(entitlementsPath, codesignEntitlements(entitlements));
 
   try {
     await runTool('codesign', [
@@ -57,4 +63,8 @@ export const codesignApp = async (identity: string | undefined, appPath: string)
   }
 };
 
-export type SignApp = (identity: string | undefined, appPath: string) => Promise<void>;
+export type SignApp = (
+  identity: string | undefined,
+  appPath: string,
+  entitlements?: readonly string[],
+) => Promise<void>;

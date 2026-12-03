@@ -60,7 +60,7 @@ Works like Electron on all three: `whenReady`, the quit sequence, `getPath`, nam
 
 Quitting follows Electron's order. `app.quit()` fires `before-quit`, then closes every window, then fires `will-quit` and `quit`. Any window's `close` listener can cancel the quit, and so can `before-quit` and `will-quit`. Page `beforeunload` handlers don't run and can't cancel it. The `quit` menu role runs the same sequence on every OS. On macOS, Cmd+Q, the Dock's Quit and logging out run it too.
 
-- **macOS:** everything above, plus `app.dock`, the badge count, `hide`/`show`, the about panel, and the `activate`, `open-url` and `open-file` events.
+- **macOS:** everything above, plus `app.dock`, the badge count, `hide`/`show`, the about panel, and the `activate`, `open-url` and `open-file` events (`open-url` for the URL schemes a build declares in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements)).
 - **Linux:** `showAboutPanel()` opens a plain GTK about dialog. Your app's name and version are not filled in on it yet.
 - **Windows:** Windows has no standard about panel, so `showAboutPanel()` does nothing.
 - **Linux and Windows:**

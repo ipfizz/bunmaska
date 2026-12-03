@@ -85,4 +85,47 @@ describe('buildInfoPlist', () => {
     expect(escaped).toContain('A &amp; B &lt;C&gt;');
     expect(escaped).not.toContain('A & B <C>');
   });
+
+  test('declares URL schemes under the bundle id, so macOS hands those links to open-url', () => {
+    const withSchemes = buildInfoPlist({
+      name: 'My App',
+      bundleId: 'com.example.app',
+      version: '1.0.0',
+      protocols: ['myapp'],
+    });
+    expect(withSchemes).toContain(
+      [
+        '  <key>CFBundleURLTypes</key>',
+        '  <array>',
+        '    <dict>',
+        '      <key>CFBundleURLName</key>',
+        '      <string>com.example.app</string>',
+        '      <key>CFBundleURLSchemes</key>',
+        '      <array>',
+        '        <string>myapp</string>',
+        '      </array>',
+        '    </dict>',
+        '  </array>',
+      ].join('\n'),
+    );
+  });
+
+  test('adds extra keys of every property-list type after the ones the build writes', () => {
+    const extended = buildInfoPlist({
+      name: 'My App',
+      bundleId: 'com.example.app',
+      version: '1.0.0',
+      extendInfo: { 'A&B': 'x<y', Flag: false, Count: 3, Ratio: 1.5, Nested: { list: ['z'] } },
+    });
+    expect(extended).toContain('  <key>A&amp;B</key>\n  <string>x&lt;y</string>');
+    expect(extended).toContain('  <key>Flag</key>\n  <false/>');
+    expect(extended).toContain('  <key>Count</key>\n  <integer>3</integer>');
+    expect(extended).toContain('  <key>Ratio</key>\n  <real>1.5</real>');
+    expect(extended).toContain(
+      '  <key>Nested</key>\n  <dict>\n    <key>list</key>\n    <array>\n      <string>z</string>\n    </array>\n  </dict>',
+    );
+    expect(extended.indexOf('<key>A&amp;B</key>')).toBeGreaterThan(
+      extended.indexOf('<key>NSHighResolutionCapable</key>'),
+    );
+  });
 });

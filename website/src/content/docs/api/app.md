@@ -373,7 +373,7 @@ Sets the app's AppUserModelID, the identity Windows groups taskbar buttons and n
 
 ### `app.setAsDefaultProtocolClient(protocol[, path, args])`
 
-Throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. Bunmaska can't register your app as the handler of a URL scheme, and pretending to would leave deep links silently going nowhere.
+Throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`: pretending to register would leave deep links silently going nowhere. On macOS, declare the scheme in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements) instead; a built app then opens those links and emits `open-url`.
 
 ## Events
 

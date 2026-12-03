@@ -120,6 +120,32 @@ if (currentPlatform() === 'macos') {
       rmSync(project, { recursive: true, force: true });
     }, 30000);
 
+    test("declares the config's URL schemes and Info.plist keys and signs its entitlements", async () => {
+      const appPath = await buildMacApp({
+        entry,
+        name: 'Mac Config',
+        out: join(workDir, 'mac-config'),
+        mac: {
+          protocols: ['bunmaska-probe'],
+          extendInfo: { NSCameraUsageDescription: 'Calls use the camera.', LSUIElement: true },
+          entitlements: ['com.apple.security.device.camera'],
+        },
+      });
+      const plist = join(appPath, 'Contents', 'Info.plist');
+      const info = JSON.parse(
+        spawnSync('plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }).stdout,
+      );
+      expect(info.CFBundleURLTypes).toEqual([
+        { CFBundleURLName: 'com.bunmaska.mac-config', CFBundleURLSchemes: ['bunmaska-probe'] },
+      ]);
+      expect(info.NSCameraUsageDescription).toBe('Calls use the camera.');
+      expect(info.LSUIElement).toBe(true);
+      const signed = spawnSync('codesign', ['-d', '--entitlements', '-', '--xml', appPath], {
+        encoding: 'utf8',
+      });
+      expect(signed.stdout).toContain('<key>com.apple.security.device.camera</key><true/>');
+    }, 30000);
+
     test('replaces an earlier bundle instead of merging into it', async () => {
       const out = join(workDir, 'rebuild');
       const stale = join(out, 'Re App.app', 'Contents', 'MacOS', 'stale.html');

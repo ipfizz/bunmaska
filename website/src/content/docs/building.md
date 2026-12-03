@@ -58,6 +58,27 @@ bunmaska build --sign "Developer ID Application: Your Name (TEAMID)" --notarize
 
 `--notarize` requires `--sign` with a Developer ID identity; the build refuses a missing or ad-hoc (`-`) signature up front, since Apple rejects both, rather than letting you find out after a full compile. Signing with a real identity requests a secure timestamp, which notarization demands. `--notarize` zips the signed `.app`, submits it via `xcrun notarytool --wait`, and staples the ticket. If the three env vars above are missing it is skipped with a message telling you which ones to set, rather than failing the build. A signed + notarized app passes macOS Gatekeeper without a warning. (Requires an Apple Developer account - $99/yr, one account, unlimited apps.)
 
+### URL schemes, Info.plist keys and entitlements
+
+A `mac` block in `bunmaska.config.ts` adds what a feature needs to the bundle:
+
+```ts
+export default defineConfig({
+  mac: {
+    protocols: ['myapp'],          // myapp://... links open the app and emit open-url
+    extendInfo: {
+      NSCameraUsageDescription: 'Video calls use your camera.',
+      NSMicrophoneUsageDescription: 'Video calls use your microphone.',
+    },
+    entitlements: ['com.apple.security.device.camera', 'com.apple.security.device.audio-input'],
+  },
+});
+```
+
+- **`protocols`** declares URL schemes in `Info.plist`, the only way macOS learns which app opens them, so [`open-url`](/docs/api/app) fires for those links.
+- **`extendInfo`** adds `Info.plist` keys: strings, numbers, booleans, arrays and objects. A key the build writes from your name, id, version or icon is refused.
+- **`entitlements`** adds to the one a signed app gets, `com.apple.security.cs.allow-jit`, which Bun's JIT and `bun:ffi` need under the hardened runtime; the system WebKit needs nothing more. The hardened runtime denies the camera and microphone without the two above. Library validation stays on unless you add `com.apple.security.cs.disable-library-validation`: needed only to load a library another team signed, such as one from Homebrew, and a hole for any library your app can be tricked into loading.
+
 ### Architectures
 
 Build on the architecture you're targeting: an **Apple Silicon** Mac produces `arm64`, an **Intel** Mac produces `x64`. To target the other arch, build on a machine (or CI runner) of that arch.

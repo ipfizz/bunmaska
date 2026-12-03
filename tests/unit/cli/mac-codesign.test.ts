@@ -47,6 +47,12 @@ describe('codesignEntitlements', () => {
     ]);
     expect(plist).toContain('<key>com.apple.security.cs.allow-jit</key>\n  <true/>');
   });
+
+  test('grants each entitlement the app asks for in its config', () => {
+    expect(codesignEntitlements(['com.apple.security.device.camera'])).toContain(
+      '<key>com.apple.security.device.camera</key>\n  <true/>',
+    );
+  });
 });
 
 describe('buildCodesignVerifyArgs', () => {

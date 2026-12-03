@@ -481,6 +481,7 @@ const runBuild = async (
     ...(deps.buildDmg !== undefined ? { buildDmg: deps.buildDmg } : {}),
     ...(rendererDir !== undefined ? { rendererDir } : {}),
     ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+    ...(config.mac !== undefined ? { mac: config.mac } : {}),
   });
   out(appPath);
   await maybeEmitUpdate(feed, appPath, name, 'macos');

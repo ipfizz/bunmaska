@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, relative } from 'node:path';
+import type { BunmaskaMacConfig } from '../common/config-mac';
 import { slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
 import { compileApp, stageAppPayload } from './build-common';
@@ -105,6 +106,8 @@ export type BuildMacAppOptions = {
   readonly version?: string;
   /** The update channel the app is built for (default `stable`); autoUpdater holds feeds to it. */
   readonly channel?: string;
+  /** The config's URL schemes, Info.plist keys and entitlements. */
+  readonly mac?: BunmaskaMacConfig;
 };
 
 export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => {
@@ -138,15 +141,17 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
     iconFile = opts.name;
   }
 
-  const plist = buildInfoPlist(
-    iconFile === undefined
-      ? { name: opts.name, bundleId, version }
-      : { name: opts.name, bundleId, version, iconFile },
-  );
+  const plist = buildInfoPlist({
+    ...opts.mac,
+    name: opts.name,
+    bundleId,
+    version,
+    ...(iconFile !== undefined ? { iconFile } : {}),
+  });
   writeFileSync(layout.infoPlistPath, plist);
 
   // Sign last so the seal covers the final bundle; without one Gatekeeper calls a download damaged.
-  await (opts.signApp ?? codesignApp)(opts.sign, layout.appDir);
+  await (opts.signApp ?? codesignApp)(opts.sign, layout.appDir, opts.mac?.entitlements);
   if (opts.notarize !== undefined) {
     await opts.notarize(layout.appDir);
   }

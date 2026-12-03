@@ -10,6 +10,7 @@ import {
   assertOptionalString,
   assertOptionalStrings,
 } from './config-assert';
+import { type BunmaskaMacConfig, validateMacConfig } from './config-mac';
 import { InvalidArgumentError } from './errors';
 import { type Channel, DEFAULT_CHANNEL } from './manifest';
 
@@ -72,6 +73,8 @@ export type BunmaskaConfig = {
   readonly renderer?: BunmaskaRendererConfig;
   /** Preloads `bunmaska build` must pre-bundle whose path does not contain "preload". */
   readonly preload?: readonly string[];
+  /** URL schemes, Info.plist keys and entitlements for macOS builds. */
+  readonly mac?: BunmaskaMacConfig;
 };
 
 /** The config file names searched for, in priority order. */
@@ -101,7 +104,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   const record = assertObject(
     raw,
     '',
-    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload'],
+    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload', 'mac'],
     source,
   );
   const config: { -readonly [K in keyof BunmaskaConfig]: BunmaskaConfig[K] } = {};
@@ -171,6 +174,9 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   const preload = assertOptionalStrings(record['preload'], 'preload', source);
   if (preload !== undefined) {
     config.preload = preload;
+  }
+  if (record['mac'] !== undefined) {
+    config.mac = validateMacConfig(record['mac'], source);
   }
 
   const renderer = record['renderer'];
