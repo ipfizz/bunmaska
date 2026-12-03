@@ -10,13 +10,13 @@ Process: Main
 
 Each dialog comes in Electron's two forms: a Promise-returning method, and a `*Sync` twin that blocks the main process until the user answers. Prefer the Promise form; use the `*Sync` form where the answer must arrive before your code returns, such as a `close` listener that may call `event.preventDefault()`. On Linux the `*Sync` forms run a nested GTK main loop until the dialog answers, as Electron's `gtk_dialog_run` did; your other timers and IPC wait until then.
 
-Each method also accepts Electron's optional leading window - `dialog.showOpenDialog(win, options)`. On macOS the dialog then attaches to that window as a sheet, as in Electron; Linux and Windows still open it as a separate window.
+Each method also accepts Electron's optional leading window - `dialog.showOpenDialog(win, options)`. On macOS the dialog then attaches to that window as a sheet, as in Electron. On Windows the dialog is modal to that window, which stays disabled until it closes, as in Electron. Linux still opens it as a separate window.
 
 Whether the main process keeps running while a dialog is up follows Electron on macOS:
 
 - A Promise form with a window shows a sheet, and an open or save panel without one is a separate, modeless panel. Your timers, I/O and IPC keep running until the user answers.
 - A message box without a window, `showErrorBox` and every `*Sync` form run AppKit's modal loop, so the main process waits until the box closes, as in Electron. A window that is hidden or minimized gets an app-modal box instead of a sheet nobody could answer.
-- On Windows every dialog blocks the main process until it closes.
+- On Windows every dialog blocks the main process until it closes. Without a window it is modal to the app's active window (a message box with none disables all of them), so a click in the page can't open a second dialog inside the first.
 
 ```ts
 import { dialog } from 'bunmaska';
@@ -205,7 +205,7 @@ Bunmaska flattens all of a dialog's filters into a single deduped extension list
 The following Electron `dialog` members are not implemented in the Bunmaska source:
 
 - **`showCertificateTrustDialog`** - no certificate trust/import dialog.
-- **A parent window off macOS** - Linux and Windows accept the leading `BrowserWindow` but open the dialog as a separate window. `setSheetOffset` is not implemented.
+- **A parent window on Linux** - Linux accepts the leading `BrowserWindow` but opens the dialog as a separate window. `setSheetOffset` is not implemented.
 - **macOS security-scoped bookmarks** - `securityScopedBookmarks` is accepted, but no `bookmarks`/`bookmark` fields are returned.
 - **Options Linux and Windows do not map yet** - on Windows `title`, `buttonLabel`, `showHiddenFiles` and the checkbox; on Linux `showHiddenFiles` (GTK's own Ctrl+H toggle), a message box's `title` and checkbox, and `showOverwriteConfirmation` (GTK always asks); and the Windows-only `noLink`, `promptToCreate` and `dontAddToRecent`, are accepted and ignored.
 - **Per-filter file-type dropdown** - filters are merged into one flat extension list rather than presented as selectable groups. On macOS a multi-part extension such as `tar.gz` allows its last part (`gz`), as in Electron.

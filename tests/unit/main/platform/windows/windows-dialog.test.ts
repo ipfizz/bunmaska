@@ -91,6 +91,7 @@ describe('initialDirectory', () => {
 
 describe('openFileName', () => {
   const request: FileDialogRequest = {
+    owner: 0x1234n,
     flags: 0,
     extensions: ['json', 'csv'],
     defaultName: 'report',
@@ -112,5 +113,10 @@ describe('openFileName', () => {
     expect(stringAt(dialog.ofn, 104)).toBe('json');
     expect(stringAt(dialog.ofn, 48)).toBe('report');
     expect(dialog.keepAlive.length).toBeGreaterThan(0);
+  });
+
+  test('puts the owner window at hwndOwner (offset 8), which the dialog disables while open', () => {
+    const { ofn } = openFileName(request);
+    expect(new DataView(ofn.buffer).getBigUint64(8, true)).toBe(0x1234n);
   });
 });

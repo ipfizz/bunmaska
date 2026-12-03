@@ -1,4 +1,3 @@
-import { ptr } from 'bun:ffi';
 import type { MessageBoxSpec } from '../services';
 import { wstr } from './win32';
 import { loadUser32 } from './win32-ffi';
@@ -12,6 +11,8 @@ const MB_ICONERROR = 0x10;
 const MB_ICONQUESTION = 0x20;
 const MB_ICONWARNING = 0x30;
 const MB_ICONINFORMATION = 0x40;
+/** Ownerless, the box disables every window of this thread instead (S10-07). */
+const MB_TASKMODAL = 0x2000;
 // MessageBoxW return ids.
 const IDOK = 1;
 const IDYES = 6;
@@ -65,16 +66,15 @@ export const messageBoxResponse = (spec: MessageBoxSpec, id: number): number => 
   return order[position] ?? spec.cancelId;
 };
 
-/** Blocks in MessageBoxW's own modal loop until answered; returns the app button's index. */
-export const showMessageBox = (spec: MessageBoxSpec): number => {
+/** Blocks in MessageBoxW's own modal loop, modal to `owner`, and returns the app button's index. */
+export const showMessageBox = (spec: MessageBoxSpec, owner: bigint): number => {
   const text = spec.detail.length > 0 ? `${spec.message}\n\n${spec.detail}` : spec.message;
-  const textBuffer = wstr(text);
-  const captionBuffer = wstr('');
+  const modality = owner === 0n ? MB_TASKMODAL : 0;
   const id = loadUser32().symbols.MessageBoxW(
-    0n,
-    ptr(textBuffer),
-    ptr(captionBuffer),
-    messageBoxUType(spec),
+    owner,
+    wstr(text),
+    wstr(''),
+    messageBoxUType(spec) | modality,
   );
   return messageBoxResponse(spec, id);
 };

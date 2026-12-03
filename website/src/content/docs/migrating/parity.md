@@ -33,7 +33,7 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 | `ipcMain` / `ipcRenderer` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere, with Electron's structured-clone values and invoke errors.](#ipcmain-and-ipcrenderer) |
 | `contextBridge` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [On Windows the preload is not isolated from the page.](#contextbridge) |
 | `Menu` / `MenuItem` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Menu keyboard shortcuts work on macOS only.](#menu-and-menuitem) |
-| `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs attach to a window on macOS only. Windows can't show custom button labels.](#dialog) |
+| `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Linux ignores the parent window, and only macOS shows sheets. Windows can't show custom button labels.](#dialog) |
 | `clipboard` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Text, HTML and images everywhere. Reads return Promises.](#clipboard) |
 | `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs a panel that speaks StatusNotifierItem.](#tray) |
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
@@ -190,8 +190,8 @@ Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the 
 Open, save, message and error dialogs work on all three, in both Electron forms: the `Promise` methods and the blocking `*Sync` ones.
 
 - **macOS:** pass a window as the first argument and the dialog is a sheet on it, as in Electron. While a sheet or a window-less open or save panel is up, your main process keeps running. A message box without a window, `showErrorBox` and the `*Sync` forms wait for the user, as Electron's do.
-- **Linux and Windows:** a window passed first is accepted but ignored: the dialog opens as a separate window.
-- **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
+- **Linux:** a window passed first is accepted but ignored: the dialog opens as a separate window.
+- **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. It is modal to the window passed first, as in Electron, else to the app's active window, so the page can't open a second dialog while one is up. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
 - **Linux:** file dialogs take `title` and `buttonLabel`. `showHiddenFiles` is GTK's own Ctrl+H toggle, and a message box shows no title or checkbox, because GTK's alert dialog has neither; `checkboxChecked` comes back as you passed it. `signal` closes any message box.
 - **Windows:** `title`, `buttonLabel`, `showHiddenFiles` and the message box checkbox are accepted but not shown yet; on macOS they work.
 - **Linux:** a message box's `type` (`info`, `warning`, `error` and so on) has no effect, because GTK's alert dialog has no severity icon.
@@ -465,7 +465,7 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **On macOS and Windows, `getPreferredSystemLanguages()` returns a single entry**, the same value as `getLocale()`.
 - **`BrowserWindow.fromId` returns `undefined`** for an unknown id, not `null`.
 - **`process.resourcesPath` is `app.getAppPath()`**, the folder your files ship to, not a `resources` folder holding `app.asar`. A packaged app's `__dirname` is your entry's folder on the build machine: `loadFile` and preloads map it onto the shipped files, your own `fs` calls do not. See [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
-- **`dialog` methods ignore the parent window on Linux and Windows.** On Linux `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
+- **`dialog` methods ignore the parent window on Linux.** On Linux `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory.

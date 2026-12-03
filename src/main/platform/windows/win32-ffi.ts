@@ -70,8 +70,7 @@ const USER32_SYMBOLS = {
     args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.i64],
     returns: FFIType.i32,
   },
-  // () -> BOOL - release mouse capture, so a custom-titlebar drag can hand off to
-  // the system move loop via WM_NCLBUTTONDOWN/HTCAPTION.
+  // () -> BOOL - release mouse capture before a drag hands off to the system move loop.
   ReleaseCapture: { args: [], returns: FFIType.i32 },
   // (HWND, HWND insertAfter, int x, int y, int cx, int cy, UINT flags) -> BOOL
   SetWindowPos: {
@@ -96,6 +95,8 @@ const USER32_SYMBOLS = {
   GetWindowPlacement: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   // (HWND) -> BOOL - bring the window to the foreground and focus it.
   SetForegroundWindow: { args: [FFIType.u64], returns: FFIType.i32 },
+  // () -> HWND - this thread's active window (0 if none), a dialog's owner when none is given.
+  GetActiveWindow: { args: [], returns: FFIType.u64 },
   // () -> HWND - the window the user is currently working with.
   GetForegroundWindow: { args: [], returns: FFIType.u64 },
   // (HWND) -> HWND previous - give a window of this thread the keyboard focus.
@@ -129,8 +130,7 @@ const USER32_SYMBOLS = {
   RegisterClipboardFormatW: { args: [FFIType.ptr], returns: FFIType.u32 },
 
   // ── Global hot keys (used by the globalShortcut backend) ─────────────────
-  // (HWND, int id, UINT fsModifiers, UINT vk) -> BOOL - claim a system-wide hot
-  // key; HWND NULL posts WM_HOTKEY to the calling thread's queue (the pump sees it).
+  // (HWND, int id, UINT fsModifiers, UINT vk) -> BOOL - claim a system-wide hot key for HWND.
   RegisterHotKey: {
     args: [FFIType.u64, FFIType.i32, FFIType.u32, FFIType.u32],
     returns: FFIType.i32,
@@ -203,8 +203,7 @@ const USER32_SYMBOLS = {
   EndMenu: { args: [], returns: FFIType.i32 },
   // (HWND, LPPOINT) -> BOOL - convert client coordinates to screen coordinates.
   ClientToScreen: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-  // () -> HMENU - a new, empty menu BAR (the container SetMenu attaches to a window;
-  // distinct from CreatePopupMenu, which makes a vertical submenu/context menu).
+  // () -> HMENU - a new, empty menu BAR for SetMenu (CreatePopupMenu makes a submenu).
   CreateMenu: { args: [], returns: FFIType.u64 },
   // (HWND, HMENU) -> BOOL - attach (or detach with NULL) a menu bar to a window.
   SetMenu: { args: [FFIType.u64, FFIType.u64], returns: FFIType.i32 },

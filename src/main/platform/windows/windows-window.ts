@@ -266,6 +266,10 @@ export class WindowsWindow implements NativeWindow {
     this.#native.destroy();
   }
 
+  nativeHandle(): bigint {
+    return this.#hwnd();
+  }
+
   onClosed(callback: () => void): void {
     this.#closedListeners.add(callback);
   }
