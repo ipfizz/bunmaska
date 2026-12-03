@@ -205,7 +205,7 @@ if (currentPlatform() === 'macos') {
           },
         ]);
       } finally {
-        delegate.destroy();
+        delegate.dispose();
         send.close();
       }
     });
@@ -236,7 +236,7 @@ if (currentPlatform() === 'macos') {
         { url: 'https://example.com/popup', features: '', disposition: 'foreground-tab' },
         configuration,
       ]);
-      delegate.destroy();
+      delegate.dispose();
     });
   });
 }

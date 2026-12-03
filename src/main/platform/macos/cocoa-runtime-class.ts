@@ -113,3 +113,44 @@ export const defineObjcClass = (
   runtime.symbols.objc_registerClassPair(cls);
   return cls;
 };
+
+/** A runtime-class instance owned +1. `dispose` unroutes and releases it, once. */
+export type RoutedObject = {
+  readonly handle: Handle;
+  /** Detach the instance from its owner first, or a late callback reaches a freed instance. */
+  readonly dispose: () => void;
+};
+
+/**
+ * A factory for instances of an `NSObject` subclass, defined on first use, whose IMPs find the
+ * instance's routes by `self` (D026).
+ */
+export const routedClass = <Routes>(
+  name: string,
+  methods: (routesOf: (self: Handle) => Routes | undefined) => ReadonlyArray<ObjcMethodSpec>,
+): ((routes: Routes) => RoutedObject) => {
+  const registry = new Map<Handle, Routes>();
+  let cls: Handle | undefined;
+  return (routes) => {
+    const rt = cocoa();
+    cls ??= defineObjcClass(
+      name,
+      'NSObject',
+      methods((self) => registry.get(self)),
+    );
+    const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
+    registry.set(handle, routes);
+    let disposed = false;
+    return {
+      handle,
+      dispose: () => {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        registry.delete(handle);
+        rt.msgSend(handle, rt.selectors.get('release'));
+      },
+    };
+  };
+};

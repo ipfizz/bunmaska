@@ -5,7 +5,7 @@ import { buildAlert, buildOpenPanel } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
 import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
+import { type RoutedObject, routedClass } from './cocoa-runtime-class';
 import { readWindowOpen } from './cocoa-window-open';
 import type { Handle } from './objc';
 
@@ -45,10 +45,6 @@ export type UIDelegateCallbacks = {
   ) => void;
 };
 
-const registry = new Map<Handle, UIDelegateCallbacks>();
-
-let delegateClass: Handle | undefined;
-
 /** Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. */
 const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => void): void => {
   const rt = cocoa();
@@ -86,18 +82,16 @@ const messageAlert = (message: Handle, buttons: string[]): Handle =>
     cancelId: buttons.length - 1,
   });
 
-const ensureDelegateClass = (): Handle => {
-  if (delegateClass !== undefined) {
-    return delegateClass;
-  }
-  delegateClass = defineObjcClass('BunmaskaUIDelegate', 'NSObject', [
+/** A `WKUIDelegate` (pass to `setUIDelegate:`) handing window-open and permissions to `callbacks`. */
+export const createUIDelegate: (callbacks: UIDelegateCallbacks) => RoutedObject =
+  routedClass<UIDelegateCallbacks>('BunmaskaUIDelegate', (callbacksOf) => [
     {
       selector: 'webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:',
       typeEncoding: '@@:@@@@',
       args: ['object', 'object', 'object', 'object'],
       returns: 'object',
       impl: (self, _cmd, _webView, configuration, navigationAction, windowFeatures) => {
-        const handler = registry.get(self)?.onWindowOpen;
+        const handler = callbacksOf(self)?.onWindowOpen;
         // WebKit raises if the view returned was not built from `configuration`.
         return handler === undefined
           ? 0n
@@ -108,7 +102,7 @@ const ensureDelegateClass = (): Handle => {
       selector: 'webViewDidClose:',
       typeEncoding: 'v@:@',
       args: ['object'],
-      impl: (self) => registry.get(self)?.onClose(),
+      impl: (self) => callbacksOf(self)?.onClose(),
     },
     {
       selector: 'webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:',
@@ -163,7 +157,7 @@ const ensureDelegateClass = (): Handle => {
       args: ['object', 'object', 'object', 'object', 'object'],
       impl: (self, _cmd, _webView, _origin, frame, type, decisionHandler) => {
         const reply = holdReply(decisionHandler, [FFIType.i64]);
-        const ask = registry.get(self)?.onPermissionRequest;
+        const ask = callbacksOf(self)?.onPermissionRequest;
         if (ask === undefined) {
           reply(WK_PERMISSION_PROMPT);
           return;
@@ -193,27 +187,3 @@ const ensureDelegateClass = (): Handle => {
       },
     },
   ]);
-  return delegateClass;
-};
-
-export type UIDelegate = {
-  /** The Objective-C delegate instance to pass to `setUIDelegate:`. */
-  readonly handle: Handle;
-  /** Unregister and release the delegate instance (window teardown). */
-  readonly destroy: () => void;
-};
-
-/** Create a `WKUIDelegate` that hands window-open and permission requests to `callbacks`. */
-export const createUIDelegate = (callbacks: UIDelegateCallbacks): UIDelegate => {
-  const rt = cocoa();
-  const cls = ensureDelegateClass();
-  const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
-  registry.set(handle, callbacks);
-  return {
-    handle,
-    destroy: () => {
-      registry.delete(handle);
-      rt.msgSend(handle, rt.selectors.get('release'));
-    },
-  };
-};

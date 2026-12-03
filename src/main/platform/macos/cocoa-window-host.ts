@@ -77,7 +77,7 @@ export const createMacOSWindow = (
   const releaseNative = (): void => {
     msgSendPtr(window, rt.selectors.get('setDelegate:'), 0n);
     view.release();
-    windowDelegate.destroy();
+    windowDelegate.dispose();
     cocoa().msgSend(window, rt.selectors.get('release'));
   };
 

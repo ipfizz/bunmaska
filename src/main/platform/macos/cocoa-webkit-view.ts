@@ -171,8 +171,8 @@ export const attachWebKitView = (
       contents?.markClosed();
     },
     release: () => {
-      navigationDelegate.destroy();
-      uiDelegate.destroy();
+      navigationDelegate.dispose();
+      uiDelegate.dispose();
       cocoa().msgSend(webview, rt.selectors.get('release'));
     },
   };

@@ -45,7 +45,7 @@ const failWith = (domain: string, code: bigint): NativeNavigationEvent[] => {
   });
   const sel = cocoa().selectors.get('webView:didFailNavigation:withError:');
   msgSendPtr3(delegate.handle, sel, 0n, 0n, nsError(domain, code));
-  delegate.destroy();
+  delegate.dispose();
   return seen;
 };
 

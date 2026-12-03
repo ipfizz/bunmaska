@@ -66,7 +66,7 @@ if (currentPlatform() === 'macos') {
       expect(seen).toEqual(map.map(([, type]) => type));
     });
 
-    test('destroy stops routing: close is allowed and willClose no longer runs', () => {
+    test('dispose stops routing: close is allowed and willClose no longer runs', () => {
       const rt = cocoa();
       let closed = 0;
       const d = createWindowDelegate(
@@ -78,7 +78,7 @@ if (currentPlatform() === 'macos') {
         }),
       );
       rt.msgSend(d.handle, rt.selectors.get('retain'));
-      d.destroy();
+      d.dispose();
       expect(msgSendReturnsU8(d.handle, rt.selectors.get('windowShouldClose:'))).toBe(1);
       msgSendPtr(d.handle, rt.selectors.get('windowWillClose:'), 0n);
       expect(closed).toBe(0);
