@@ -1,5 +1,10 @@
+import { pathToFileURL } from 'node:url';
+import { createLogger } from '../../common/logger';
 import { markHandled } from '../../common/report-error';
 import type { NativeNavigationEvent } from '../platform/native';
+import { resolveAppFile } from './app-environment';
+
+const log = createLogger('web-contents');
 
 const ERR_FAILED = -2;
 const ERR_ABORTED = -3;
@@ -37,6 +42,39 @@ export const loadError = (errno: number, url: string, description = ''): LoadErr
     code,
     url,
   });
+};
+
+export type LoadFileOptions = {
+  /** Appended after `#`, without the `#`. */
+  readonly hash?: string;
+  readonly query?: Record<string, string>;
+  /** Raw query string; takes precedence over `query`. */
+  readonly search?: string;
+};
+
+/** `loadFile`'s URL: relative to `appPath`, percent-encoded, so a fragment goes in `options.hash`. */
+export const fileUrlFor = (
+  filePath: string,
+  appPath: string,
+  options?: LoadFileOptions,
+): string => {
+  const absolute = resolveAppFile(filePath, appPath);
+  if (absolute.startsWith('\\\\')) {
+    log.warn(
+      `loadFile: UNC paths (${absolute}) are not resolved by the WebKit file loader; ` +
+        'copy the files locally or serve them over http',
+    );
+  }
+  const url = pathToFileURL(absolute);
+  if (options?.search !== undefined) {
+    url.search = options.search;
+  } else if (options?.query !== undefined) {
+    url.search = new URLSearchParams(options.query).toString();
+  }
+  if (options?.hash !== undefined) {
+    url.hash = options.hash;
+  }
+  return url.href;
 };
 
 /** WebKit reports no navigation for a fragment change, which Electron resolves at once. */

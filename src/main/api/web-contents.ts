@@ -1,57 +1,27 @@
 import { EventEmitter } from 'node:events';
-import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from '../../common/errors';
-import { createLogger } from '../../common/logger';
 import { markHandled } from '../../common/report-error';
+import { encodeEnvelope } from '../ipc/ipc-protocol';
 import { warnInert } from '../member-shims';
-import { decodeEnvelope, encodeEnvelope, type ReplyEnvelope } from '../ipc/ipc-protocol';
-import type {
-  KeyboardInputEvent,
-  MouseInputEvent,
-  NativeInputEvent,
-  NativeWebContents,
-} from '../platform/native';
+import type { NativeInputEvent, NativeWebContents } from '../platform/native';
 import { app } from './app';
-import { resolveAppFile } from './app-environment';
-import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
 import { protocol } from './protocol';
 import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
 import { buildInsertCssScript, buildRemoveCssScript } from './web-contents-css';
-import { LoadTracker } from './web-contents-load';
+import { assertValidInputEvent } from './web-contents-input';
+import { routeRendererEnvelope } from './web-contents-ipc';
+import { fileUrlFor, type LoadFileOptions, LoadTracker } from './web-contents-load';
 import {
   type HandlerDetails,
   type WindowOpenHandlerResult,
   windowOpenCallback,
 } from './window-open';
 
-const log = createLogger('web-contents');
-
-export type LoadFileOptions = {
-  /** Appended after `#`, without the `#`. */
-  readonly hash?: string;
-  readonly query?: Record<string, string>;
-  /** Raw query string; takes precedence over `query`. */
-  readonly search?: string;
-};
+export type { LoadFileOptions } from './web-contents-load';
 
 /** Electron's error for a call on a destroyed window or web contents. */
 export const objectDestroyedError = (): TypeError => new TypeError('Object has been destroyed');
-
-/** An unserializable result rejects the renderer's invoke instead of leaving it pending. */
-const encodeReply = (reply: ReplyEnvelope): string => {
-  try {
-    return encodeEnvelope(reply);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    return encodeEnvelope({
-      kind: 'reply',
-      id: reply.id,
-      ok: false,
-      error: `reply could not be serialized: ${reason}`,
-    });
-  }
-};
 
 let nextId = 1;
 
@@ -66,7 +36,7 @@ let markDestroyed: (contents: WebContents) => void;
 /** Called when the owning window closes. @internal */
 export const markWebContentsDestroyed = (contents: WebContents): void => markDestroyed(contents);
 
-/** Electron's `webContents`; construction wires its view to {@link ipcMain} (D025). */
+/** Electron's `webContents`; construction wires its view to `ipcMain` (D025). */
 export class WebContents extends EventEmitter {
   /** Process-unique and never reused within a run. */
   readonly id: number;
@@ -90,11 +60,9 @@ export class WebContents extends EventEmitter {
     this.id = nextId;
     nextId += 1;
     this.#view = native;
-    native.onRendererEnvelope((json) => {
-      this.#handleRendererEnvelope(json).catch((error: unknown) => {
-        log.error('renderer envelope dispatch failed', error);
-      });
-    });
+    native.onRendererEnvelope((json) =>
+      routeRendererEnvelope(this, json, (reply) => this.#view.sendEnvelopeToRenderer(reply)),
+    );
     if (native.onPermissionRequest === undefined) {
       notePermissionsUnasked(this.session);
     } else {
@@ -144,23 +112,7 @@ export class WebContents extends EventEmitter {
 
   /** Relative to `app.getAppPath()`; percent-encoded, so a fragment goes in `options.hash`. */
   loadFile(filePath: string, options?: LoadFileOptions): Promise<void> {
-    const absolute = resolveAppFile(filePath, app.getAppPath());
-    if (absolute.startsWith('\\\\')) {
-      log.warn(
-        `loadFile: UNC paths (${absolute}) are not resolved by the WebKit file loader; ` +
-          'copy the files locally or serve them over http',
-      );
-    }
-    const url = pathToFileURL(absolute);
-    if (options?.search !== undefined) {
-      url.search = options.search;
-    } else if (options?.query !== undefined) {
-      url.search = new URLSearchParams(options.query).toString();
-    }
-    if (options?.hash !== undefined) {
-      url.hash = options.hash;
-    }
-    return this.loadURL(url.href);
+    return this.loadURL(fileUrlFor(filePath, app.getAppPath(), options));
   }
 
   /** `''` before the first navigation. */
@@ -298,23 +250,7 @@ export class WebContents extends EventEmitter {
 
   /** An `isTrusted` event via the engine: Windows and Blink; WebKit on macOS and Linux throws. */
   sendInputEvent(event: NativeInputEvent): void {
-    // Validate at the boundary (Electron throws on a bad event): an unknown type
-    // must not silently no-op, and non-finite coordinates must not coerce to a
-    // TRUSTED click at (0, 0) on whatever element sits there.
-    const type = (event as { type?: unknown }).type;
-    if (type === 'mouseDown' || type === 'mouseUp' || type === 'mouseMove') {
-      const { x, y } = event as MouseInputEvent;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        throw new TypeError(`sendInputEvent: ${type} requires finite numeric x and y`);
-      }
-    } else if (type === 'keyDown' || type === 'keyUp' || type === 'char') {
-      const { keyCode } = event as KeyboardInputEvent;
-      if (typeof keyCode !== 'string' || keyCode.length === 0) {
-        throw new TypeError(`sendInputEvent: ${type} requires a non-empty string keyCode`);
-      }
-    } else {
-      throw new TypeError(`sendInputEvent: invalid event type ${JSON.stringify(type)}`);
-    }
+    assertValidInputEvent(event);
     this.#native.sendInputEvent(event);
   }
 
@@ -358,25 +294,5 @@ export class WebContents extends EventEmitter {
   /** Received by `ipcRenderer.on` in the renderer. */
   send(channel: string, ...args: readonly unknown[]): void {
     this.#native.sendEnvelopeToRenderer(encodeEnvelope({ kind: 'send', channel, args }));
-  }
-
-  async #handleRendererEnvelope(json: string): Promise<void> {
-    let envelope: ReturnType<typeof decodeEnvelope>;
-    try {
-      envelope = decodeEnvelope(json);
-    } catch (error) {
-      log.warn('dropping malformed renderer envelope', error);
-      return;
-    }
-    if ((envelope.kind !== 'send' && envelope.kind !== 'invoke') || this.#destroyed) {
-      return;
-    }
-    const reply = await dispatchIpc(ipcMain, envelope, {
-      sender: this,
-      reply: (channel, ...args) => this.send(channel, ...args),
-    });
-    if (reply !== undefined && !this.#destroyed) {
-      this.#view.sendEnvelopeToRenderer(encodeReply(reply));
-    }
   }
 }
