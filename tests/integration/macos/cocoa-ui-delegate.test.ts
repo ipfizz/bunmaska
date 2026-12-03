@@ -9,6 +9,7 @@ import {
   msgSendI64,
   msgSendInitWithContentRect,
   msgSendPtr,
+  msgSendPtr3,
   msgSendPtr4,
   msgSendPtrI64,
   msgSendReturnsI64,
@@ -163,6 +164,61 @@ if (currentPlatform() === 'macos') {
         expect(title).toBe('true');
       } finally {
         win.close();
+        app.quit();
+      }
+    });
+
+    test('a page alert() in a window nobody can see runs app-modal and is answered', async () => {
+      const rt = cocoa();
+      const app = createMacOSApplication();
+      app.start();
+      const nsApp = rt.msgSend(
+        rt.classes.get('NSApplication'),
+        rt.selectors.get('sharedApplication'),
+      );
+      const objc = dlopen(LIBOBJC_PATH, {
+        objc_msgSend: {
+          args: [FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64, FFIType.f64, FFIType.u64],
+          returns: FFIType.void,
+        },
+      });
+      // Stands in for the user's click: fires only inside a modal session.
+      const modalMode = msgSendPtr(
+        rt.classes.get('NSArray'),
+        rt.selectors.get('arrayWithObject:'),
+        nsString('NSModalPanelRunLoopMode'),
+      );
+      objc.symbols.objc_msgSend(
+        nsApp,
+        rt.selectors.get('performSelector:withObject:afterDelay:inModes:'),
+        rt.selectors.get('abortModal'),
+        0n,
+        0.3,
+        modalMode,
+      );
+      const win = app.createWindow({ width: 320, height: 240, title: 'hidden', show: false });
+      try {
+        win.webContents.loadHTML(
+          '<script>setTimeout(() => { alert("hi"); document.title = "answered"; })</script>',
+          'about:blank',
+        );
+        let title: unknown = '';
+        for (let waited = 0; title !== 'answered' && waited < 5000; waited += 50) {
+          await Bun.sleep(50);
+          title = await win.webContents.executeJavaScript('document.title');
+        }
+        expect(title).toBe('answered');
+        expect(win.isVisible()).toBe(false);
+      } finally {
+        msgSendPtr3(
+          rt.classes.get('NSObject'),
+          rt.selectors.get('cancelPreviousPerformRequestsWithTarget:selector:object:'),
+          nsApp,
+          rt.selectors.get('abortModal'),
+          0n,
+        );
+        objc.close();
+        win.destroy();
         app.quit();
       }
     });

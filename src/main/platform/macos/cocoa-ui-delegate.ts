@@ -3,7 +3,7 @@ import type { NativePermissionRequest, NativeWindowOpenRequest } from '../native
 import { holdReply, makeOneShotBlock } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
 import { nsStringToString } from './cocoa-foundation';
-import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
+import { msgSendPtrPtr, msgSendReturnsI64, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { type RoutedObject, routedClass } from './cocoa-runtime-class';
 import { readWindowOpen } from './cocoa-window-open';
@@ -45,7 +45,11 @@ export type UIDelegateCallbacks = {
   ) => void;
 };
 
-/** Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. */
+/**
+ * Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel.
+ * A hidden or minimized window's sheet could never be answered (a `show: false` window waiting
+ * for ready-to-show), so there it runs app-modal, as Electron's dialogs do (electron#22671).
+ */
 const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => void): void => {
   const rt = cocoa();
   const release = (): void => {
@@ -55,6 +59,15 @@ const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => v
   if (window === 0n) {
     release();
     onEnd(NS_MODAL_RESPONSE_CANCEL);
+    return;
+  }
+  const seen =
+    msgSendReturnsU8(window, rt.selectors.get('isVisible')) === 1 &&
+    msgSendReturnsU8(window, rt.selectors.get('isMiniaturized')) === 0;
+  if (!seen) {
+    const response = msgSendReturnsI64(sheet, rt.selectors.get('runModal'));
+    release();
+    onEnd(response);
     return;
   }
   const done = makeOneShotBlock(

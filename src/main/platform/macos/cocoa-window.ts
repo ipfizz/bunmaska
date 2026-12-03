@@ -233,10 +233,19 @@ export class MacOSWindow implements NativeWindow {
     );
   }
 
+  /** performClose: does nothing under a sheet (Electron ends it too); a page dialog answers cancel. */
+  #endAttachedSheet(): void {
+    const sheet = cocoa().msgSend(this.#window, cocoa().selectors.get('attachedSheet'));
+    if (sheet !== 0n) {
+      msgSendPtr(this.#window, cocoa().selectors.get('endSheet:'), sheet);
+    }
+  }
+
   close(): void {
     if (this.#tornDown) {
       return;
     }
+    this.#endAttachedSheet();
     // performClose: asks windowShouldClose: (the veto) like the title-bar button;
     // -close would skip it. willClose() owns the teardown.
     msgSendPtr(this.#window, cocoa().selectors.get('performClose:'), 0n);
@@ -246,6 +255,7 @@ export class MacOSWindow implements NativeWindow {
     if (this.#tornDown) {
       return;
     }
+    this.#endAttachedSheet();
     // -close skips windowShouldClose:, so the veto cannot stop it.
     cocoa().msgSend(this.#window, cocoa().selectors.get('close'));
   }

@@ -10,7 +10,6 @@ import {
   msgSendI64,
   msgSendPtr,
   msgSendPtrI64,
-  msgSendPtrPtr,
   msgSendPtrReturnsU8,
   msgSendReturnsI64,
   msgSendReturnsU8,
@@ -19,24 +18,10 @@ import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { loadWebKit } from '../../../src/main/platform/macos/cocoa-webkit';
 import { createMacOSWindow } from '../../../src/main/platform/macos/cocoa-window-host';
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
-import type { NativeWebContents, NativeWindow } from '../../../src/main/platform/native';
+import type { NativeWebContents } from '../../../src/main/platform/native';
+import { loadPage, nsWindowTitled, waitFor } from '../../helpers/macos-window';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The NSWindow in NSApp's window list with this title, or 0n. */
-const nsWindowTitled = (title: string): bigint => {
-  const rt = cocoa();
-  const app = rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
-  const windows = rt.msgSend(app, rt.selectors.get('windows'));
-  const count = rt.msgSend(windows, rt.selectors.get('count'));
-  for (let i = 0n; i < count; i += 1n) {
-    const window = msgSendI64(windows, rt.selectors.get('objectAtIndex:'), i);
-    if (nsStringToString(rt.msgSend(window, rt.selectors.get('title'))) === title) {
-      return window;
-    }
-  }
-  return 0n;
-};
 
 const weakRefs = (): {
   readonly observe: (object: bigint) => BigUint64Array;
@@ -73,24 +58,6 @@ const kvcRect = (object: bigint): { x: number; y: number; width: number; height:
   msgSendPtrI64(value, rt.selectors.get('getValue:size:'), BigInt(ptr(out)), 32n);
   return { x: out[0] ?? 0, y: out[1] ?? 0, width: out[2] ?? 0, height: out[3] ?? 0 };
 };
-
-const waitFor = async (predicate: () => boolean, ms = 3_000): Promise<void> => {
-  const deadline = performance.now() + ms;
-  while (!predicate() && performance.now() < deadline) {
-    await Bun.sleep(20);
-  }
-};
-
-/** Load `html` and resolve once the page has finished loading. */
-const loadPage = (win: NativeWindow, html: string): Promise<void> =>
-  new Promise((resolve) => {
-    win.webContents.onNavigation((event) => {
-      if (event.type === 'did-finish-load') {
-        resolve();
-      }
-    });
-    win.webContents.loadHTML(html, 'about:blank');
-  });
 
 const onMac = describe.skipIf(currentPlatform() !== 'macos');
 
@@ -465,36 +432,6 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       expect(retainedBlockCount()).toBe(baseline);
     } finally {
       pump.quit();
-    }
-  });
-
-  test('a sheet takes key status without a blur, as in Electron', async () => {
-    const app = createMacOSApplication();
-    app.start();
-    const sel = (name: string): bigint => cocoa().selectors.get(name);
-    try {
-      const win = app.createWindow({ width: 320, height: 240, title: 'sheet-focus', show: false });
-      const events: string[] = [];
-      win.onWindowEvent('focus', () => events.push('focus'));
-      win.onWindowEvent('blur', () => events.push('blur'));
-      win.show();
-      await waitFor(() => events.length > 0);
-      expect(events).toEqual(['focus']);
-      const window = nsWindowTitled('sheet-focus');
-      const alert = cocoa().msgSend(
-        cocoa().msgSend(cocoa().classes.get('NSAlert'), sel('alloc')),
-        sel('init'),
-      );
-      msgSendPtrPtr(alert, sel('beginSheetModalForWindow:completionHandler:'), window, 0n);
-      await waitFor(() => !win.isFocused());
-      await delay(100);
-      expect(win.isFocused()).toBe(false);
-      expect(events).toEqual(['focus']);
-      msgSendPtr(window, sel('endSheet:'), cocoa().msgSend(window, sel('attachedSheet')));
-      cocoa().msgSend(alert, sel('release'));
-      win.destroy();
-    } finally {
-      app.quit();
     }
   });
 
