@@ -54,7 +54,6 @@ class WindowsWindow implements NativeWindow {
   readonly #closedCallbacks: Array<() => void> = [];
   #title: string;
   #fullscreen = false;
-  #readyToShown = false;
   #savedStyle = 0n;
   #savedBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -105,13 +104,6 @@ class WindowsWindow implements NativeWindow {
         for (const callback of this.#closedCallbacks) {
           callback();
         }
-      }
-    });
-    // `ready-to-show` fires once, on the first finished load (as on macOS and Linux).
-    this.#webContents.onNavigation((event) => {
-      if (event.type === 'did-finish-load' && !this.#readyToShown) {
-        this.#readyToShown = true;
-        this.#native.emit('ready-to-show');
       }
     });
     if (options.fullscreen === true) {

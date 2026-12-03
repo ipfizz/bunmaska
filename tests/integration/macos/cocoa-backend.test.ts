@@ -23,11 +23,7 @@ import {
   LIBOBJC_PATH,
   setNativeErrorReporterForTesting,
 } from '../../../src/main/platform/macos/objc';
-import type {
-  NativeWebContents,
-  NativeWindow,
-  WindowEventType,
-} from '../../../src/main/platform/native';
+import type { NativeWebContents, NativeWindow } from '../../../src/main/platform/native';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,19 +139,17 @@ onMac('MacOSApplication', () => {
 });
 
 onMac('createMacOSWindow with a hosted view', () => {
-  test('the view gets the new window, its events and a teardown before its release', async () => {
+  test('the view gets the new window and a teardown before its release', async () => {
     const app = createMacOSApplication();
     app.start();
     try {
       const calls: string[] = [];
       const contents = {} as NativeWebContents;
       let hostWindow = 0n;
-      let emit: (type: WindowEventType) => void = () => undefined;
       const win = createMacOSWindow(
         { width: 320, height: 240, title: 'hosted', show: false },
-        (window, _options, emitEvent) => {
+        (window) => {
           hostWindow = window;
-          emit = emitEvent;
           return {
             contents,
             teardown: () => calls.push('teardown'),
@@ -165,12 +159,10 @@ onMac('createMacOSWindow with a hosted view', () => {
       );
       expect(win.webContents).toBe(contents);
       expect(nsWindowTitled('hosted')).toBe(hostWindow);
-      win.onWindowEvent('ready-to-show', () => calls.push('ready-to-show'));
-      emit('ready-to-show');
       win.onClosed(() => calls.push('closed'));
       win.close();
       await delay(50);
-      expect(calls).toEqual(['ready-to-show', 'teardown', 'closed', 'release']);
+      expect(calls).toEqual(['teardown', 'closed', 'release']);
     } finally {
       app.quit();
     }

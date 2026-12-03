@@ -80,10 +80,9 @@ export class CefWebContents implements NativeWebContents {
   #alive = true;
   #closing = false;
   #navigated = false;
-  #firstLoad = true;
   #onWindowOpen: ((url: string) => void) | undefined;
 
-  constructor(browser: number, options: NativeWindowOptions, onFirstLoad: () => void) {
+  constructor(browser: number, options: NativeWindowOptions) {
     this.#browser = browser;
     this.#host = toAddress(callMethod(browser, BROWSER.getHost, [], FFIType.ptr));
     this.#session = new CdpSession((json) => {
@@ -136,7 +135,7 @@ export class CefWebContents implements NativeWebContents {
         sharedDevToolsObserver(),
       ),
     );
-    this.#listen(onFirstLoad);
+    this.#listen();
     const sources = documentSources(options);
     this.#ready = Promise.all([
       this.#session.call('Runtime.enable'),
@@ -163,7 +162,7 @@ export class CefWebContents implements NativeWebContents {
     return this.#closed;
   }
 
-  #listen(onFirstLoad: () => void): void {
+  #listen(): void {
     const isMain = (params: CdpParams): boolean => params['frameId'] === this.#mainFrameId;
     this.#session.on('Page.frameStartedLoading', (p) => {
       if (isMain(p)) {
@@ -180,13 +179,7 @@ export class CefWebContents implements NativeWebContents {
       }
     });
     this.#session.on('Page.domContentEventFired', () => this.#emit({ type: 'dom-ready' }));
-    this.#session.on('Page.loadEventFired', () => {
-      this.#emit({ type: 'did-finish-load' });
-      if (this.#navigated && this.#firstLoad) {
-        this.#firstLoad = false;
-        onFirstLoad();
-      }
-    });
+    this.#session.on('Page.loadEventFired', () => this.#emit({ type: 'did-finish-load' }));
     this.#session.on('Page.frameStoppedLoading', (p) => {
       if (isMain(p)) {
         this.#emit({ type: 'did-stop-loading' });

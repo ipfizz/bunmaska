@@ -361,14 +361,6 @@ class LinuxWindow implements NativeWindow {
       makeNotifyCallback(() => this.#emitEvent('resize')),
     );
 
-    let readyToShowEmitted = false;
-    this.#webContents.onNavigation((event) => {
-      if (event.type === 'did-finish-load' && !readyToShowEmitted) {
-        readyToShowEmitted = true;
-        this.#emitEvent('ready-to-show');
-      }
-    });
-
     if (options.show) {
       this.show();
     }

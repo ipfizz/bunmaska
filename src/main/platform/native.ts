@@ -74,8 +74,8 @@ export type KeyboardInputEvent = {
 export type NativeInputEvent = MouseInputEvent | KeyboardInputEvent;
 
 /**
- * The web view in a window. Every `on*` registration appends, never replaces: a backend may
- * listen internally too (Linux and Windows derive `ready-to-show` from `onNavigation`).
+ * The web view in a window. Every `on*` registration appends, never replaces: the api layer
+ * registers several per view (browser-window derives `ready-to-show` from `onNavigation`).
  */
 export interface NativeWebContents {
   /** Any URL WebKit loads, registered custom schemes included. */
@@ -137,8 +137,7 @@ export type WindowEventType =
   | 'maximize'
   | 'unmaximize'
   | 'minimize'
-  | 'restore'
-  | 'ready-to-show';
+  | 'restore';
 
 export interface NativeWindow {
   readonly webContents: NativeWebContents;

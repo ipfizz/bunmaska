@@ -20,6 +20,7 @@ import { resetBootstrapForTesting } from '../../../../src/main/bootstrap';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type {
   NativeApplication,
+  NativeNavigationEvent,
   NativeWebContents,
   NativeWindow,
   NativeWindowOptions,
@@ -34,6 +35,8 @@ type FakeWindow = NativeWindow & {
   fireClosed: () => void;
   /** Fire a non-preventable window event up through the seam. */
   fireEvent: (type: WindowEventType) => void;
+  /** Fire a navigation event at every listener on the window's web contents. */
+  fireNavigation: (event: NativeNavigationEvent) => void;
   /**
    * Simulate a native close attempt: run the registered close callback. Returns
    * whether the close was vetoed (callback returned true). When not vetoed, the
@@ -67,6 +70,7 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
   let teardowns = 0;
   let tornDown = false;
   const eventCallbacks = new Map<WindowEventType, () => void>();
+  const navigationCallbacks: Array<(event: NativeNavigationEvent) => void> = [];
   const teardown = (): void => {
     if (tornDown) {
       return;
@@ -102,7 +106,9 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
     },
     sendEnvelopeToRenderer: () => undefined,
     onRendererEnvelope: () => undefined,
-    onNavigation: () => undefined,
+    onNavigation: (cb) => {
+      navigationCallbacks.push(cb);
+    },
     setWindowOpenHandler: () => undefined,
     sendInputEvent: () => undefined,
   };
@@ -192,6 +198,11 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
     closePopupMenu: () => undefined,
     fireClosed: () => onClosed?.(),
     fireEvent: (type) => eventCallbacks.get(type)?.(),
+    fireNavigation: (event) => {
+      for (const cb of navigationCallbacks) {
+        cb(event);
+      }
+    },
     fireCloseRequest: () => {
       if (onClose?.() === true) {
         return true;
@@ -551,7 +562,6 @@ describe('BrowserWindow lifecycle events', () => {
     'unmaximize',
     'minimize',
     'restore',
-    'ready-to-show',
   ];
 
   for (const type of simpleEvents) {
@@ -565,6 +575,17 @@ describe('BrowserWindow lifecycle events', () => {
       expect(fired).toBe(1);
     });
   }
+
+  test('ready-to-show fires once, at the first did-finish-load and ahead of it', () => {
+    const win = new BrowserWindow();
+    const order: string[] = [];
+    win.on('ready-to-show', () => order.push('ready-to-show'));
+    win.webContents.on('did-finish-load', () => order.push('did-finish-load'));
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    windows[0]?.fireNavigation({ type: 'did-finish-load' });
+    windows[0]?.fireNavigation({ type: 'did-finish-load' });
+    expect(order).toEqual(['ready-to-show', 'did-finish-load', 'did-finish-load']);
+  });
 
   test('a native close request with no listeners proceeds to closed', () => {
     const win = new BrowserWindow();

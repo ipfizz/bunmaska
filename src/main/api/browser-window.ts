@@ -59,7 +59,6 @@ const WINDOW_EVENT_TYPES: readonly WindowEventType[] = [
   'unmaximize',
   'minimize',
   'restore',
-  'ready-to-show',
 ];
 
 const registry = new Map<number, BrowserWindow>();
@@ -126,6 +125,14 @@ export class BrowserWindow extends EventEmitter {
       ...(options.resizable !== undefined ? { resizable: options.resizable } : {}),
       ...(options.frame !== undefined ? { frame: options.frame } : {}),
       ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
+    });
+    // Before WebContents subscribes: Electron's ready-to-show (first layout) leads did-finish-load.
+    let readyToShow = false;
+    this.#window.webContents.onNavigation((event) => {
+      if (event.type === 'did-finish-load' && !readyToShow && !this.#destroyed) {
+        readyToShow = true;
+        this.emit('ready-to-show');
+      }
     });
     this.webContents = new WebContents(this.#native.webContents);
     popupTargets.set(this, {

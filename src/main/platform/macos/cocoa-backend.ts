@@ -827,14 +827,10 @@ export type MacOSViewHost = {
   readonly release: () => void;
 };
 
-/** Builds the view inside a new NSWindow; `emit` surfaces window events such as `ready-to-show`. */
-export type MacOSViewAttacher = (
-  window: Handle,
-  options: NativeWindowOptions,
-  emit: (type: WindowEventType) => void,
-) => MacOSViewHost;
+/** Builds the view inside a new NSWindow. */
+export type MacOSViewAttacher = (window: Handle, options: NativeWindowOptions) => MacOSViewHost;
 
-const attachWebKitView: MacOSViewAttacher = (window, options, emit) => {
+const attachWebKitView: MacOSViewAttacher = (window, options) => {
   const rt = cocoa();
   const frame: readonly [number, number, number, number] = [0, 0, options.width, options.height];
 
@@ -927,14 +923,9 @@ const attachWebKitView: MacOSViewAttacher = (window, options, emit) => {
   rt.msgSend(configuration, rt.selectors.get('release'));
   contents = new MacOSWebContents(webview, isolatedWorld);
 
-  let readyToShowEmitted = false;
-  const navigationDelegate = createNavigationDelegate((event) => {
-    contents?.deliverNavigation(event);
-    if (event.type === 'did-finish-load' && !readyToShowEmitted) {
-      readyToShowEmitted = true;
-      emit('ready-to-show');
-    }
-  });
+  const navigationDelegate = createNavigationDelegate((event) =>
+    contents?.deliverNavigation(event),
+  );
   msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
 
   // window.open and target=_blank go to the JS handler; nil means no child view.
@@ -1002,9 +993,7 @@ export const createMacOSWindow = (
   // Electron's default placement.
   rt.msgSend(window, rt.selectors.get('center'));
 
-  // Assigned below; the view's and the delegate's closures only run on later native callbacks.
-  let nativeWindow: MacOSWindow;
-  const view = attach(window, options, (type) => nativeWindow.emitEvent(type));
+  const view = attach(window, options);
   msgSendPtr(window, rt.selectors.get('setTitle:'), nsString(options.title));
 
   // Detach the delegate before releasing, so no late notification fires.
@@ -1015,7 +1004,7 @@ export const createMacOSWindow = (
     cocoa().msgSend(window, rt.selectors.get('release'));
   };
 
-  nativeWindow = new MacOSWindow(window, view.contents, view.teardown, releaseNative);
+  const nativeWindow = new MacOSWindow(window, view.contents, view.teardown, releaseNative);
 
   const windowDelegate = createWindowDelegate({
     shouldClose: () => nativeWindow.shouldClose(),
