@@ -40,6 +40,19 @@ export const requestAppInstanceLock = (app: App, additionalData: unknown): boole
   });
 };
 
+/** How long an exit waits for a secondary's asynchronous hand-off (Windows has no synchronous one). */
+const HAND_OFF_EXIT_WAIT_MS = 500;
+
+/** Runs `exit` once a pending asynchronous hand-off finished, or after a short bound. */
+export const exitAfterAppHandOff = (app: App, exit: () => void): void => {
+  const pending = managers.get(app)?.pendingNotify;
+  if (pending === undefined) {
+    exit();
+    return;
+  }
+  void Promise.race([pending, Bun.sleep(HAND_OFF_EXIT_WAIT_MS)]).then(exit);
+};
+
 export const hasAppInstanceLock = (app: App): boolean => managerOf(app).has();
 
 export const releaseAppInstanceLock = (app: App): void => managerOf(app).release();

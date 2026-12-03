@@ -506,19 +506,27 @@ describe('App.relaunch', () => {
 });
 
 describe('App single-instance lock', () => {
+  const inertBackend: LockBackend = {
+    tryCreateLock: () => false,
+    readLock: () => undefined,
+    isAlive: () => false,
+    clearLock: () => undefined,
+    startServer: () => undefined,
+    handOff: () => true,
+    notify: async () => undefined,
+    sleep: () => undefined,
+    stop: () => undefined,
+  };
+
   /** A primary manager over a fake backend; `deliver` plays a peer's message. */
   const primary = (): { manager: SingleInstanceManager; deliver: (json: string) => void } => {
     let onMessage: ((json: string) => void) | undefined;
     const backend: LockBackend = {
+      ...inertBackend,
       tryCreateLock: () => true,
-      readLockPid: () => undefined,
-      isAlive: () => false,
-      clearLock: () => undefined,
       startServer: (_path, cb) => {
         onMessage = cb;
       },
-      notify: () => undefined,
-      stop: () => undefined,
     };
     return {
       manager: new SingleInstanceManager(backend, { lockPath: '/l', socketPath: '/s', pid: 1 }),
@@ -542,6 +550,32 @@ describe('App single-instance lock', () => {
     expect(captured).toBeUndefined();
     await flush();
     expect(captured).toEqual({ argv: ['p', 'q'], cwd: '/peer', data: { z: 1 } });
+  });
+
+  test('a secondary quitting at once exits after its asynchronous hand-off', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    let delivered: () => void = () => undefined;
+    const backend: LockBackend = {
+      ...inertBackend,
+      handOff: () => undefined,
+      readLock: () => ({ pid: 42, ageMs: 60_000 }),
+      isAlive: () => true,
+      notify: () =>
+        new Promise<void>((resolve) => {
+          delivered = resolve;
+        }),
+    };
+    setAppSingleInstanceForTesting(
+      a,
+      new SingleInstanceManager(backend, { lockPath: '/l', socketPath: '/s', pid: 1 }),
+    );
+    expect(a.requestSingleInstanceLock()).toBe(false);
+    a.quit();
+    expect(exits).toEqual([]);
+    delivered();
+    await Bun.sleep(0);
+    expect(exits).toEqual([0]);
   });
 
   test('holds second-instance until after ready', async () => {

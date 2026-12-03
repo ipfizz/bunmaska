@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createLogger } from '../../common/logger';
+import { sendToUnixSocketSync } from '../platform/unix-socket-sync';
 import type { LockBackend } from './single-instance';
 
 const log = createLogger('single-instance');
@@ -36,10 +37,12 @@ export const createLockBackend = (): LockBackend => {
       }
     },
 
-    readLockPid(lockPath) {
+    readLock(lockPath) {
       try {
+        const ageMs = Date.now() - statSync(lockPath).mtimeMs;
+        // `wx` creates the file before it writes the pid, so a racing reader can see it empty.
         const pid = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
-        return Number.isInteger(pid) ? pid : undefined;
+        return { pid: Number.isInteger(pid) ? pid : undefined, ageMs };
       } catch {
         return undefined;
       }
@@ -86,22 +89,39 @@ export const createLockBackend = (): LockBackend => {
       });
     },
 
-    notify(socketPath, json) {
-      void Bun.connect<undefined>({
-        unix: socketPath,
-        socket: {
-          open(socket) {
-            socket.write(json);
-            socket.end();
-          },
-          data() {
-            // The primary does not reply.
-          },
-          error(_socket, error) {
-            log.warn('could not notify primary instance', error);
-          },
-        },
-      }).catch((error) => log.warn('could not connect to primary instance', error));
+    handOff(socketPath, json) {
+      return sendToUnixSocketSync(socketPath, Buffer.from(json, 'utf8'));
+    },
+
+    async notify(socketPath, json) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          void Bun.connect<undefined>({
+            unix: socketPath,
+            socket: {
+              open(socket) {
+                socket.write(json);
+                socket.end();
+              },
+              data() {
+                // The primary does not reply.
+              },
+              close() {
+                resolve();
+              },
+              error(_socket, error) {
+                reject(error);
+              },
+            },
+          }).catch(reject);
+        });
+      } catch (error) {
+        log.warn('could not notify the primary instance', error);
+      }
+    },
+
+    sleep(ms) {
+      Bun.sleepSync(ms);
     },
 
     stop(lockPath, socketPath) {

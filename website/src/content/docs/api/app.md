@@ -315,7 +315,7 @@ console.log(app.getBadgeCount())
 
 * `additionalData` unknown (optional) - JSON-serializable data forwarded to the primary instance.
 
-Returns `boolean` - `true` if this is the primary instance and your app should continue loading; `false` if another instance already holds the lock, in which case this process's `argv`/`cwd`/`additionalData` are sent to the primary asynchronously (it receives them as a `second-instance` event) and you should quit. The lock is released when the process exits. It is unverified on Windows.
+Returns `boolean` - `true` if this is the primary instance and your app should continue loading; `false` if another instance already holds the lock, in which case this process's `argv`/`cwd`/`additionalData` have been handed to the primary (it receives them as a `second-instance` event) and you should quit. On macOS and Linux the hand-off finishes before the call returns, so quitting at once, even with `process.exit()`, loses nothing; on Windows it is still in flight, and `app.quit()` or `app.exit()` wait for it for up to half a second. The primary is the instance whose lock file is answered by its socket: a lock left by a crashed instance is taken over even when the OS has given its process id to another program. The lock is released when the process exits. It is unverified on Windows.
 
 ```ts
 import { app, BrowserWindow } from 'bunmaska'

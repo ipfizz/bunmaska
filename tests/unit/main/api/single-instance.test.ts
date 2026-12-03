@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import {
   decodePayload,
   encodePayload,
@@ -11,30 +12,61 @@ type Calls = {
   created: number;
   cleared: number;
   servers: Array<(json: string) => void>;
+  handedOff: string[];
   notified: string[];
+  slept: number;
   stopped: number;
 };
 
-const makeBackend = (
-  opts: { acquire?: boolean[]; existingPid?: number; alive?: boolean } = {},
-): { backend: LockBackend; calls: Calls } => {
+type FakeOptions = {
+  acquire?: boolean[];
+  /** Each sync hand-off's outcome in turn; the last one repeats. `undefined` = no sync client. */
+  handOff?: Array<boolean | undefined>;
+  lock?: { pid: number | undefined; ageMs: number };
+  alive?: boolean;
+  listenThrows?: boolean;
+};
+
+const makeBackend = (opts: FakeOptions = {}): { backend: LockBackend; calls: Calls } => {
   const acquireQueue = [...(opts.acquire ?? [true])];
-  const calls: Calls = { created: 0, cleared: 0, servers: [], notified: [], stopped: 0 };
+  const handOffs = [...(opts.handOff ?? [true])];
+  const calls: Calls = {
+    created: 0,
+    cleared: 0,
+    servers: [],
+    handedOff: [],
+    notified: [],
+    slept: 0,
+    stopped: 0,
+  };
   const backend: LockBackend = {
     tryCreateLock: () => {
       calls.created += 1;
       return acquireQueue.shift() ?? false;
     },
-    readLockPid: () => opts.existingPid,
+    readLock: () => opts.lock,
     isAlive: () => opts.alive ?? false,
     clearLock: () => {
       calls.cleared += 1;
     },
     startServer: (_socketPath, onMessage) => {
+      if (opts.listenThrows === true) {
+        throw new Error('EADDRINUSE');
+      }
       calls.servers.push(onMessage);
     },
-    notify: (_socketPath, json) => {
+    handOff: (_socketPath, json) => {
+      const outcome = handOffs.length > 1 ? handOffs.shift() : handOffs[0];
+      if (outcome === true) {
+        calls.handedOff.push(json);
+      }
+      return outcome;
+    },
+    notify: async (_socketPath, json) => {
       calls.notified.push(json);
+    },
+    sleep: () => {
+      calls.slept += 1;
     },
     stop: () => {
       calls.stopped += 1;
@@ -82,26 +114,79 @@ describe('SingleInstanceManager.request', () => {
     expect(calls.created).toBe(1);
   });
 
-  test('becomes secondary and notifies the live primary', () => {
-    const { backend, calls } = makeBackend({ acquire: [false], existingPid: 42, alive: true });
+  test('a secondary has handed its payload to the primary when request returns', () => {
+    const { backend, calls } = makeBackend({ acquire: [false], handOff: [true] });
     const mgr = new SingleInstanceManager(backend, PATHS);
     expect(mgr.request(PAYLOAD, () => undefined)).toBe(false);
     expect(mgr.has()).toBe(false);
     expect(calls.servers).toHaveLength(0);
-    expect(calls.notified).toEqual([encodePayload(PAYLOAD)]);
+    expect(calls.handedOff).toEqual([encodePayload(PAYLOAD)]);
   });
 
-  test('reclaims a stale lock when the recorded pid is dead', () => {
+  test('reclaims an old lock nobody listens behind, though the OS reused its pid', () => {
     const { backend, calls } = makeBackend({
       acquire: [false, true],
-      existingPid: 42,
-      alive: false,
+      handOff: [false],
+      lock: { pid: 42, ageMs: 60_000 },
+      alive: true,
     });
     const mgr = new SingleInstanceManager(backend, PATHS);
     expect(mgr.request(PAYLOAD, () => undefined)).toBe(true);
     expect(calls.cleared).toBe(1);
-    expect(calls.created).toBe(2);
     expect(mgr.has()).toBe(true);
+  });
+
+  test('waits for a primary that took the lock but does not listen yet', () => {
+    const { backend, calls } = makeBackend({
+      acquire: [false],
+      handOff: [false, false, true],
+      lock: { pid: undefined, ageMs: 5 },
+    });
+    const mgr = new SingleInstanceManager(backend, PATHS);
+    expect(mgr.request(PAYLOAD, () => undefined)).toBe(false);
+    expect(calls.slept).toBe(2);
+    expect(calls.cleared).toBe(0);
+    expect(calls.handedOff).toEqual([encodePayload(PAYLOAD)]);
+  });
+
+  test('reclaims a fresh lock at once when its holder is dead', () => {
+    const { backend, calls } = makeBackend({
+      acquire: [false, true],
+      handOff: [false],
+      lock: { pid: 42, ageMs: 5 },
+      alive: false,
+    });
+    const mgr = new SingleInstanceManager(backend, PATHS);
+    expect(mgr.request(PAYLOAD, () => undefined)).toBe(true);
+    expect(calls.slept).toBe(0);
+    expect(calls.cleared).toBe(1);
+  });
+
+  test('without a synchronous hand-off, a live recorded pid makes a secondary that notifies', () => {
+    const { backend, calls } = makeBackend({
+      acquire: [false],
+      handOff: [undefined],
+      lock: { pid: 42, ageMs: 60_000 },
+      alive: true,
+    });
+    const mgr = new SingleInstanceManager(backend, PATHS);
+    expect(mgr.request(PAYLOAD, () => undefined)).toBe(false);
+    expect(calls.notified).toEqual([encodePayload(PAYLOAD)]);
+    expect(calls.cleared).toBe(0);
+  });
+
+  test('a primary that cannot listen stays primary, without the hand-off', () => {
+    const warnings: string[] = [];
+    setLogSink((entry) => warnings.push(entry.message));
+    try {
+      const { backend } = makeBackend({ acquire: [true], listenThrows: true });
+      const mgr = new SingleInstanceManager(backend, PATHS);
+      expect(mgr.request(PAYLOAD, () => undefined)).toBe(true);
+      expect(mgr.has()).toBe(true);
+      expect(warnings).toHaveLength(1);
+    } finally {
+      resetLogger();
+    }
   });
 
   test('delivers a decoded payload to the second-instance callback', () => {
@@ -138,7 +223,7 @@ describe('SingleInstanceManager.release', () => {
   });
 
   test('is a no-op when not held', () => {
-    const { backend, calls } = makeBackend({ acquire: [false], existingPid: 42, alive: true });
+    const { backend, calls } = makeBackend({ acquire: [false], handOff: [true] });
     const mgr = new SingleInstanceManager(backend, PATHS);
     mgr.request(PAYLOAD, () => undefined);
     mgr.release();

@@ -387,7 +387,7 @@ Accelerator strings such as `CmdOrCtrl+Shift+K` parse the same way on all three.
 ### `requestSingleInstanceLock`
 
 - **macOS and Linux:** works like Electron. A second launch passes its arguments, working directory and `additionalData` to the first instance as a `second-instance` event, never before `ready`.
-- **Windows:** the lock itself is a plain file. The hand-off that fires `second-instance` in the first copy goes over a Unix domain socket (a local socket file), which hasn't been tested on Windows. If you rely on `second-instance`, for example to focus your window or open a file the user double-clicked, test it on Windows before you ship.
+- **Windows:** the lock itself is a plain file. The hand-off that fires `second-instance` in the first copy goes over a Unix domain socket (a local socket file), which hasn't been tested on Windows, and it is asynchronous there: quit with `app.quit()` or `app.exit()`, which wait for it, not `process.exit()`. A lock left by a crashed copy is judged by its process id, so a reused id can lock the app out until the lock file in `userData` is deleted. If you rely on `second-instance`, for example to focus your window or open a file the user double-clicked, test it on Windows before you ship.
 
 ## Why some things can't work on an OS
 

@@ -12,6 +12,7 @@ import { type Dock, displayBadgeCount, getDock } from './app-desktop';
 import { installQuitHandler, Menu } from './menu';
 import { engineUserAgent, nativeApp } from '../native-app';
 import {
+  exitAfterAppHandOff,
   hasAppInstanceLock,
   releaseAppInstanceLock,
   requestAppInstanceLock,
@@ -279,7 +280,7 @@ export class App extends EventEmitter {
 
   /** Destroys every window without asking, emits `quit` (not `before-quit` or `will-quit`), exits. */
   exit(exitCode = 0): void {
-    exitApp(this, exitCode, (code) => this.#environment().exit(code));
+    exitApp(this, exitCode, (code) => this.#exitProcess(code));
   }
 
   /** Takes effect when the current instance exits. */
@@ -304,7 +305,11 @@ export class App extends EventEmitter {
 
   /** Electron's quit sequence (app-lifecycle.ts): any of its events, or a window, can cancel it. */
   quit(exitCode = 0): void {
-    quitApp(this, exitCode, (code) => this.#environment().exit(code));
+    quitApp(this, exitCode, (code) => this.#exitProcess(code));
+  }
+
+  #exitProcess(code: number): void {
+    exitAfterAppHandOff(this, () => this.#environment().exit(code));
   }
 }
 

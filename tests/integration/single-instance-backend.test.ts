@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentPlatform } from '../../src/common/platform';
@@ -33,14 +33,16 @@ describe('createLockBackend - pidfile', () => {
     expect(backend.tryCreateLock(lockPath, process.pid)).toBe(false);
   });
 
-  test('readLockPid returns the recorded pid', () => {
+  test('readLock returns the recorded pid and how old the lock is', () => {
     const backend = createLockBackend();
     backend.tryCreateLock(lockPath, 4321);
-    expect(backend.readLockPid(lockPath)).toBe(4321);
+    const lock = backend.readLock(lockPath);
+    expect(lock?.pid).toBe(4321);
+    expect(lock?.ageMs).toBeLessThan(5000);
   });
 
-  test('readLockPid returns undefined when the lock is absent', () => {
-    expect(createLockBackend().readLockPid(lockPath)).toBeUndefined();
+  test('readLock returns undefined when the lock is absent', () => {
+    expect(createLockBackend().readLock(lockPath)).toBeUndefined();
   });
 
   test('isAlive is true for this process and false for a dead pid', () => {
@@ -183,4 +185,57 @@ describe('SingleInstanceManager over the real backend (end-to-end)', () => {
     primary.release();
     expect(received).toEqual([payload]);
   });
+
+  // Windows has no synchronous hand-off yet: there an app.quit() waits for it instead.
+  test.skipIf(currentPlatform() === 'windows')(
+    'a secondary that exits right after the lock call has already handed off',
+    async () => {
+      const received: SecondInstancePayload[] = [];
+      const primary = new SingleInstanceManager(createLockBackend(), {
+        lockPath,
+        socketPath,
+        pid: process.pid,
+      });
+      primary.request({ argv: ['primary'], cwd: '/p', additionalData: undefined }, (p) =>
+        received.push(p),
+      );
+      const module = (name: string): string =>
+        JSON.stringify(join(import.meta.dir, `../../src/main/api/${name}.ts`));
+      const script = [
+        `import { SingleInstanceManager } from ${module('single-instance')};`,
+        `import { createLockBackend } from ${module('single-instance-backend')};`,
+        'const manager = new SingleInstanceManager(createLockBackend(), {',
+        `  lockPath: ${JSON.stringify(lockPath)},`,
+        `  socketPath: ${JSON.stringify(socketPath)},`,
+        '  pid: process.pid,',
+        '});',
+        "const gotTheLock = manager.request({ argv: ['late'], cwd: '/l', additionalData: 3 }, () => {});",
+        'process.exit(gotTheLock ? 1 : 0);',
+      ].join('\n');
+      const child = Bun.spawn([process.execPath, '-e', script]);
+      expect(await child.exited).toBe(0);
+      for (let i = 0; i < 80 && received.length === 0; i += 1) {
+        await delay(25);
+      }
+      primary.release();
+      expect(received).toEqual([{ argv: ['late'], cwd: '/l', additionalData: 3 }]);
+    },
+  );
+
+  test.skipIf(currentPlatform() === 'windows')(
+    'an old lock whose pid the OS reused, with nothing listening, is taken over',
+    () => {
+      writeFileSync(lockPath, '1');
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      utimesSync(lockPath, hourAgo, hourAgo);
+      const manager = new SingleInstanceManager(createLockBackend(), {
+        lockPath,
+        socketPath,
+        pid: process.pid,
+      });
+      const payload = { argv: [], cwd: '/', additionalData: undefined };
+      expect(manager.request(payload, () => undefined)).toBe(true);
+      manager.release();
+    },
+  );
 });
