@@ -80,7 +80,7 @@ const [file] = dialog.showOpenDialogSync({ properties: ['openFile'] }) ?? [];
   * `title` string (optional) - The panel's title (macOS and Linux; Linux otherwise keeps GTK's translated title).
   * `defaultPath` string (optional) - A file name, a full file path, or a folder to open in, as in Electron. Windows takes a name or a full file path, but not a bare folder.
   * `buttonLabel` string (optional) - The confirm button's label (macOS and Linux).
-  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
+  * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`. On Windows a name typed without an extension gets the first filter's first extension, as in Electron.
   * `message` string (optional) _macOS_ - Text shown above the panel's fields.
   * `nameFieldLabel` string (optional) _macOS_ - The label in front of the file name field.
   * `showsTagField` boolean (optional) _macOS_ - `false` hides the tags field. Defaults to `true`.

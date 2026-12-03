@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { type Pointer, read } from 'bun:ffi';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildFileFilter,
+  type FileDialogRequest,
   initialDirectory,
+  openFileName,
   parseSelectedPaths,
   readFileDialogResult,
 } from '../../../../../src/main/platform/windows/windows-dialog';
@@ -83,5 +86,31 @@ describe('initialDirectory', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('openFileName', () => {
+  const request: FileDialogRequest = {
+    flags: 0,
+    extensions: ['json', 'csv'],
+    defaultName: 'report',
+    initialDir: '',
+  };
+
+  /** The wide string an `OPENFILENAMEW` pointer field at `offset` points to. */
+  const stringAt = (ofn: Uint8Array, offset: number): string => {
+    const address = Number(new DataView(ofn.buffer).getBigUint64(offset, true)) as Pointer;
+    let text = '';
+    for (let at = 0; read.u16(address, at) !== 0; at += 2) {
+      text += String.fromCharCode(read.u16(address, at));
+    }
+    return text;
+  };
+
+  test('names the first extension as lpstrDefExt (offset 104), so a typed name gets it', () => {
+    const dialog = openFileName(request);
+    expect(stringAt(dialog.ofn, 104)).toBe('json');
+    expect(stringAt(dialog.ofn, 48)).toBe('report');
+    expect(dialog.keepAlive.length).toBeGreaterThan(0);
   });
 });

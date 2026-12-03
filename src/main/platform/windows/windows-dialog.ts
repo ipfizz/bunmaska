@@ -32,6 +32,7 @@ const OFN_FILE_OFFSET = 48; // lpstrFile (output buffer)
 const OFN_MAX_FILE_OFFSET = 56; // nMaxFile (in WCHARs)
 const OFN_INITIAL_DIR_OFFSET = 80; // lpstrInitialDir
 const OFN_FLAGS_OFFSET = 96; // Flags
+const OFN_DEF_EXT_OFFSET = 104; // lpstrDefExt
 /** `sizeof(BROWSEINFOW)` (x64) and the field offsets used below. */
 const BI_SIZE = 64;
 const BI_DISPLAY_NAME_OFFSET = 16; // pszDisplayName
@@ -89,37 +90,67 @@ export const readFileDialogResult = (buffer: Uint8Array, multi: boolean): string
   return parseSelectedPaths(end < 0 ? list : list.slice(0, end));
 };
 
-/** Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s). */
-const runFileDialog = (
-  call: (ofnPtr: ReturnType<typeof ptr>) => number,
-  extensions: ReadonlyArray<string>,
-  flags: number,
-  defaultName: string,
-  initialDir: string,
-): string[] => {
-  const filterBuffer = wstr(buildFileFilter(extensions));
-  const initialDirBuffer = wstr(initialDir);
-  const fileBuffer = new Uint8Array(FILE_BUFFER_WCHARS * 2);
-  if (defaultName.length > 0) {
-    const name = wstr(defaultName);
-    fileBuffer.set(name.subarray(0, Math.min(name.length, FILE_BUFFER_WCHARS * 2 - 2)), 0);
-  }
-  const fileBufferPtr = ptr(fileBuffer);
+/** What one `GetOpenFileNameW`/`GetSaveFileNameW` call shows. */
+export type FileDialogRequest = {
+  readonly flags: number;
+  /** Without dots; the first is appended to a name typed without an extension, as in Electron. */
+  readonly extensions: ReadonlyArray<string>;
+  readonly defaultName: string;
+  readonly initialDir: string;
+};
+
+/** An `OPENFILENAMEW` whose pointer fields reach into `keepAlive`, which must outlive the call. */
+export type OpenFileName = {
+  readonly ofn: Uint8Array;
+  /** `lpstrFile`, which holds the chosen path(s) after the call. */
+  readonly file: Uint8Array;
+  readonly keepAlive: readonly Uint8Array[];
+};
+
+export const openFileName = (request: FileDialogRequest): OpenFileName => {
+  const file = new Uint8Array(FILE_BUFFER_WCHARS * 2);
+  file.set(wstr(request.defaultName).subarray(0, file.length - 2));
   const ofn = new Uint8Array(OFN_SIZE);
   const view = new DataView(ofn.buffer);
+  const keepAlive: Uint8Array[] = [];
+  const pointTo = (offset: number, buffer: Uint8Array): void => {
+    keepAlive.push(buffer);
+    view.setBigUint64(offset, BigInt(ptr(buffer)), true);
+  };
   view.setUint32(0, OFN_SIZE, true); // lStructSize
-  view.setBigUint64(OFN_FILTER_OFFSET, BigInt(ptr(filterBuffer)), true);
+  pointTo(OFN_FILTER_OFFSET, wstr(buildFileFilter(request.extensions)));
   view.setUint32(OFN_FILTER_INDEX_OFFSET, 1, true);
-  view.setBigUint64(OFN_FILE_OFFSET, BigInt(fileBufferPtr), true);
+  pointTo(OFN_FILE_OFFSET, file);
   view.setUint32(OFN_MAX_FILE_OFFSET, FILE_BUFFER_WCHARS, true);
-  view.setUint32(OFN_FLAGS_OFFSET, flags, true);
-  if (initialDir.length > 0) {
-    view.setBigUint64(OFN_INITIAL_DIR_OFFSET, BigInt(ptr(initialDirBuffer)), true);
+  if (request.initialDir.length > 0) {
+    pointTo(OFN_INITIAL_DIR_OFFSET, wstr(request.initialDir));
   }
-  if (call(ptr(ofn)) === 0) {
-    return []; // the user cancelled
+  view.setUint32(OFN_FLAGS_OFFSET, request.flags, true);
+  const [defaultExtension] = request.extensions;
+  if (defaultExtension !== undefined) {
+    pointTo(OFN_DEF_EXT_OFFSET, wstr(defaultExtension));
   }
-  return readFileDialogResult(fileBuffer, (flags & OFN_ALLOWMULTISELECT) !== 0);
+  return { ofn, file, keepAlive };
+};
+
+/**
+ * Buffers a running dialog reads through raw pointers, held here so a GC cannot free one: the
+ * dialog's modal loop still runs page callbacks, so JS allocates while it is open (S09-01).
+ */
+const runningDialogBuffers = new Set<readonly Uint8Array[]>();
+
+/** Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s). */
+const runFileDialog = (call: (ofn: Uint8Array) => number, request: FileDialogRequest): string[] => {
+  const { ofn, file, keepAlive } = openFileName(request);
+  runningDialogBuffers.add(keepAlive);
+  try {
+    if (call(ofn) === 0) {
+      return []; // the user cancelled
+    }
+  } finally {
+    runningDialogBuffers.delete(keepAlive);
+  }
+  return readFileDialogResult(file, (request.flags & OFN_ALLOWMULTISELECT) !== 0);
 };
 
 /** Show the legacy folder picker, returning the chosen directory or `[]` on cancel. */
@@ -154,25 +185,23 @@ const showOpenDialog = (spec: OpenDialogSpec): string[] => {
     OFN_HIDEREADONLY |
     OFN_NOCHANGEDIR |
     (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
-  return runFileDialog(
-    (ofnPtr) => loadComdlg32().symbols.GetOpenFileNameW(ofnPtr),
-    spec.extensions,
+  return runFileDialog((ofn) => loadComdlg32().symbols.GetOpenFileNameW(ofn), {
     flags,
-    '',
-    initialDirectory(spec.defaultPath),
-  );
+    extensions: spec.extensions,
+    defaultName: '',
+    initialDir: initialDirectory(spec.defaultPath),
+  });
 };
 
 const showSaveDialog = (spec: SaveDialogSpec): string => {
   const flags =
     OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-  const [path] = runFileDialog(
-    (ofnPtr) => loadComdlg32().symbols.GetSaveFileNameW(ofnPtr),
-    spec.extensions,
+  const [path] = runFileDialog((ofn) => loadComdlg32().symbols.GetSaveFileNameW(ofn), {
     flags,
-    spec.defaultName,
-    '',
-  );
+    extensions: spec.extensions,
+    defaultName: spec.defaultName,
+    initialDir: '',
+  });
   return path ?? '';
 };
 
