@@ -201,4 +201,4 @@ The default session is deliberately minimal right now. Compared to Electron's `s
 - **`acceptLanguages` argument to `setUserAgent`** - only the User-Agent string is honored.
 - **Events** - the `Session` class emits no events at all yet (no `will-download`, no device events, etc.).
 
-If your app needs cookie CRUD (macOS/Linux), a custom User-Agent, and a storage-clearing button (a full wipe on macOS, cookies + fetch caches on Windows; not yet on Linux), the current surface covers it. Anything proxy-, permission-, or interception-shaped is still on the roadmap.
+If your app needs cookie CRUD (macOS/Linux), a custom User-Agent, and a storage-clearing button (a full wipe on macOS and Linux, cookies + fetch caches on Windows), the current surface covers it. Anything proxy-, permission-, or interception-shaped is still on the roadmap.

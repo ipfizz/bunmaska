@@ -124,7 +124,7 @@ export class LinuxWindowMenus {
       } else {
         gtk.gtk_window_fullscreen(win);
       }
-    } // ponytail: appAction roles (quit/about) are inert on a Linux click; their shortcuts work (D039)
+    }
   }
 
   popupMenu(menuHandle: bigint, x: number, y: number): void {
