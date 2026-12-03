@@ -81,7 +81,7 @@ export const createIpcRenderer = (): IpcRenderer => {
     return api;
   };
 
-  const api: IpcRenderer = {
+  const methods: IpcRenderer = {
     send(channel, ...args) {
       getBridge().send(channel, ...args);
     },
@@ -126,5 +126,7 @@ export const createIpcRenderer = (): IpcRenderer => {
       return api;
     },
   };
+  // Inherited, as on Electron's class instance, so contextBridge copies an exposed one as {}.
+  const api: IpcRenderer = Object.create(methods);
   return api;
 };

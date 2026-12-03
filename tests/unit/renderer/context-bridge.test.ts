@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createIpcRenderer } from '../../../src/renderer/api/ipc-renderer';
 import {
   type ContextBridgeTransport,
   createContextBridge,
@@ -375,6 +376,12 @@ describe('page object hardening', () => {
     expect(Object.getPrototypeOf(received)).toBe(Object.prototype);
     expect(Object.keys(received ?? {})).toEqual(['__proto__']);
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  test('an exposed ipcRenderer reaches the page as an empty object, as in Electron', () => {
+    expect(exposeToPage<object>({ ipcRenderer: createIpcRenderer() })).toEqual({
+      ipcRenderer: {},
+    });
   });
 
   test('a prototype-pollution member name is rejected at expose time', () => {
