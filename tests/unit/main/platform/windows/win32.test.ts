@@ -5,6 +5,7 @@ import {
   fromWide,
   readRect,
   registerWindowClass,
+  wideAt,
   wstr,
 } from '../../../../../src/main/platform/windows/win32';
 
@@ -48,6 +49,15 @@ describe('fromWide', () => {
 
   test('reads all of a buffer that holds no NUL', () => {
     expect(fromWide(Buffer.from('abc', 'utf16le'))).toBe('abc');
+  });
+});
+
+describe('wideAt', () => {
+  test('reads the string at an address up to its NUL, and never past the cap', () => {
+    const text = wstr('ImmersiveColorSet');
+    expect(wideAt(ptr(text), 64)).toBe('ImmersiveColorSet');
+    expect(wideAt(ptr(text), 9)).toBe('Immersive');
+    expect(text.length).toBe(36);
   });
 });
 

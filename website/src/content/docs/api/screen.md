@@ -115,7 +115,7 @@ screen.on('display-metrics-changed', (_event, display, metrics) => {
 });
 ```
 
-On Linux, a display's id comes from its connector (such as `HDMI-A-1`), so plugging another monitor in or out keeps the other displays' ids, and a resolution or scale change fires `display-metrics-changed`.
+On Linux, a display's id comes from its connector (such as `HDMI-A-1`), so plugging another monitor in or out keeps the other displays' ids, and a resolution or scale change fires `display-metrics-changed`. On Windows, moving or auto-hiding the taskbar fires it with `['workArea']`, and a scale changed while the app was in the background is picked up when the app is activated again, as in Chromium.
 
 ## Structures
 

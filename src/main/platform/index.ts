@@ -43,7 +43,10 @@ import { windowsDialogBackend } from './windows/windows-dialog';
 import { windowsGlobalShortcutBackend } from './windows/windows-global-shortcut';
 import { windowsMenuRealizer } from './windows/windows-menu';
 import { windowsNativeImageBackend } from './windows/windows-native-image';
-import { windowsShouldUseDarkColors } from './windows/windows-native-theme';
+import {
+  windowsObserveAppearanceChange,
+  windowsShouldUseDarkColors,
+} from './windows/windows-native-theme';
 import { windowsNotificationBackend } from './windows/windows-notification';
 import { windowsPowerMonitorBackend } from './windows/windows-power-monitor';
 import { windowsPowerSaveBlockerBackend } from './windows/windows-power-save-blocker';
@@ -153,7 +156,7 @@ const SERVICES: Record<Platform, PlatformServices> = {
       shouldUseDarkColors: windowsShouldUseDarkColors,
       prefersReducedTransparency: () => false,
       setThemeSource: () => undefined,
-      observe: () => undefined, // ponytail: no Windows appearance watcher
+      observe: windowsObserveAppearanceChange,
     },
     notification: windowsNotificationBackend,
     powerMonitor: windowsPowerMonitorBackend,

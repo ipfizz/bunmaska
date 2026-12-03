@@ -26,6 +26,8 @@ export const GWL_STYLE = -16;
 export const GWL_EXSTYLE = -20;
 
 export const WM_CLOSE = 0x0010;
+/** Broadcast to top-level windows when a system setting changes; `wParam`/`lParam` name which. */
+export const WM_SETTINGCHANGE = 0x001a;
 export const WM_NCLBUTTONDOWN = 0x00a1;
 /** The caption's hit-test code: a press there starts the system move loop. */
 export const HTCAPTION = 2;

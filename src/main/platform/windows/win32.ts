@@ -18,6 +18,19 @@ export const fromWide = (bytes: Uint8Array): string => {
   return end < 0 ? text : text.slice(0, end);
 };
 
+/** A NUL-terminated wide string a native caller passed by address, at most `maxChars` of it. */
+export const wideAt = (pointer: Pointer, maxChars: number): string => {
+  let text = '';
+  for (let at = 0; at < maxChars * 2; at += 2) {
+    const unit = read.u16(pointer, at);
+    if (unit === 0) {
+      break;
+    }
+    text += String.fromCharCode(unit);
+  }
+  return text;
+};
+
 /** Read a native `RECT` (left, top, right, bottom as LONGs) at `offset` as a {@link Rect}. */
 export const readRect = (pointer: Pointer, offset: number): Rect => {
   const left = read.i32(pointer, offset);

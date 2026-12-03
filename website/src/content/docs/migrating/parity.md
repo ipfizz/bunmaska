@@ -244,7 +244,7 @@ Loading an image (from a path, a buffer or a data URL), encoding it as PNG or JP
 
 - **macOS:** forcing `themeSource` also restyles your windows, and the page's `prefers-color-scheme` follows. When the user switches dark mode, `updated` fires.
 - **Linux:** the dark style comes from the desktop's settings portal, which GNOME and KDE set, else from GTK's own setting or a `-dark` theme name. When the user switches dark mode, `updated` fires. Forcing `themeSource` only changes what `shouldUseDarkColors` reports. Native widgets and the page's `prefers-color-scheme` don't follow, so drive your page's theme from `shouldUseDarkColors`.
-- **Windows:** forcing `themeSource` works as on Linux. Windows doesn't tell Bunmaska when the user switches dark mode, so `updated` doesn't fire for it. `shouldUseDarkColors` reads the setting fresh each time, so checking it again (for example when a window gains focus) picks up the change.
+- **Windows:** forcing `themeSource` works as on Linux. When the user switches dark mode, `updated` fires; it also fires when the accent color changes, because Windows reports both as one setting.
 - **Linux and Windows:** `prefersReducedTransparency` is always `false`.
 
 ### `globalShortcut`
@@ -290,7 +290,7 @@ Listing displays with their bounds, scale factor and multi-monitor positions wor
 `screen` is an `EventEmitter`. `display-added`, `display-removed` and `display-metrics-changed` fire when the backend notices a change (AppKit screen-parameter notifications, GTK's monitor `items-changed`, Win32 display-change). On Linux, a resolution or scale change fires `display-metrics-changed` too.
 
 - **macOS:** `getCursorScreenPoint()` and `workArea` (the screen minus the menu bar and Dock) are real, and so are `rotation` and `internal`.
-- **Windows:** `getCursorScreenPoint()` and `workArea` (the screen minus the taskbar) are real, and every window and display coordinate is in DIPs, as in Electron, with each display's own `scaleFactor`. With displays at different scales, a display's top-left keeps its pixel position, where Electron lines displays up edge to edge in DIPs, so positions on a display other than the primary can differ from Electron's. `rotation` is always `0` and `internal` is always `false`.
+- **Windows:** `getCursorScreenPoint()` and `workArea` (the screen minus the taskbar) are real, and every window and display coordinate is in DIPs, as in Electron, with each display's own `scaleFactor`. With displays at different scales, a display's top-left keeps its pixel position, where Electron lines displays up edge to edge in DIPs, so positions on a display other than the primary can differ from Electron's. `rotation` is always `0` and `internal` is always `false`. Moving or auto-hiding the taskbar fires `display-metrics-changed` with `workArea`.
 - **Linux:**
   - `getCursorScreenPoint()` always returns `{ x: 0, y: 0 }`.
   - `workArea` equals `bounds`, so desktop panels are not subtracted.

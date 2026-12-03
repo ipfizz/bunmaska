@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { centerIn } from '../../../../../src/main/platform/windows/windows-screen';
+import { centerIn, isDisplayChange } from '../../../../../src/main/platform/windows/windows-screen';
 
 describe('centerIn', () => {
   test('centres in a work area offset by a left-docked taskbar', () => {
@@ -14,5 +14,23 @@ describe('centerIn', () => {
       x: 1920,
       y: 40,
     });
+  });
+});
+
+describe('isDisplayChange', () => {
+  const WM_SETTINGCHANGE = 0x001a;
+  const WM_DISPLAYCHANGE = 0x007e;
+  const WM_ACTIVATEAPP = 0x001c;
+  const SPI_SETWORKAREA = 0x2fn;
+
+  test("re-reads the displays on Chromium's triggers: a mode change, the work area, activation", () => {
+    expect(isDisplayChange(WM_DISPLAYCHANGE, 0n)).toBe(true);
+    expect(isDisplayChange(WM_SETTINGCHANGE, SPI_SETWORKAREA)).toBe(true);
+    expect(isDisplayChange(WM_ACTIVATEAPP, 1n)).toBe(true);
+  });
+
+  test('ignores other settings and the app losing activation', () => {
+    expect(isDisplayChange(WM_SETTINGCHANGE, 0x7dn)).toBe(false);
+    expect(isDisplayChange(WM_ACTIVATEAPP, 0n)).toBe(false);
   });
 });

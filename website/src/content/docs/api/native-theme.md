@@ -1,10 +1,10 @@
 ---
 title: "nativeTheme"
-description: "Read and respond to the OS dark/light appearance, with a themeSource override. Main process only; macOS, Linux, and Windows (macOS and Linux observe live changes; only macOS re-themes natively)."
+description: "Read and respond to the OS dark/light appearance, with a themeSource override. Main process only; macOS, Linux, and Windows (every OS observes live changes; only macOS re-themes natively)."
 order: 14
 ---
 
-Read and respond to changes in the operating system's native color theme. Bunmaska's `nativeTheme` is a main-process singleton that reports whether a dark appearance should be used, lets you force light/dark via `themeSource`, and emits `updated` when the OS appearance flips underneath your app. It reads the real OS setting on every platform - macOS `AppleInterfaceStyle`, Linux the desktop's settings portal (`org.freedesktop.appearance` `color-scheme`, which GNOME and KDE set), falling back to GTK's `gtk-application-prefer-dark-theme` and a `-dark` theme name, and Windows the `AppsUseLightTheme` registry value. `themeSource` is honoured on all three at the TypeScript level - `shouldUseDarkColors` follows it and `updated` fires - but only macOS re-themes natively. macOS and Linux observe live OS changes; Windows does not yet.
+Read and respond to changes in the operating system's native color theme. Bunmaska's `nativeTheme` is a main-process singleton that reports whether a dark appearance should be used, lets you force light/dark via `themeSource`, and emits `updated` when the OS appearance flips underneath your app. It reads the real OS setting on every platform - macOS `AppleInterfaceStyle`, Linux the desktop's settings portal (`org.freedesktop.appearance` `color-scheme`, which GNOME and KDE set), falling back to GTK's `gtk-application-prefer-dark-theme` and a `-dark` theme name, and Windows the `AppsUseLightTheme` registry value. `themeSource` is honoured on all three at the TypeScript level - `shouldUseDarkColors` follows it and `updated` fires - but only macOS re-themes natively. All three observe live OS changes; on Windows that is the `ImmersiveColorSet` setting change, which an accent-color change also sends, so `updated` can fire without `shouldUseDarkColors` changing, as Electron allows.
 
 Process: Main. There is no renderer-side `nativeTheme`; query it from main and forward what you need over IPC (the `prefers-color-scheme` CSS media query works in the page regardless).
 
@@ -18,7 +18,7 @@ import { nativeTheme } from 'bunmaska';
 
 Emitted when the underlying native theme changes. In practice this means the value of `shouldUseDarkColors` may have changed - either because the OS appearance flipped, or because you assigned a new `themeSource`. Read the properties you care about to find out what changed.
 
-Note that the OS-driven half of this event fires on macOS and Linux, once startup has wired the appearance observer (the Bunmaska bootstrap does this for you); Windows does not observe live OS changes yet. The assignment-driven half (`themeSource = ...`) always emits, on every platform.
+Note that the OS-driven half of this event fires on every OS once startup has wired the appearance observer (the Bunmaska bootstrap does this for you). The assignment-driven half (`themeSource = ...`) always emits, on every platform.
 
 ```ts
 import { nativeTheme } from 'bunmaska';

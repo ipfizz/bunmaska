@@ -2,6 +2,7 @@ import { FFIType, JSCallback } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
 import { readRectView } from './win32';
+import { WM_SETTINGCHANGE } from './win32-constants';
 import { loadUser32, loadUser32Dpi } from './win32-ffi';
 import { dpiScale, monitorAt, rectToDip, rectToPhysical, type ScaledMonitor } from './windows-dpi';
 import { loadShcore, MDT_EFFECTIVE_DPI } from './win32-shcore-ffi';
@@ -122,6 +123,17 @@ const describeMonitor = (hMonitor: bigint): RawDisplay => {
 
 /** WM_DISPLAYCHANGE: a monitor was added, removed or its mode changed. */
 export const WM_DISPLAYCHANGE = 0x007e;
+const WM_ACTIVATEAPP = 0x001c;
+const SPI_SETWORKAREA = 0x2fn;
+
+/**
+ * Chromium's ScreenWin re-reads the displays on a mode change, a work-area change (the taskbar
+ * moved or auto-hid) and the app's activation, which catches a scale changed while it was away.
+ */
+export const isDisplayChange = (message: number, wParam: bigint): boolean =>
+  message === WM_DISPLAYCHANGE ||
+  (message === WM_SETTINGCHANGE && wParam === SPI_SETWORKAREA) ||
+  (message === WM_ACTIVATEAPP && wParam !== 0n);
 
 export const windowsScreenBackend: ScreenBackend = {
   getDisplays(): readonly RawDisplay[] {
@@ -136,8 +148,8 @@ export const windowsScreenBackend: ScreenBackend = {
   },
 
   observe(onChange) {
-    createMessageWindow((message) => {
-      if (message === WM_DISPLAYCHANGE) {
+    createMessageWindow((message, wParam) => {
+      if (isDisplayChange(message, wParam)) {
         onChange();
       }
     });
