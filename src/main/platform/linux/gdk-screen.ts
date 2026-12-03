@@ -94,9 +94,12 @@ export const gdkScreenBackend: ScreenBackend = {
     if (model === null) {
       return;
     }
-    const callback = new JSCallback(() => {
-      onChange();
-    }, { args: ['ptr', 'u32', 'u32', 'u32', 'ptr'], returns: 'void' });
+    const callback = new JSCallback(
+      () => {
+        onChange();
+      },
+      { args: ['ptr', 'u32', 'u32', 'u32', 'ptr'], returns: 'void' },
+    );
     retainedScreenCallbacks.push(callback);
     connectSignal(model, 'items-changed', callback);
   },

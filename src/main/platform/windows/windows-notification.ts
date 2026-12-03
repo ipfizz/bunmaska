@@ -45,7 +45,8 @@ export const isBalloonClick = (
   wParam: number,
   lParam: number,
   uid: number,
-): boolean => message === WM_NOTIFICATION && wParam === uid && (lParam & 0xffff) === NIN_BALLOONUSERCLICK;
+): boolean =>
+  message === WM_NOTIFICATION && wParam === uid && (lParam & 0xffff) === NIN_BALLOONUSERCLICK;
 
 /** The balloon `NOTIFYICONDATAW` for `spec` (also valid for NIM_DELETE). */
 const buildNotifyData = (

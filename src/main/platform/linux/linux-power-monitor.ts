@@ -83,10 +83,14 @@ export const observePowerEvents = (
     locked = true;
     handlers.onLockScreen();
   });
-  deps.subscribeSignal(bus, { sender: LOGIN1_NAME, interface: SESSION_IFACE, member: UNLOCK }, () => {
-    locked = false;
-    handlers.onUnlockScreen();
-  });
+  deps.subscribeSignal(
+    bus,
+    { sender: LOGIN1_NAME, interface: SESSION_IFACE, member: UNLOCK },
+    () => {
+      locked = false;
+      handlers.onUnlockScreen();
+    },
+  );
 };
 
 let lastOnBattery: boolean | undefined;

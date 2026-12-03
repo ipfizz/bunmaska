@@ -292,9 +292,7 @@ export class WebContents extends EventEmitter {
    * `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view)
    * and loads `url`. Windows still never calls the handler (no WKPageUIClient yet).
    */
-  setWindowOpenHandler(
-    handler: (details: { url: string }) => WindowOpenHandlerResult,
-  ): void {
+  setWindowOpenHandler(handler: (details: { url: string }) => WindowOpenHandlerResult): void {
     this.#native.setWindowOpenHandler((url) => {
       let result: WindowOpenHandlerResult;
       try {

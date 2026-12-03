@@ -87,7 +87,9 @@ describe('dispatchPowerMessage', () => {
 describe('idleSecondsFromTicks / isBatteryFromAcLine', () => {
   test('unsigned wrap and millisecond to second', () => {
     expect(idleSecondsFromTicks(5000, 1000)).toBe(4);
-    expect(idleSecondsFromTicks(100, 0xfffffff0)).toBe(Math.floor(((100 - 0xfffffff0) >>> 0) / 1000));
+    expect(idleSecondsFromTicks(100, 0xfffffff0)).toBe(
+      Math.floor(((100 - 0xfffffff0) >>> 0) / 1000),
+    );
   });
 
   test('AC line 0 is battery, 1 and 255 are not', () => {

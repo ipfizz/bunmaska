@@ -14,11 +14,14 @@ export const linuxClearStorageData = (): Promise<void> => {
   }
   const manager = wk.webkit_network_session_get_website_data_manager(session);
   if (manager === null) {
-    return Promise.reject(new Error('webkit_network_session_get_website_data_manager returned null'));
+    return Promise.reject(
+      new Error('webkit_network_session_get_website_data_manager returned null'),
+    );
   }
   return withDeadline(
     runAsyncReady(
-      (cb) => wk.webkit_website_data_manager_clear(manager, WEBKIT_WEBSITE_DATA_ALL, 0n, null, cb, null),
+      (cb) =>
+        wk.webkit_website_data_manager_clear(manager, WEBKIT_WEBSITE_DATA_ALL, 0n, null, cb, null),
       (result) => {
         if (wk.webkit_website_data_manager_clear_finish(manager, result, null) === 0) {
           throw new Error('webkit_website_data_manager_clear failed');

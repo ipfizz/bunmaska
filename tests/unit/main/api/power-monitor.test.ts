@@ -6,7 +6,10 @@ import {
   setPowerMonitorBackendForTesting,
   startPowerMonitorObserving,
 } from '../../../../src/main/api/power-monitor';
-import type { PowerEventHandlers, PowerMonitorBackend } from '../../../../src/main/platform/services';
+import type {
+  PowerEventHandlers,
+  PowerMonitorBackend,
+} from '../../../../src/main/platform/services';
 
 describe('powerMonitor', () => {
   test('is an EventEmitter (for suspend/resume/lock events)', () => {
@@ -23,7 +26,14 @@ describe('startPowerMonitorObserving', () => {
   test('maps each native handler to its corresponding event', () => {
     let handlers: PowerEventHandlers | undefined;
     const fired: string[] = [];
-    for (const event of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery']) {
+    for (const event of [
+      'suspend',
+      'resume',
+      'lock-screen',
+      'unlock-screen',
+      'on-ac',
+      'on-battery',
+    ]) {
       powerMonitor.on(event, () => fired.push(event));
     }
     startPowerMonitorObserving((h) => {
