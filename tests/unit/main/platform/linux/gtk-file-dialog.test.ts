@@ -1,10 +1,28 @@
 import type { Pointer } from 'bun:ffi';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import {
   extensionPattern,
+  isFolder,
   openDialogMethod,
   settleFilePath,
 } from '../../../../../src/main/platform/linux/gtk-file-dialog';
+
+describe('isFolder', () => {
+  test('reads a path it may not stat as a file path instead of throwing', () => {
+    const locked = mkdtempSync(join(tmpdir(), 'bunmaska-locked-'));
+    chmodSync(locked, 0o000);
+    try {
+      expect(isFolder(join(locked, 'notes.txt'))).toBe(false);
+      expect(isFolder(tmpdir())).toBe(true);
+    } finally {
+      chmodSync(locked, 0o700);
+      rmSync(locked, { recursive: true });
+    }
+  });
+});
 
 describe('extensionPattern', () => {
   test('matches an extension in any letter case (GTK globs are case-sensitive on Linux)', () => {

@@ -90,17 +90,27 @@ const readGFileListPaths = (list: Pointer): string[] => {
   return paths;
 };
 
+/** Whether `path` is a folder; one it may not stat (EACCES, ESTALE) reads as a file path. */
+export const isFolder = (path: string): boolean => {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    return false;
+  }
+};
+
 /** Open `fileDialog` in `path` when it is a directory, else preselect it as a file in its folder. */
 const setInitialPath = (
   gtk: ReturnType<typeof loadGtkDialogFFI>,
   fileDialog: Pointer,
   path: string,
 ): void => {
+  const folder = isFolder(path);
   const file = loadGioFFI().symbols.g_file_new_for_path(cstr(path));
   if (file === null) {
     return;
   }
-  if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
+  if (folder) {
     gtk.symbols.gtk_file_dialog_set_initial_folder(fileDialog, file);
   } else {
     gtk.symbols.gtk_file_dialog_set_initial_file(fileDialog, file);
