@@ -1,7 +1,7 @@
 import type { ClipboardData } from '../services';
-import { nsString, nsStringToString } from './cocoa-foundation';
+import { nsDataFromBytes, nsDataToBytes, nsString, nsStringToString } from './cocoa-foundation';
 import { msgSendI64, msgSendPtr, msgSendPtrPtr, msgSendReturnsI64 } from './cocoa-msgsend-variants';
-import { cocoaNativeImageBackend, nsDataFromBytes, nsDataToBytes } from './cocoa-native-image';
+import { cocoaNativeImageBackend } from './cocoa-native-image';
 import { cocoa } from './cocoa-runtime';
 
 // NSPasteboard reads are synchronous and never wait on the run loop, unlike the Linux clipboard (D020).

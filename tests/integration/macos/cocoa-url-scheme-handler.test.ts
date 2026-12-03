@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { nsString, nsStringToString } from '../../../src/main/platform/macos/cocoa-foundation';
+import {
+  nsDataFromBytes,
+  nsString,
+  nsStringToString,
+} from '../../../src/main/platform/macos/cocoa-foundation';
 import {
   msgSendPtr,
   msgSendPtrPtr,
   msgSendReturnsI64,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
-import { nsDataFromBytes } from '../../../src/main/platform/macos/cocoa-native-image';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { defineObjcClass } from '../../../src/main/platform/macos/cocoa-runtime-class';
 import {

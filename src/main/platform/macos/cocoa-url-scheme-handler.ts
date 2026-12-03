@@ -1,7 +1,7 @@
 import { ptr } from 'bun:ffi';
 import { createLogger } from '../../../common/logger';
 import type { BuiltProtocolResponse, NativeProtocol, NativeProtocolRequest } from '../native';
-import { nsString, nsStringToString } from './cocoa-foundation';
+import { nsDataToBytes, nsString, nsStringToString } from './cocoa-foundation';
 import {
   msgSendI64,
   msgSendPtr,
@@ -10,7 +10,6 @@ import {
   msgSendPtrI64PtrPtr,
   msgSendPtrPtr,
 } from './cocoa-msgsend-variants';
-import { nsDataToBytes } from './cocoa-native-image';
 import { cocoa } from './cocoa-runtime';
 import { defineObjcClass } from './cocoa-runtime-class';
 import type { Handle } from './objc';

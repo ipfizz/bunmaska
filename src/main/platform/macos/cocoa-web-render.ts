@@ -2,7 +2,8 @@ import { FFIType } from 'bun:ffi';
 import { bounded } from '../deadline';
 import { makeOneShotBlock } from './cocoa-block';
 import { msgSendPtrPtr } from './cocoa-msgsend-variants';
-import { nsDataToBytes, nsImageToPng } from './cocoa-native-image';
+import { nsDataToBytes } from './cocoa-foundation';
+import { nsImageToPng } from './cocoa-native-image';
 import { cocoa } from './cocoa-runtime';
 import type { Handle } from './objc';
 

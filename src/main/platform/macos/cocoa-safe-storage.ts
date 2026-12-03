@@ -1,8 +1,7 @@
 import { ptr } from 'bun:ffi';
 import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
-import { nsString } from './cocoa-foundation';
+import { nsDataFromBytes, nsDataToBytes, nsString } from './cocoa-foundation';
 import { msgSendPtrPtr } from './cocoa-msgsend-variants';
-import { nsDataFromBytes, nsDataToBytes } from './cocoa-native-image';
 import { cocoa } from './cocoa-runtime';
 import type { Handle } from './objc';
 import { loadSecurityFFI, secConstants } from './security-ffi';

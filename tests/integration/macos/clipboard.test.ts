@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { clipboard } from '../../../src/main/api/clipboard';
 import * as macosClipboard from '../../../src/main/platform/macos/cocoa-clipboard';
-import { nsString } from '../../../src/main/platform/macos/cocoa-foundation';
+import {
+  nsDataFromBytes,
+  nsDataToBytes,
+  nsString,
+} from '../../../src/main/platform/macos/cocoa-foundation';
 import {
   msgSendI64Ptr,
   msgSendPtrPtr,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
-import {
-  cocoaNativeImageBackend,
-  nsDataFromBytes,
-  nsDataToBytes,
-} from '../../../src/main/platform/macos/cocoa-native-image';
+import { cocoaNativeImageBackend } from '../../../src/main/platform/macos/cocoa-native-image';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { currentPlatform } from '../../../src/common/platform';
 import { makeTinyPng, TINY_PNG_WIDTH } from '../../fixtures/tiny-png';
