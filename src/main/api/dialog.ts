@@ -120,15 +120,20 @@ export const dialog: Dialog = {
     return { canceled: filePath.length === 0, filePath };
   },
 
-  // Electron's showErrorBox is sync and void, so an async failure is logged, never thrown.
+  // The uncaught-exception reporter calls this: a throw here would end the process it reports for.
   showErrorBox(title, content) {
-    Promise.resolve(
-      getBackend().showMessageBox({
-        message: title,
-        detail: content,
-        buttons: ['OK'],
-        type: 'error',
-      }),
-    ).catch((error: unknown) => log.warn('showErrorBox failed', error));
+    const fail = (error: unknown): void => log.warn('showErrorBox failed', error);
+    try {
+      Promise.resolve(
+        getBackend().showMessageBox({
+          message: title,
+          detail: content,
+          buttons: ['OK'],
+          type: 'error',
+        }),
+      ).catch(fail);
+    } catch (error) {
+      fail(error);
+    }
   },
 };

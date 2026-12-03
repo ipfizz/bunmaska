@@ -202,6 +202,17 @@ describe('dialog.showErrorBox on a rejecting backend', () => {
     process.off('unhandledRejection', onUnhandled);
     expect(unhandled).toEqual([]);
   });
+
+  test('does not throw when the backend throws at once', () => {
+    setDialogBackendForTesting({
+      showMessageBox: () => {
+        throw new Error('GtkAlertDialog is missing');
+      },
+      showOpenDialog: () => [],
+      showSaveDialog: () => '',
+    });
+    expect(() => dialog.showErrorBox('Boom', 'Something failed')).not.toThrow();
+  });
 });
 
 describe('async DialogBackend (Promise-returning, e.g. Linux GTK)', () => {
