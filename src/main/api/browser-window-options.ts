@@ -1,9 +1,12 @@
 import { createLogger } from '../../common/logger';
 import { currentPlatform } from '../../common/platform';
 import { unsupportedMember } from '../member-shims';
+import type { NativeWindowOptions } from '../platform/native';
 import type { Point } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
 import type { NativeImage } from './native-image';
+import { loadPreloadScript } from './preload';
+import { dispatchProtocolRequest, protocol } from './protocol';
 import type { Session } from './session';
 
 export type WebPreferences = {
@@ -126,6 +129,24 @@ type IgnoredWindowOptions = {
 };
 
 const log = createLogger('browser-window');
+
+/** The seam's options: Electron's size and title defaults, the bundled preload, the served schemes. */
+export const nativeWindowOptions = (options: BrowserWindowOptions): NativeWindowOptions => {
+  const preloadScript = loadPreloadScript(options.webPreferences?.preload);
+  const schemes = protocol.getRegisteredSchemes();
+  return {
+    width: options.width ?? 800,
+    height: options.height ?? 600,
+    title: options.title ?? 'Bunmaska',
+    // Shown once its events are wired, so the first `show` and `focus` reach them.
+    show: false,
+    ...(preloadScript !== undefined ? { preloadScript } : {}),
+    ...(schemes.length > 0 ? { protocol: { schemes, dispatch: dispatchProtocolRequest } } : {}),
+    ...(options.resizable !== undefined ? { resizable: options.resizable } : {}),
+    ...(options.frame !== undefined ? { frame: options.frame } : {}),
+    ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
+  };
+};
 
 /** A named partition would silently share the one session's cookies and storage, so it throws. */
 export const refuseUnsupportedOptions = (options: BrowserWindowOptions): void => {
