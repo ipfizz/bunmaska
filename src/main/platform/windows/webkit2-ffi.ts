@@ -175,6 +175,11 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
 
 /** `(WKWebsiteDataStoreConfigurationRef, WKStringRef path) -> void`. */
 const SET_PATH = { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void } as const;
+/** `(WKWebsiteDataStoreRef, void* context, void (*done)(void* context)) -> void`, async. */
+const REMOVE_DATA = {
+  args: [FFIType.ptr, FFIType.ptr, FFIType.ptr],
+  returns: FFIType.void,
+} as const;
 
 /**
  * Symbols added without a Windows machine to try them on, each group bound apart: in
@@ -243,6 +248,13 @@ export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional
         args: [FFIType.ptr, FFIType.ptr],
         returns: FFIType.void,
       },
+    }),
+    // The rest of session.clearStorageData's wipe (windows-session.ts).
+    storageRemovers: bind({
+      WKWebsiteDataStoreRemoveLocalStorage: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveAllIndexedDatabases: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveAllServiceWorkerRegistrations: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveNetworkCache: REMOVE_DATA,
     }),
     // (page, double): the page's device pixel ratio, which follows the window's monitor.
     backingScale: bind({

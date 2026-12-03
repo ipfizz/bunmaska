@@ -170,14 +170,14 @@ This is the all-or-nothing form. Passing Electron's `options` argument (`origin`
 Platform notes on exactly _what_ gets cleared:
 
 - **macOS** - clears **all** website data: cache, cookies, local and session storage, IndexedDB, and the rest. Open pages keep their in-memory resource cache until they reload.
-- **Windows** - clears cookies and the fetch/HTTP caches. Clearing local storage and IndexedDB is a follow-up, so it is **not** the full wipe macOS performs yet.
+- **Windows** - clears cookies, local storage, IndexedDB, service workers, Cache API storage (`caches`) and the HTTP cache. Session storage, which a window keeps only while it is open, is not cleared: WinCairo has no remover for it.
 - **Linux** - clears every website-data type the default `WebKitWebsiteDataManager` holds, including types a newer WebKitGTK adds, such as the origin-private file system (2.56).
 
 ```ts
 import { session } from 'bunmaska';
 
 async function signOut() {
-  // macOS / Linux: clears everything. Windows: cookies + fetch caches.
+  // Clears cookies, web storage and caches on every OS.
   await session.defaultSession.clearStorageData();
 }
 ```
@@ -187,9 +187,9 @@ async function signOut() {
 The default session is deliberately minimal right now. Compared to Electron's `session` module, the following are **not** implemented:
 
 - **`session.fromPartition()` / `session.fromPath()`** - no partitioned or path-based sessions; there is only `defaultSession`, and a named partition throws (see above).
-- **`ses.clearStorageData(options)`** - the `origin` and `storages` scoping options reject with an `UnsupportedPlatformError`; only the unscoped clear exists. It works on macOS and Linux (full wipe) and Windows (cookies + fetch caches; local/IndexedDB clearing is a follow-up).
+- **`ses.clearStorageData(options)`** - the `origin` and `storages` scoping options reject with an `UnsupportedPlatformError`; only the unscoped clear exists. It works on every OS.
 - **Cookie extras** - `cookies.get`/`set`/`remove` exist (macOS/Linux; Windows rejects), but not the `changed` event or set-details fields beyond the documented ones (`sameSite` cannot be set; macOS stores `lax`).
-- **Cache (`ses.getCacheSize()`, `ses.clearCache()`)** - no granular cache inspection or HTTP-cache-only clear (use `clearStorageData()`, which clears everything on macOS and Linux and cookies + fetch caches on Windows).
+- **Cache (`ses.getCacheSize()`, `ses.clearCache()`)** - no granular cache inspection or HTTP-cache-only clear (use `clearStorageData()`, which clears the cache with everything else).
 - **Proxy (`ses.setProxy()`, `ses.resolveProxy()`, `ses.forceReloadProxyConfig()`)** - no proxy configuration.
 - **Network interception (`ses.webRequest`, `ses.protocol`, `ses.fetch()`)** - no request interception (`webRequest` throws), per-session protocols, or main-process fetch.
 - **Permissions** - `setPermissionRequestHandler` is consulted for the camera and microphone on macOS only, and `setPermissionCheckHandler` never (see above); there is no `setDisplayMediaRequestHandler()`.
@@ -201,4 +201,4 @@ The default session is deliberately minimal right now. Compared to Electron's `s
 - **`acceptLanguages` argument to `setUserAgent`** - only the User-Agent string is honored.
 - **Events** - the `Session` class emits no events at all yet (no `will-download`, no device events, etc.).
 
-If your app needs cookie CRUD (macOS/Linux), a custom User-Agent, and a storage-clearing button (a full wipe on macOS and Linux, cookies + fetch caches on Windows), the current surface covers it. Anything proxy-, permission-, or interception-shaped is still on the roadmap.
+If your app needs cookie CRUD (macOS/Linux), a custom User-Agent, and a storage-clearing button, the current surface covers it. Anything proxy-, permission-, or interception-shaped is still on the roadmap.
