@@ -225,7 +225,7 @@ console.log(app.getPreferredSystemLanguages()) // e.g. ['en-US', 'fr-FR']
 
 * `policy` string - `'regular'`, `'accessory'`, or `'prohibited'`.
 
-Sets the macOS activation policy. No-op off macOS.
+Sets the macOS activation policy. A call before `ready` holds through startup, so a menu bar app can set `'accessory'` at the top of its main file. No-op off macOS.
 
 ```ts
 import { app } from 'bunmaska'

@@ -118,6 +118,18 @@ onMac('MacOSApplication', () => {
     }
   });
 
+  test('an activation policy set before start survives it', () => {
+    const app = createMacOSApplication();
+    app.appKit?.setActivationPolicy('accessory');
+    app.start();
+    try {
+      expect(app.appKit?.activationPolicy()).toBe('accessory');
+    } finally {
+      app.appKit?.setActivationPolicy('regular');
+      app.quit();
+    }
+  });
+
   test('an engine drain hook runs on the pump', async () => {
     let ticks = 0;
     const app = createMacOSApplication(() => {

@@ -6,7 +6,7 @@ import { ReadyLatch } from '../seam-state';
 import * as cocoaApp from './cocoa-app';
 import { createAppDelegate } from './cocoa-app-delegate';
 import { nsString } from './cocoa-foundation';
-import { msgSendI64, msgSendPtr, msgSendPtr4, msgSendU8 } from './cocoa-msgsend-variants';
+import { msgSendPtr, msgSendPtr4, msgSendU8 } from './cocoa-msgsend-variants';
 import { createMacOSDrain } from './cocoa-run-loop';
 import { cocoa } from './cocoa-runtime';
 import { loadWebKit } from './cocoa-webkit';
@@ -15,8 +15,6 @@ import { createMacOSWindow } from './cocoa-window-host';
 import type { Handle } from './objc';
 
 const log = createLogger('macos-backend');
-
-const NS_ACTIVATION_POLICY_REGULAR = 0n;
 
 /** `NSEventMaskAny` (NSUIntegerMax): dequeue every kind of AppKit event. */
 const NS_EVENT_MASK_ANY: Handle = 0xffffffffffffffffn;
@@ -35,6 +33,8 @@ class MacOSApplication implements NativeApplication {
   #onOpenUrl: ((url: string) => void) | undefined;
   #onOpenFile: ((path: string) => void) | undefined;
   #onQuitRequest: (() => void) | undefined;
+  /** What the app asked for, before ready too; start() would otherwise reset it. */
+  #activationPolicy: 'regular' | 'accessory' | 'prohibited' = 'regular';
   // Cached arguments for the per-tick AppKit event pump.
   #nextEventSel: Handle = 0n;
   #sendEventSel: Handle = 0n;
@@ -62,7 +62,8 @@ class MacOSApplication implements NativeApplication {
     });
     this.#appDelegate = delegate.handle;
     msgSendPtr(this.#app, rt.selectors.get('setDelegate:'), this.#appDelegate);
-    msgSendI64(this.#app, rt.selectors.get('setActivationPolicy:'), NS_ACTIVATION_POLICY_REGULAR);
+    // An unbundled process starts prohibited (no Dock icon, no menu bar), so apply one.
+    cocoaApp.setActivationPolicy(this.#activationPolicy);
     rt.msgSend(this.#app, rt.selectors.get('finishLaunching'));
     if (!isDevRestart()) {
       msgSendU8(this.#app, rt.selectors.get('activateIgnoringOtherApps:'), 1);
@@ -131,7 +132,10 @@ class MacOSApplication implements NativeApplication {
   }
 
   readonly appKit: NativeAppKit = {
-    setActivationPolicy: cocoaApp.setActivationPolicy,
+    setActivationPolicy: (policy) => {
+      this.#activationPolicy = policy;
+      cocoaApp.setActivationPolicy(policy);
+    },
     activationPolicy: cocoaApp.activationPolicy,
     hide: cocoaApp.hide,
     show: cocoaApp.show,
