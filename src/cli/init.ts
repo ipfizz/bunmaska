@@ -63,17 +63,10 @@ export default defineConfig({
 `;
 
 const mainTs = (vars: TemplateVars): string =>
-  `import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+  `import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'bunmaska';
 
 ipcMain.handle('ping', () => 'pong');
-
-// Under \`bunmaska dev\` the assets sit next to this file; a built app ships them
-// beside the executable.
-const assetDir = existsSync(join(import.meta.dir, 'index.html'))
-  ? import.meta.dir
-  : dirname(process.execPath);
 
 const createWindow = (): void => {
   const win = new BrowserWindow({
@@ -81,10 +74,10 @@ const createWindow = (): void => {
     height: 680,
     title: ${JSON.stringify(vars.name)},
     webPreferences: {
-      preload: join(assetDir, 'preload.js'),
+      preload: join(import.meta.dir, 'preload.js'),
     },
   });
-  win.loadFile(join(assetDir, 'index.html'));
+  win.loadFile(join(import.meta.dir, 'index.html'));
 };
 
 app.whenReady().then(createWindow);
