@@ -12,7 +12,7 @@ import { runDoctor } from './engine-doctor';
 import { runInit } from './init';
 import { err, out } from './io';
 import { runKeygen } from './keygen';
-import { launchEngineEnv } from './launch';
+import { launchEnv } from './launch';
 import { type Command, parseArgs } from './parse-args';
 import { entryOf, readAppPackage } from './project';
 import { runApp } from './run';
@@ -58,7 +58,7 @@ const runCommand = async (command: Command, deps: DispatchDeps): Promise<number>
     case 'run': {
       const { config } = await loadConfig(process.cwd());
       const entry = entryOf(command.entry);
-      const extraEnv = launchEngineEnv(config, 'run');
+      const extraEnv = launchEnv('run', { entry, source: 'argument' }, config);
       return await (deps.runApp ?? runApp)(entry, command.args, { extraEnv });
     }
     case 'build':

@@ -22,6 +22,7 @@ const runWithPin = async (
   fillStore: (store: string) => void = () => undefined,
 ): Promise<{ env: Readonly<Record<string, string>> | undefined; stderr: string }> => {
   dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-run-'));
+  writeFileSync(join(dir, 'app.ts'), '');
   writeFileSync(
     join(dir, 'bunmaska.config.ts'),
     `export default { engine: { webkit: '${webkit}' } };\n`,
@@ -185,7 +186,7 @@ describe('dispatch build on macOS', () => {
   );
 });
 
-describe('dispatch run resolves its entry as electron does', () => {
+describe('dispatch run and dev check the entry before launching', () => {
   const inProject = (files: Record<string, string>): void => {
     dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-entry-'));
     for (const [name, contents] of Object.entries(files)) {
@@ -193,6 +194,21 @@ describe('dispatch run resolves its entry as electron does', () => {
     }
     process.chdir(dir);
   };
+
+  test('a missing entry is refused, naming where it came from', async () => {
+    inProject({ 'bunmaska.config.ts': "export default { entry: 'src/nope.ts' };\n" });
+    const codes: number[] = [];
+    const streams = await captureStdio(async () => {
+      codes.push(await dispatch({ kind: 'run', entry: 'gone.ts', args: [] }));
+      codes.push(await dispatch({ kind: 'dev' }));
+    });
+    expect(codes).toEqual([1, 1]);
+    const stderr = streams.err.join('');
+    expect(stderr).toContain('bunmaska run: gone.ts does not exist.');
+    expect(stderr).toContain(
+      'bunmaska dev: src/nope.ts does not exist (the "entry" in bunmaska.config.ts).',
+    );
+  });
 
   test("bunmaska . runs the folder's package.json main, as electron . does", async () => {
     inProject({ 'package.json': '{ "main": "main.js" }', 'main.js': '' });

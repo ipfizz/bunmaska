@@ -47,6 +47,8 @@ bunmaska run src/main.ts --verbose
 bunmaska .
 ```
 
+Before launching, `dev` and `run` refuse an entry that does not exist, saying where it came from. On Windows, which has no system WebKit, they also refuse to start an app with no engine to load, and print the `bunmaska engine` commands that install and pin one.
+
 ## `bunmaska build`
 
 Compiles your app with `bun build --compile`, bundles it next to the Bun runtime (which `dlopen`s system WebKit, so there's no Chromium to ship), and emits real distributables:

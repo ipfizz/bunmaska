@@ -6,7 +6,7 @@ import { devClassifier, devProject } from './dev-classify';
 import { DEV_STATE_FILE } from './dev-watch';
 import { watchTree, type WatchTreeOptions } from './dev-watch-tree';
 import { err, out } from './io';
-import { launchEngineEnv } from './launch';
+import { launchEnv } from './launch';
 import type { Command } from './parse-args';
 import { resolveEntry } from './project';
 import { devRendererBuild } from './renderer-build';
@@ -97,7 +97,7 @@ export const runDevCommand = async (
   let deps: DevDeps = {
     ...defaultDevDeps(dir, {
       log,
-      env: launchEngineEnv(config, 'dev'),
+      env: launchEnv('dev', resolved, config),
       watch: { ignored: project.ignored, warn, onFatal },
     }),
     classify: devClassifier(project),
