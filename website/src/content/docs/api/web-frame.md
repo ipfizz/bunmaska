@@ -105,10 +105,10 @@ webFrame.removeInsertedCSS(key); // calling again does nothing
 
 `executeJavaScript(code: string): Promise<unknown>`
 
-Evaluates `code` in the caller's world via indirect global `eval`, and returns a `Promise` that resolves with the result or rejects if evaluation throws. Called from a preload on macOS or Linux, that is the isolated preload world: the code sees the shared DOM but none of the page's own globals. To run code among the page's globals, use `webContents.executeJavaScript` from the main process.
+Evaluates `code` in the page, as Electron does, and returns a `Promise` that resolves with the result or rejects with the page's error if evaluation throws. The preload asks main, which runs the code with [`webContents.executeJavaScript`](/docs/api/web-contents) and sends the result back, so the code sees the page's own globals and never the preload's bridge: exposing it through `contextBridge` hands the page nothing it did not already have. The result is copied as JSON copies it, so a `Map` arrives as `{}`.
 
 ```ts
-import { webFrame } from 'bunmaska/renderer';
+const { webFrame } = require('electron');
 
 const title = await webFrame.executeJavaScript('document.title');
 console.log(title);

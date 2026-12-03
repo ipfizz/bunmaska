@@ -15,7 +15,7 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 
 ## How to read the table
 
-- <span class="st st-full" role="img" aria-label="full"></span> **Full.** Everything Bunmaska offers in this module works on this OS. A few differences from Electron apply on every OS, such as async clipboard reads or JSON IPC. The note and the module's section list them.
+- <span class="st st-full" role="img" aria-label="full"></span> **Full.** Everything Bunmaska offers in this module works on this OS. A few differences from Electron apply on every OS, such as async clipboard reads or async `contextBridge` calls. The note and the module's section list them.
 - <span class="st st-partial" role="img" aria-label="partial"></span> **Partial.** It works on this OS, with gaps you should plan around. The note and the module's section say exactly which.
 - <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> **Engine-blocked.** It can't be built on this OS today, because the WebKit build Bunmaska uses there lacks the piece it needs. `printToPDF` and `capturePage` reject with `UnsupportedPlatformError`. `protocol.handle` is the exception: it registers without an error but never serves anything (see [`protocol`](#protocol)). This changes only if WebKit adds the missing piece. See [why](#why-some-things-cant-work-on-an-os).
 - <span class="st st-none" role="img" aria-label="not implemented"></span> **Not implemented.** Not built on this OS yet, though nothing in the platform stops it. Calling it throws `UnsupportedPlatformError`, or rejects with it when the method returns a Promise. To fall back, catch it: import `UnsupportedPlatformError` from `bunmaska/main`, or check `err.code === 'ERR_UNSUPPORTED_PLATFORM'`. [Still to do](#still-to-do) says what is planned.
@@ -41,7 +41,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `webContents.printToPDF` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [macOS and Linux. Engine-blocked on Windows.](#webcontentsprinttopdf) |
 | `webContents.capturePage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [macOS and Linux. Not possible on Windows today.](#webcontentscapturepage) |
 | `webContents.sendInputEvent` | <span class="st st-none" role="img" aria-label="not implemented"></span> | <span class="st st-none" role="img" aria-label="not implemented"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Windows only, without modifier keys.](#webcontentssendinputevent) |
-| `ipcMain` / `ipcRenderer` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Messages are sent as JSON, so send plain data only.](#ipcmain-and-ipcrenderer) |
+| `ipcMain` / `ipcRenderer` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere, with Electron's structured-clone values and invoke errors.](#ipcmain-and-ipcrenderer) |
 | `contextBridge` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [On Windows the preload is not isolated from the page.](#contextbridge) |
 | `Menu` / `MenuItem` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Menu keyboard shortcuts work on macOS only.](#menu-and-menuitem) |
 | `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs never attach to a window. Windows can't show custom button labels.](#dialog) |
@@ -140,18 +140,13 @@ Limits on Windows:
 
 ### `ipcMain` and `ipcRenderer`
 
-Works on all three: `ipcMain.handle` and `on`, `event.reply`, `ipcRenderer.invoke`, `send` and `on`, and `webContents.send`. As in Electron, `invoke` has no timeout, and an error thrown in a handler reaches the page as its message only.
+Works on all three: `ipcMain.handle` and `on`, `event.reply`, `ipcRenderer.invoke`, `send` and `on`, and `webContents.send`. A preload written for Electron runs unchanged: `require('electron')` and `import ... from 'electron'` both resolve to Bunmaska's renderer, and the preload sees Electron's sandboxed `process`. `ipcMain` is an `EventEmitter`, as in Electron. `invoke` has no timeout, a failing handler is logged in main, and the page's `invoke` rejects with Electron's `Error invoking remote method '<channel>': <Name>: <message>`.
 
 Differences on every OS:
 
-- **Messages travel as JSON, not Electron's structured clone.** Send plain data: strings, numbers, booleans, arrays and plain objects.
-  - A `Map`, `Set`, `ArrayBuffer`, typed array, function, symbol or `bigint` is refused in both directions, instead of arriving mangled.
-  - Sent from the preload (`ipcRenderer.send` or `invoke`), it throws a `TypeError`.
-  - Sent from main (`webContents.send`, `event.reply`), it throws an `InvalidArgumentError`. If an `ipcMain.handle` handler returns one, the page's `invoke` rejects.
-  - A `Date` arrives as an ISO string, and properties set to `undefined` disappear.
-  - A Node `Buffer` sent from main is the one exception. It is not refused, and arrives as `{ type: 'Buffer', data: [...] }`. To send binary data either way, convert it to base64 first.
-- **`ipcRenderer.sendSync` doesn't exist.** Switch those calls to `invoke`.
-- **The `event` an `ipcRenderer.on` listener receives is an empty object**, so `event.sender` and `event.ports` aren't there.
+- **Values are copied with Electron's structured-clone rules,** carried as tagged JSON. `undefined`, `NaN`, `Date`, `RegExp`, `Map`, `Set`, `bigint`, `ArrayBuffer`, typed arrays and `Error` arrive as themselves, and a Node `Buffer` from main arrives as a `Uint8Array`, as in Electron. Two differences remain: a value sent twice in one message arrives as two copies, and a circular structure is refused instead of rebuilt.
+- **`ipcRenderer.sendSync` throws.** Switch those calls to `invoke`.
+- **The `event` an `ipcRenderer.on` listener receives has `sender` (the `ipcRenderer`) but no `ports`.**
 - **`ipcRenderer` belongs in your preload.** Expose what the page needs with [`contextBridge`](#contextbridge), as with Electron's `contextIsolation: true`.
 
 Who can reach your handlers:
@@ -449,9 +444,9 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 
 ## Where Bunmaska behaves differently from Electron
 
-Differences in behavior today, on every OS unless noted. Some are by design, like JSON IPC and async `contextBridge`. Others are on the list to fix. Each is also documented on its API page.
+Differences in behavior today, on every OS unless noted. Some are by design, like async `contextBridge`. Others are on the list to fix. Each is also documented on its API page.
 
-- **IPC is JSON, not structured clone.** `Map`, `Set`, `ArrayBuffer`, typed arrays, functions, symbols and `bigint` throw in both directions. A `Date` arrives as a string, and a `Buffer` sent from main arrives as `{ type, data }`. `ipcRenderer.sendSync` doesn't exist. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
+- **IPC copies like structured clone, but without identity.** A value sent twice in one message arrives as two copies, and a circular structure is refused. `ipcRenderer.sendSync` throws. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
 - **`contextBridge` functions are always async** on the page side, and `ipcRenderer` exists only in the preload on macOS and Linux.
 - **`protocol.handle` serves custom schemes only**, and its handler returns `{ data, mimeType }` synchronously instead of a `Response`. Electron can intercept `http`, `https` and `file`.
 - **The default application menu exists on macOS only.** Linux and Windows get no menu bar until you set one.

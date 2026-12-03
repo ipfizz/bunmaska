@@ -4,16 +4,21 @@ description: "Send asynchronous and fire-and-forget messages from a renderer pro
 order: 5
 ---
 
-The `ipcRenderer` module lets a renderer process (your web page) talk to the main process: fire-and-forget `send`, request/response `invoke`, and listeners for messages pushed back from main. It is a thin, typed wrapper over the `globalThis.__bunmaska` bridge that Bunmaska installs into the preload world of every window's top frame, and it works on all three platforms - macOS (WKWebView), Linux (WebKitGTK), and Windows (WinCairo, where it runs in the page world).
+The `ipcRenderer` module lets a renderer process (your web page) talk to the main process: fire-and-forget `send`, request/response `invoke`, and listeners for messages pushed back from main. It sits on the `globalThis.__bunmaska` bridge that Bunmaska installs into the preload world of every window's top frame, and it works on all three platforms - macOS (WKWebView), Linux (WebKitGTK), and Windows (WinCairo, where it runs in the page world).
 
-Unlike Electron, Bunmaska's `ipcRenderer` is **not** an `EventEmitter` - it is a plain object with a fixed set of methods. There is no `sendSync`, no `postMessage`, and no `<webview>`/`sendToHost`. The `event` argument passed to listeners is currently a placeholder (an empty object), so don't reach for `event.sender` or `event.ports` yet.
+Get it the way an Electron preload does. Every preload is bundled before it is injected, and the bundler maps `electron` (and `electron/renderer`, `electron/common`) to Bunmaska's renderer, so both forms work unchanged:
 
-Import it from `bunmaska/renderer` **in your preload**, and expose a narrow surface to the page with `contextBridge` - the same rule as Electron with `contextIsolation: true`. On macOS and Linux isolation is always on, so the bridge exists only in the preload: a page script that calls `ipcRenderer` gets a `BunmaskaError` pointing at `contextBridge`. Use `import`, never `require()`: an `import` gets bundled into the preload, while a `require` is injected as-is and the page has no `require` to call.
+```js
+// preload.js - CommonJS, as in Electron's own tutorial
+const { contextBridge, ipcRenderer } = require('electron');
+```
 
 ```ts
-// preload.js
-import { ipcRenderer } from 'bunmaska/renderer';
+// preload.ts - ESM or TypeScript
+import { contextBridge, ipcRenderer } from 'electron';
 ```
+
+`import { ipcRenderer } from 'bunmaska/renderer'` is the same object. Use it **in your preload**, and expose a narrow surface to the page with `contextBridge` - the same rule as Electron with `contextIsolation: true`. On macOS and Linux isolation is always on, so the bridge exists only in the preload: a page script that calls `ipcRenderer` gets a `BunmaskaError` pointing at `contextBridge`.
 
 ## Methods
 
@@ -24,13 +29,13 @@ import { ipcRenderer } from 'bunmaska/renderer';
 
 Sends an asynchronous, fire-and-forget message to the main process over `channel`, which listens with `ipcMain.on`. There is no return value and no acknowledgement - if you need a result back, use `invoke`.
 
-Arguments are **JSON**-serialized, not structured-cloned as in Electron. Rather than let JSON silently drop or garble them, a function, symbol, `bigint`, `Map`, `Set`, `ArrayBuffer` or typed array throws a `TypeError` (`invoke` rejects with it). A `Date` still arrives as a string and `undefined` properties vanish, so send plain data.
+Arguments are copied with Electron's structured-clone rules: `undefined`, `NaN`, `Date`, `RegExp`, `Map`, `Set`, `bigint`, `ArrayBuffer`, typed arrays and `Error` (name, message, stack) all arrive as themselves, and a class instance arrives as a plain object. What structured clone refuses is refused here too: a function, a symbol, a `Promise` or a circular reference throws a `TypeError` (`invoke` rejects with it). A `channel` that is not a string throws a `TypeError` at once.
 
 ```ts
-import { ipcRenderer } from 'bunmaska/renderer';
+const { ipcRenderer } = require('electron');
 
 ipcRenderer.send('counter:increment', 1);
-ipcRenderer.send('log', { level: 'info', message: 'page loaded' });
+ipcRenderer.send('log', { level: 'info', at: new Date() });
 ```
 
 ### `ipcRenderer.invoke(channel, ...args)`
@@ -40,10 +45,10 @@ ipcRenderer.send('log', { level: 'info', message: 'page loaded' });
 
 Returns `Promise<unknown>` - resolves with the value the main-process handler returns.
 
-Sends a message to the main process and waits for a single reply, correlated by a request id. The main process answers with `ipcMain.handle`. If the handler rejects or throws, or returns something JSON cannot carry, the returned Promise rejects with an `Error` (the message is carried across the bridge; the `Error` instance is not the same object as the one thrown in main). As in Electron there is no timeout.
+Sends a message to the main process and waits for a single reply, correlated by a request id. The main process answers with `ipcMain.handle`. If the handler throws or rejects, the Promise rejects with Electron's message: `Error invoking remote method 'db:get': NotFoundError: missing` (the error's name and message, as its `toString()` prints them). As in Electron there is no timeout.
 
 ```ts
-import { ipcRenderer } from 'bunmaska/renderer';
+const { ipcRenderer } = require('electron');
 
 // A preload is bundled to a classic script, so await inside a function.
 async function loadUser(userId) {
@@ -61,15 +66,13 @@ async function loadUser(userId) {
 * `channel` string
 * `listener` (event: IpcRendererEvent, ...args: unknown[]) => void
 
-Listens on `channel`. When the main process pushes a message (via `webContents.send`), `listener` is called as `listener(event, ...args)`. To match Electron's signature, the first argument is an `event` object - but in Bunmaska it is currently an **empty placeholder** (`{}`), with no `sender` or `ports`. Treat your real data as starting at the second argument.
-
-Note: there is no `addListener` alias in Bunmaska - use `on`.
+Listens on `channel`. When the main process pushes a message (via `webContents.send`), `listener` is called as `listener(event, ...args)`. `event.sender` is `ipcRenderer` itself, so `event.sender.send(...)` answers main; `event.ports` is always empty. Returns `ipcRenderer`, so calls chain. `addListener` is the same method.
 
 ```ts
-import { ipcRenderer } from 'bunmaska/renderer';
+const { ipcRenderer } = require('electron');
 
 ipcRenderer.on('download:progress', (_event, percent) => {
-  updateBar(percent as number);
+  updateBar(percent);
 });
 ```
 
@@ -78,12 +81,10 @@ ipcRenderer.on('download:progress', (_event, percent) => {
 * `channel` string
 * `listener` (event: IpcRendererEvent, ...args: unknown[]) => void
 
-Adds a one-time listener: it fires on the next message to `channel` and is then removed. The removal happens before the listener body runs, so a re-entrant dispatch can't fire it twice.
+Adds a one-time listener: it fires on the next message to `channel` and is then removed. The removal happens before the listener body runs, so a re-entrant dispatch can't fire it twice. Returns `ipcRenderer`.
 
 ```ts
-import { ipcRenderer } from 'bunmaska/renderer';
-
-ipcRenderer.once('app:ready', (_event) => {
+ipcRenderer.once('app:ready', () => {
   console.log('main process is ready');
 });
 ```
@@ -93,47 +94,30 @@ ipcRenderer.once('app:ready', (_event) => {
 * `channel` string
 * `listener` (event: IpcRendererEvent, ...args: unknown[]) => void
 
-Removes a previously registered `listener` from `channel`. You must pass the same function reference you gave to `on`/`once` - Bunmaska tracks the internal wrapper per `(channel, listener)` pair and unregisters the matching one.
-
-Note: there is no `off` alias in Bunmaska - use `removeListener`.
+Removes a listener added with `on`/`once` for `channel`; pass the same function reference. Returns `ipcRenderer`. `off` is the same method, so React-style cleanup code ports as is.
 
 ```ts
-import { ipcRenderer } from 'bunmaska/renderer';
-
-const onTick = (_event: unknown, time: unknown) => console.log(time);
+const onTick = (_event, time) => console.log(time);
 
 ipcRenderer.on('clock:tick', onTick);
 // later
-ipcRenderer.removeListener('clock:tick', onTick);
+ipcRenderer.off('clock:tick', onTick);
 ```
 
 ### `ipcRenderer.removeAllListeners([channel])`
 
 * `channel` string (optional)
 
-Removes every listener on `channel`. With no argument, removes all listeners on all channels.
+Removes every listener on `channel`. With no argument, removes all listeners on all channels. Returns `ipcRenderer`.
 
-```ts
-import { ipcRenderer } from 'bunmaska/renderer';
+### `ipcRenderer.sendSync(channel, ...args)`
 
-ipcRenderer.removeAllListeners('download:progress');
-ipcRenderer.removeAllListeners(); // clear everything
-```
-
-## Events
-
-None. Bunmaska's `ipcRenderer` is a plain object, not an `EventEmitter`, so it emits no module-level events of its own. You receive messages by registering channel listeners with `on` / `once`.
-
-## Properties
-
-None beyond the methods above. The listener `event` object (`IpcRendererEvent`) is typed as `Record<string, never>` - an intentional empty placeholder, so it currently carries no `sender`, `ports`, or other fields.
+Always throws a `BunmaskaError` (code `ERR_NOT_SUPPORTED`): there is no synchronous IPC. Switch the call to `invoke`.
 
 ## Not in Bunmaska (yet)
 
-Compared with Electron's `ipcRenderer`, these members are **not** implemented:
-
-* **`sendSync(channel, ...args)`** - no synchronous IPC. By design there's no blocking round-trip; use the async `invoke` instead.
-* **`postMessage(channel, message, [transfer])`** - no `MessagePort` transfer to main. The bridge speaks JSON envelopes only, so there's no `MessagePortMain` story yet.
-* **`sendToHost(channel, ...args)`** - no `<webview>` host channel, because Bunmaska has no `<webview>` tag.
-* **`off` / `addListener` / `removeListener` aliases** - Electron exposes `off`, `addListener`, and a `removeListener` alias for `EventEmitter` parity. Bunmaska ships only the canonical `on`, `once`, `removeListener`, and `removeAllListeners`.
-* **Rich `IpcRendererEvent`** - Electron's event carries `sender`, `senderId`, and `ports`. Bunmaska's event is an empty placeholder for now; sender/port details are slated for a later phase.
+* **`sendSync`** - throws, see above. A blocking round trip would freeze the page.
+* **`postMessage(channel, message, [transfer])`** - no `MessagePort` transfer to main.
+* **`sendToHost(channel, ...args)`** - Bunmaska has no `<webview>` tag.
+* **The rest of the `EventEmitter` surface** - `ipcRenderer` has the listener methods above, not `emit`, `listenerCount` or `setMaxListeners`.
+* **Object identity** - a value sent twice in one message arrives as two copies, and a circular structure is refused instead of rebuilt.

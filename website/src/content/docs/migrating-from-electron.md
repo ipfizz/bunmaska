@@ -27,6 +27,12 @@ const { app, BrowserWindow } = electron;
 
 Reaching for a known-but-unimplemented module (say `electron.netLog`) fails loudly and tells you what's missing. You find the gaps in the first five minutes, not in production. (Named imports from `bunmaska/electron` work too, but a named import of a missing module fails earlier, at module link time, with the runtime's generic "export not found" error instead.)
 
+## Keep your preloads
+
+A preload written for Electron's sandbox (the default since Electron 20) runs unchanged. `require('electron')` or `import { contextBridge, ipcRenderer } from 'electron'` gets Bunmaska's renderer modules, and the preload sees the same small `process` Electron gives a sandboxed one (`platform`, `versions`, `contextIsolated`, ...). Every preload is bundled before it runs, so its own `require`/`import` of local files works too; Node built-ins like `fs` do not, just as under Electron's sandbox. IPC values are copied with Electron's structured-clone rules, so a `Date`, `Map` or `Uint8Array` arrives as itself.
+
+`bunmaska build` pre-bundles every script whose path contains `preload`; list any other in `bunmaska.config.ts` under `preload`. See [Building](/docs/building#what-ships-beside-the-executable).
+
 ## What ports cleanly
 
 Windows, web contents, IPC, context isolation (macOS and Linux), menus, dialogs, clipboard (incl. images), tray, protocol handlers, power monitoring, `safeStorage`, `nativeImage`, `nativeTheme`, `globalShortcut`, notifications, screen info - across macOS, Linux, and Windows. A handful of cells differ per platform (e.g. custom protocols and `printToPDF`/`capturePage` are engine-blocked on Windows); see the [parity matrix](/docs/migrating/parity) for method-level detail.

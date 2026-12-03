@@ -22,13 +22,15 @@ ipcMain.handle("add", (_event, a: number, b: number) => a + b);
 
 ## Preload: expose a safe surface
 
-The preload runs in an **isolated world** (macOS and Linux) in each window's top frame, and a preload that uses `import` is **bundled before injection** - just keep it browser code (no Node APIs, no `process`). Two globals are available to it: `contextBridge` and `__bunmaska`.
+The preload runs in an **isolated world** (macOS and Linux) in each window's top frame. Write it as you would for Electron's sandbox: `require('electron')` (or `import ... from 'electron'`) gives it `contextBridge`, `ipcRenderer` and `webFrame`, and it sees the same small `process` a sandboxed Electron preload gets (`platform`, `arch`, `versions`, `contextIsolated`, `type: 'renderer'`, an empty `env`) - but no Node APIs. Every preload is **bundled before injection**, so it may also `require` or `import` its own files.
 
 ```js
 // preload.js
+const { contextBridge, ipcRenderer } = require("electron");
+
 contextBridge.exposeInMainWorld("api", {
-  add: (a, b) => __bunmaska.invoke("add", a, b),
-  openDialog: () => __bunmaska.invoke("dialog:open"),
+  add: (a, b) => ipcRenderer.invoke("add", a, b),
+  openDialog: () => ipcRenderer.invoke("dialog:open"),
 });
 ```
 
@@ -48,7 +50,7 @@ Practical consequences of the DOM-channel design, on every platform:
 
 - **Async-only.** Every exposed function returns a `Promise` on the page side, even if the real handler is synchronous. Porting `ipcRenderer.sendSync`? It becomes `invoke`.
 - **Data only.** Arguments and return values are structured-clone copied - no functions as arguments, no callbacks, no live object references. A call with uncloneable arguments rejects at once; as in Electron, there is no timeout.
-- **Two hops, two formats.** Page to preload is structured clone; preload to main (`ipcRenderer`, `__bunmaska.invoke`) is JSON. A `Map`, `Set` or typed array survives the first hop, and the second one throws on it.
+- **Same copy rules on both hops.** Page to preload and preload to main both copy with structured-clone rules, so a `Date`, `Map` or typed array survives the whole trip. A function never does.
 - **Snapshot semantics for values.** Non-function properties are deep-cloned and frozen into the page once, at expose time; later mutations on the preload side are not reflected.
 
 ## Why a context bridge at all?

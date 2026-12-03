@@ -44,7 +44,7 @@ Calls have no timeout, as in Electron: a handler that never settles never replie
 This is the only method on the module - and unlike Electron's, it is genuinely the whole surface.
 
 ```ts
-import { contextBridge, ipcRenderer } from 'bunmaska/renderer';
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // async proxy - returns a Promise on the page side
@@ -57,8 +57,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // frozen data snapshot, copied once at expose time
   appVersion: '1.4.2',
 
-  // the preload is browser code with no `process`, so ask main for host facts
-  platform: () => ipcRenderer.invoke('app:platform'),
+  // the preload sees Electron's sandboxed `process`
+  platform: process.platform,
 });
 ```
 
@@ -67,7 +67,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 const cfg = await window.electronAPI.readConfig();
 await window.electronAPI.saveNote({ title: 'hi', body: 'there' });
 console.log(window.electronAPI.appVersion); // frozen string
-console.log(await window.electronAPI.platform()); // e.g. 'darwin'
+console.log(window.electronAPI.platform); // e.g. 'darwin'
 ```
 
 #### Forwarding events from the preload
