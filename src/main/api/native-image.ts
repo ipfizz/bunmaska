@@ -1,5 +1,11 @@
+import { basename } from 'node:path';
+import { currentPlatform } from '../../common/platform';
 import { service } from '../platform/index';
 import type { DecodedImage, NativeImageBackend, NativeImageHandle } from '../platform/services';
+
+/** Electron's macOS template file names: `*Template.ext` and `*Template@Nx.ext`, case-sensitive. */
+export const isTemplateFilename = (path: string): boolean =>
+  /Template(@\d+(\.\d+)?x)?\.[^.]+$/.test(basename(path));
 
 /** Preserves aspect ratio when one dimension is omitted. */
 export const resolveResizeDimensions = (
@@ -143,7 +149,7 @@ export class NativeImage {
     );
   }
 
-  /** A monochrome icon the OS recolors for light/dark; applied when a Tray or menu uses it. */
+  /** A monochrome icon the macOS menu bar recolors for light/dark; applied when a Tray uses it. */
   setTemplateImage(option: boolean): void {
     this.#template = option;
   }
@@ -164,7 +170,9 @@ export const nativeImage = {
   /** A bad or unreadable path yields an empty image, not a throw. */
   createFromPath(path: string): NativeImage {
     const b = getBackend();
-    return new NativeImage(b, b.decode(path));
+    const image = new NativeImage(b, b.decode(path));
+    image.setTemplateImage(currentPlatform() === 'macos' && isTemplateFilename(path));
+    return image;
   },
   /** Undecodable bytes yield an empty image, not a throw. */
   createFromBuffer(buffer: Uint8Array): NativeImage {

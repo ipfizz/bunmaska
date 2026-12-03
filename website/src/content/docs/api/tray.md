@@ -34,7 +34,7 @@ app.whenReady().then(() => {
 
 - `image` string | [NativeImage](/docs/api/native-image) - a filesystem path, or a NativeImage.
 
-Creates a status item and shows the icon immediately. `image` is a filesystem path or a `NativeImage` (a NativeImage is written to a temp PNG the native backends load by path); there is no `guid` parameter. A bad or unreadable path does not crash; the icon is simply not set. On macOS, pass a `NativeImage` with `setTemplateImage(true)` - when `isTemplateImage()` is true it is applied as a [template image](/docs/api/native-image#imagesettemplateimageoption), so the menu bar inverts it for light/dark mode. A path ending in `Template` is not special-cased; use the NativeImage flag.
+Creates a status item and shows the icon immediately. `image` is a filesystem path or a `NativeImage` (a NativeImage is written to a temp PNG the native backends load by path); there is no `guid` parameter. A bad or unreadable path does not crash; the icon is simply not set. On macOS, an icon whose file name ends in `Template` (`iconTemplate.png`, `iconTemplate@2x.png`), or a `NativeImage` with `isTemplateImage()` true, is applied as a [template image](/docs/api/native-image#imagesettemplateimageoption), so the menu bar recolors it for light/dark mode, as in Electron.
 
 ```ts
 import { Tray } from 'bunmaska';

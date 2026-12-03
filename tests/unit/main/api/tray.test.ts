@@ -14,6 +14,7 @@ type FakeInstance = TrayInstance & {
   toolTips: string[];
   titles: string[];
   images: string[];
+  imageOptions: (TrayImageOptions | undefined)[];
   menus: unknown[];
   destroyed: boolean;
   click: (() => void) | undefined;
@@ -27,6 +28,7 @@ const makeInstance = (image: string): FakeInstance => {
     toolTips: [],
     titles: [],
     images: [],
+    imageOptions: [],
     menus: [],
     destroyed: false,
     click: undefined,
@@ -36,8 +38,9 @@ const makeInstance = (image: string): FakeInstance => {
     setTitle: (title) => {
       instance.titles.push(title);
     },
-    setImage: (img) => {
+    setImage: (img, options) => {
       instance.images.push(img);
+      instance.imageOptions.push(options);
     },
     setContextMenu: (menu) => {
       instance.menus.push(menu);
@@ -130,8 +133,14 @@ describe('Tray construction', () => {
     const fakeImage = { toPNG: () => png, isTemplateImage: () => true } as unknown as TrayImage;
     new Tray(fakeImage).destroy();
     expect(createOptions[0]).toEqual({ template: true });
-    new Tray('/tmp/icon.png');
-    expect(createOptions[1]).toEqual({});
+  });
+
+  test("a path named like Electron's iconTemplate.png is a macOS template image", () => {
+    new Tray('/icons/trayTemplate.png');
+    new Tray('/icons/trayTemplate@2x.png');
+    new Tray('/icons/tray.png').setImage('/icons/busyTemplate.png');
+    expect(createOptions.map((options) => options?.template)).toEqual([true, true, false]);
+    expect(created[2]?.imageOptions).toEqual([{ template: true }]);
   });
 });
 

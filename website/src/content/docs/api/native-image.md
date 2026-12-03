@@ -196,13 +196,13 @@ const tile = full.crop({ x: 0, y: 0, width: 16, height: 16 });
 
 `setTemplateImage(option: boolean): void`
 
-Marks (or unmarks) the image as a template - a monochrome icon the OS recolors for light/dark UI. This is plain JS metadata on the image, mirroring Electron's own model: the macOS `NSImage setTemplate:` flag is applied when the image is _realized_ for a `Tray` or menu, not on the decoded representation here. A `Tray` given a `NativeImage` with `isTemplateImage()` true applies it as a template image (the menu bar inverts it for dark mode); a path ending in `Template` is not special-cased, so use this flag.
+Marks (or unmarks) the image as a template - a monochrome icon the OS recolors for light/dark UI. This is plain JS metadata on the image: the macOS `NSImage setTemplate:` flag is applied when a `Tray` shows it, not on the decoded representation here. As in Electron, on macOS [`nativeImage.createFromPath`](#nativeimagecreatefrompathpath) already sets it for a file named `*Template.png` or `*Template@2x.png`.
 
 ```ts
 import { nativeImage } from 'bunmaska';
 
-const trayIcon = nativeImage.createFromPath('./iconTemplate.png');
-trayIcon.setTemplateImage(true);
+const trayIcon = nativeImage.createFromPath('./tray-icon.png');
+trayIcon.setTemplateImage(true); // ./tray-iconTemplate.png would not need this on macOS
 ```
 
 > Practically meaningful on _macOS_ menu-bar/tray rendering; on Linux it is carried but has no recoloring effect.

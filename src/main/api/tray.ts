@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app } from './app';
 import { type Menu, realizeMenu } from './menu';
-import type { NativeImage } from './native-image';
+import { isTemplateFilename, type NativeImage } from './native-image';
 import type { Rect } from '../platform/native';
 import type { TrayImageOptions, TrayInstance } from '../platform/services';
 
@@ -16,8 +16,9 @@ const { get: getBackend, setForTesting } = service('tray');
 /** @internal */
 export const setTrayBackendForTesting = setForTesting;
 
-const imageOptions = (image: TrayImage): TrayImageOptions =>
-  typeof image === 'string' ? {} : { template: image.isTemplateImage() };
+const imageOptions = (image: TrayImage): TrayImageOptions => ({
+  template: typeof image === 'string' ? isTemplateFilename(image) : image.isTemplateImage(),
+});
 
 const NO_BOUNDS: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
