@@ -32,7 +32,8 @@ import {
   runDev,
 } from './dev';
 import { buildRenderer } from './renderer-build';
-import { runDoctor, runEngine } from './engine-command';
+import { runEngine } from './engine-command';
+import { runDoctor } from './engine-doctor';
 import { engineDir, enginesPath, isInstalled } from '../common/engine-store';
 import { runInit } from './init';
 import { runKeygen } from './keygen';
