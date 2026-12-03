@@ -45,21 +45,38 @@ describe('ipcRenderer.invoke', () => {
 });
 
 describe('ipcRenderer.on', () => {
-  test('registers a listener that receives an event object plus args', () => {
+  test('registers a listener that receives an event whose sender is ipcRenderer, plus args', () => {
+    const ipc = createIpcRenderer();
     const received: unknown[] = [];
-    createIpcRenderer().on('news', (event, ...args) => received.push({ event, args }));
+    ipc.on('news', (event, ...args) => received.push({ sender: event.sender, args }));
     dispatch('news', 'hello', 7);
-    expect(received).toEqual([{ event: {}, args: ['hello', 7] }]);
+    expect(received).toEqual([{ sender: ipc, args: ['hello', 7] }]);
+  });
+
+  test("chains like Electron's EventEmitter and accepts the addListener and off aliases", () => {
+    const ipc = createIpcRenderer();
+    const hits: string[] = [];
+    const a = (): void => void hits.push('a');
+    const b = (): void => void hits.push('b');
+    expect(ipc.on('x', a).addListener('x', b).off('x', a)).toBe(ipc);
+    dispatch('x');
+    expect(hits).toEqual(['b']);
+  });
+});
+
+describe('ipcRenderer.sendSync', () => {
+  test('throws a BunmaskaError pointing at invoke, since there is no synchronous IPC', () => {
+    expect(() => createIpcRenderer().sendSync('x')).toThrow(/sendSync is not supported.*invoke/);
   });
 });
 
 describe('ipcRenderer.once', () => {
   test('registers a listener that fires once with an event object plus args', () => {
     const received: unknown[] = [];
-    createIpcRenderer().once('news', (event, ...args) => received.push({ event, args }));
+    createIpcRenderer().once('news', (_event, ...args) => received.push(args));
     dispatch('news', 'hello', 7);
     dispatch('news', 'again');
-    expect(received).toEqual([{ event: {}, args: ['hello', 7] }]);
+    expect(received).toEqual([['hello', 7]]);
   });
 
   test('firing a once leaves an on listener of the same function removable', () => {

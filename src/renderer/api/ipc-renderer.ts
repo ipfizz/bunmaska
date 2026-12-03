@@ -1,6 +1,6 @@
 import { BunmaskaError } from '../../common/errors';
 
-/** IPC over `globalThis.__bunmaska`; listeners get a placeholder event first, as in Electron. */
+/** IPC over `globalThis.__bunmaska`; listeners get an event first, as in Electron. */
 
 type BridgeListener = (...args: unknown[]) => void;
 
@@ -13,17 +13,25 @@ type RendererBridge = {
   removeAllListeners: (channel?: string) => void;
 };
 
-export type IpcRendererEvent = Record<string, never>;
+/** `sender` is `ipcRenderer` itself; `ports` stays empty (no MessagePort transfer). */
+export type IpcRendererEvent = {
+  readonly sender: IpcRenderer;
+  readonly ports: readonly unknown[];
+};
 
 export type IpcRendererListener = (event: IpcRendererEvent, ...args: unknown[]) => void;
 
 export type IpcRenderer = {
   send(channel: string, ...args: unknown[]): void;
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
-  on(channel: string, listener: IpcRendererListener): void;
-  once(channel: string, listener: IpcRendererListener): void;
-  removeListener(channel: string, listener: IpcRendererListener): void;
-  removeAllListeners(channel?: string): void;
+  /** Always throws: there is no synchronous IPC, use {@link IpcRenderer.invoke}. */
+  sendSync(channel: string, ...args: unknown[]): never;
+  on(channel: string, listener: IpcRendererListener): IpcRenderer;
+  addListener(channel: string, listener: IpcRendererListener): IpcRenderer;
+  once(channel: string, listener: IpcRendererListener): IpcRenderer;
+  removeListener(channel: string, listener: IpcRendererListener): IpcRenderer;
+  off(channel: string, listener: IpcRendererListener): IpcRenderer;
+  removeAllListeners(channel?: string): IpcRenderer;
 };
 
 const getBridge = (): RendererBridge => {
@@ -43,11 +51,7 @@ export const createIpcRenderer = (): IpcRenderer => {
   // The bridge holds the wrapper, not the listener, so removeListener must find the wrapper.
   const wrappers: WrapperEntry[] = [];
 
-  const wrap = (channel: string, listener: IpcRendererListener): BridgeListener => {
-    const wrapper: BridgeListener = (...args) => listener({}, ...args);
-    wrappers.push({ channel, listener, wrapper });
-    return wrapper;
-  };
+  const event = (): IpcRendererEvent => ({ sender: api, ports: [] });
 
   const takeWrapper = (
     channel: string,
@@ -61,34 +65,53 @@ export const createIpcRenderer = (): IpcRenderer => {
     return entry?.wrapper;
   };
 
-  return {
+  const on = (channel: string, listener: IpcRendererListener): IpcRenderer => {
+    const bridge = getBridge();
+    const wrapper: BridgeListener = (...args) => listener.call(api, event(), ...args);
+    wrappers.push({ channel, listener, wrapper });
+    bridge.on(channel, wrapper);
+    return api;
+  };
+
+  const removeListener = (channel: string, listener: IpcRendererListener): IpcRenderer => {
+    const wrapper = takeWrapper(channel, listener);
+    if (wrapper !== undefined) {
+      getBridge().removeListener(channel, wrapper);
+    }
+    return api;
+  };
+
+  const api: IpcRenderer = {
     send(channel, ...args) {
       getBridge().send(channel, ...args);
     },
     invoke(channel, ...args) {
       return getBridge().invoke(channel, ...args);
     },
-    on(channel, listener) {
-      getBridge().on(channel, wrap(channel, listener));
+    sendSync() {
+      throw new BunmaskaError(
+        'ipcRenderer.sendSync is not supported in Bunmaska (no synchronous IPC); use ipcRenderer.invoke',
+        { code: 'ERR_NOT_SUPPORTED' },
+      );
     },
+    on,
+    addListener: on,
     once(channel, listener) {
+      const bridge = getBridge();
       // The bridge drops a fired once, so drop this exact entry, not an `on` of the same listener.
       const wrapper: BridgeListener = (...args) => {
         const index = wrappers.findIndex((e) => e.wrapper === wrapper);
         if (index !== -1) {
           wrappers.splice(index, 1);
         }
-        listener({}, ...args);
+        listener.call(api, event(), ...args);
       };
       wrappers.push({ channel, listener, wrapper });
-      getBridge().once(channel, wrapper);
+      bridge.once(channel, wrapper);
+      return api;
     },
-    removeListener(channel, listener) {
-      const wrapper = takeWrapper(channel, listener);
-      if (wrapper !== undefined) {
-        getBridge().removeListener(channel, wrapper);
-      }
-    },
+    removeListener,
+    off: removeListener,
     removeAllListeners(channel) {
       if (channel === undefined) {
         wrappers.length = 0;
@@ -100,6 +123,8 @@ export const createIpcRenderer = (): IpcRenderer => {
         }
       }
       getBridge().removeAllListeners(channel);
+      return api;
     },
   };
+  return api;
 };
