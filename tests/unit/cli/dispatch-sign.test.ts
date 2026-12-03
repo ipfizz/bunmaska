@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { BuildMacAppOptions, SignApp } from '../../../src/cli/build-macos';
+import type { BuildMacAppOptions } from '../../../src/cli/build-macos';
+import type { SignApp } from '../../../src/cli/mac-codesign';
 import { dispatch } from '../../../src/cli/index';
 import { currentPlatform } from '../../../src/common/platform';
 

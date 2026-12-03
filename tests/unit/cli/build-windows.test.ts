@@ -14,10 +14,6 @@ describe('windowsLayout', () => {
     expect(layout.appDir.endsWith(join('out', 'My App'))).toBe(true);
   });
 
-  test('derives a slug from the name', () => {
-    expect(layout.slug).toBe('my-app');
-  });
-
   test('names the executable <Name>.exe (Windows convention, spaces allowed)', () => {
     expect(layout.exeName).toBe('My App.exe');
     expect(layout.exePath.endsWith(join('My App', 'My App.exe'))).toBe(true);

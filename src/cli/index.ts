@@ -14,15 +14,13 @@ import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
 import { assertSafeBundleName, slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
-import { buildLinuxApp, resolveBuildEngineId } from './build-linux';
+import { resolveBuildEngineId } from './build-common';
+import { buildLinuxApp } from './build-linux';
 import { debMaintainer } from './deb';
-import {
-  type BuildDmg,
-  type BuildMacAppOptions,
-  buildMacApp,
-  type ConvertIcon,
-  type SignApp,
-} from './build-macos';
+import { type BuildMacAppOptions, buildMacApp } from './build-macos';
+import type { BuildDmg } from './mac-dmg';
+import type { SignApp } from './mac-codesign';
+import type { ConvertIcon } from './mac-icon';
 import { buildWindowsApp } from './build-windows';
 import { loadConfig } from './config';
 import {

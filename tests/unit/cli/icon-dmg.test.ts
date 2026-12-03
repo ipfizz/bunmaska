@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  buildHdiutilArgs,
-  buildIconutilArgs,
-  buildSipsArgs,
-  iconsetSpec,
-} from '../../../src/cli/build-macos';
+import { buildHdiutilArgs } from '../../../src/cli/mac-dmg';
+import { buildIconutilArgs, buildSipsArgs, iconsetSpec } from '../../../src/cli/mac-icon';
 
 describe('iconsetSpec', () => {
   const spec = iconsetSpec();

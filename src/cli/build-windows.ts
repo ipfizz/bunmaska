@@ -12,7 +12,6 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
-import { slugifyName } from '../common/manifest';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
@@ -22,12 +21,11 @@ import {
   writeAppManifest,
 } from './app-assets';
 import { runTool } from './run-tool';
-import { numericVersion } from './build-macos';
+import { numericVersion } from './build-common';
 import { buildZipArchive, type ZipEntry } from './zip';
 
 export type WindowsLayout = {
   readonly appDir: string;
-  readonly slug: string;
   readonly exeName: string;
   readonly exePath: string;
   /** The baked engine-id, read at launch (resolves the WinCairo engine to load). */
@@ -39,7 +37,6 @@ export const windowsLayout = (out: string, name: string): WindowsLayout => {
   const exeName = `${name}.exe`;
   return {
     appDir,
-    slug: slugifyName(name),
     exeName,
     exePath: join(appDir, exeName),
     engineIdPath: join(appDir, 'engine.id'),

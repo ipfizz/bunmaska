@@ -6,11 +6,8 @@ import {
   buildLinuxApp,
   buildDesktopEntry,
   linuxLayout,
-  resolveBuildEngineId,
   tarballName,
 } from '../../../src/cli/build-linux';
-
-const ENGINE_ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
 describe('linuxLayout', () => {
   const layout = linuxLayout('/tmp/out', 'My App');
@@ -94,27 +91,5 @@ describe('buildLinuxApp', () => {
     await expect(buildLinuxApp({ entry: 'missing.ts', name: 'X', out })).rejects.toThrow(
       /at least 2 characters/,
     );
-  });
-});
-
-describe('resolveBuildEngineId', () => {
-  const linuxX64 = { os: 'linux', arch: 'x64' } as const;
-
-  test('passes a full engine-id for the build target through', () => {
-    expect(resolveBuildEngineId(ENGINE_ID, linuxX64)).toBe(ENGINE_ID);
-  });
-
-  test('maps absent / system to the system sentinel', () => {
-    expect(resolveBuildEngineId(undefined, linuxX64)).toBe('system');
-    expect(resolveBuildEngineId('system', linuxX64)).toBe('system');
-  });
-
-  test('downgrades a bare upstream version to system (catalog is a follow-up)', () => {
-    expect(resolveBuildEngineId('2.52.4', linuxX64)).toBe('system');
-  });
-
-  test('downgrades an engine built for another OS or architecture to system', () => {
-    expect(resolveBuildEngineId(ENGINE_ID, { os: 'windows', arch: 'x64' })).toBe('system');
-    expect(resolveBuildEngineId(ENGINE_ID, { os: 'linux', arch: 'arm64' })).toBe('system');
   });
 });

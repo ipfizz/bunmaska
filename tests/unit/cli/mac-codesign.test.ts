@@ -3,7 +3,7 @@ import {
   buildCodesignArgs,
   buildCodesignVerifyArgs,
   codesignEntitlements,
-} from '../../../src/cli/build-macos';
+} from '../../../src/cli/mac-codesign';
 
 describe('buildCodesignArgs', () => {
   const appPath = '/tmp/out/My App.app';

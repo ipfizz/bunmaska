@@ -9,9 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { classifyPin } from '../common/engine-id';
 import { slugifyName } from '../common/manifest';
-import { type Arch, currentArch, type Platform } from '../common/platform';
+import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
 import {
   bundlePreloadAssets,
@@ -49,16 +48,6 @@ export const linuxLayout = (out: string, name: string): LinuxLayout => {
     engineIdPath: join(appDir, 'usr', 'lib', slug, 'engine.id'),
   };
 };
-
-/** A full engine id built for `target` verbatim, else `system`; the caller warns about a downgrade. */
-export const resolveBuildEngineId = (
-  webkitPin: string | undefined,
-  target: { readonly os: Platform; readonly arch: Arch },
-): string =>
-  // ponytail: a bare version (`2.52.4`) is `malformed` here; resolve it via the catalog
-  webkitPin !== undefined && classifyPin(webkitPin, target).kind === 'usable'
-    ? webkitPin
-    : 'system';
 
 export const tarballName = (name: string, arch: Arch = currentArch()): string =>
   `${name}-linux-${arch}.tar.gz`;

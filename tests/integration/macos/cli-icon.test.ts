@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildMacApp, convertPngToIcns } from '../../../src/cli/build-macos';
+import { buildMacApp } from '../../../src/cli/build-macos';
+import { convertPngToIcns } from '../../../src/cli/mac-icon';
 import { currentPlatform } from '../../../src/common/platform';
 import { makeTinyPng } from '../../fixtures/tiny-png';
 
