@@ -84,8 +84,8 @@ On every OS, `BrowserWindow.fromWebContents` and `getFocusedWindow` work, and a 
   - `setSize` sets the size of the content area, not the outer frame.
   - A frameless window moves by its `--app-region: drag` areas and, when resizable, resizes from its 5 px border, as in Electron, but the cursor does not change over that border.
   - `minimize` and `restore` fire for your own `minimize()` and `restore()` calls and, on X11 with GTK 4.12 or later, when the user minimizes or restores the window. Wayland never tells an app its window was minimized, so there `isMinimized()` follows your own calls, and a window the user brings back reports `restore` when it gets focus.
-- **Windows:** geometry, the `move` event and `setMinimumSize` work. Two gaps:
-  - While the user drags or resizes a window, `move` and `resize` arrive when they let go of the mouse, not continuously.
+- **Windows:** geometry, the `move` event and `setMinimumSize` work. A frameless window moves by its `--app-region: drag` areas and, when resizable, resizes from its 5 px border with the system's snap, as in Electron, but the cursor does not change over that border. Two gaps:
+  - While the user drags or resizes a window, `move` and `resize` arrive when they let go of the mouse, not continuously. The page itself follows the resize as it happens.
   - To your code, a closed window behaves as on the other OSes: `closed` fires, and using it throws `Object has been destroyed`. Behind the scenes, Bunmaska only hides the native window and loads a blank page into it, because tearing down a live WebKit view crashes on Windows today. That memory is freed only when the app exits, so an app that opens and closes many windows uses more memory over time.
 
 On Linux and Windows every window shows a copy of the application menu bar. `removeMenu()`, `setMenu(null)`, `setMenuBarVisibility()` and `autoHideMenuBar` hide it per window, though Alt does not bring an auto-hidden bar back, and there are no per-window menus: `setMenu(menu)` shows the application menu. On macOS these do nothing, as in Electron.

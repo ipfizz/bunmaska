@@ -25,10 +25,12 @@ const SWP_NOSIZE_NOZORDER_NOACTIVATE = 0x0001 | 0x0004 | 0x0010;
 const isWindows = currentPlatform() === 'windows';
 const WM_CLOSE = 0x0010;
 const GWL_STYLE = -16;
-const WS_POPUP = 0x80000000n;
 const WS_CAPTION = 0x00c00000n;
 const WS_THICKFRAME = 0x00040000n;
 const WS_MAXIMIZEBOX = 0x00010000n;
+const WS_MINIMIZEBOX = 0x00020000n;
+/** Snap needs the sizing frame, Win+Up the maximize box, a taskbar click the minimize box. */
+const SNAP_STYLES = WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
 const WM_SYSCOMMAND = 0x0112;
 const WM_SETFOCUS = 0x0007;
 const SC_CLOSE = 0xf060;
@@ -59,7 +61,7 @@ describe.skipIf(!isWindows)('NativeWin32Window on Windows', () => {
     }
   });
 
-  test('frame:false is a captionless popup; resizable:false drops the sizing frame', () => {
+  test('frame:false keeps the sizing and maximize styles but its client area fills the window', () => {
     const a = new NativeWin32Window({
       title: 'F',
       width: 400,
@@ -77,13 +79,30 @@ describe.skipIf(!isWindows)('NativeWin32Window on Windows', () => {
     const style = (win: NativeWin32Window): bigint =>
       loadUser32().symbols.GetWindowLongPtrW(win.hwnd(), GWL_STYLE);
     try {
-      expect(style(a) & WS_POPUP).toBe(WS_POPUP);
-      expect(style(a) & WS_CAPTION).toBe(0n);
+      expect(style(a) & SNAP_STYLES).toBe(SNAP_STYLES);
+      expect(a.getClientSize()).toEqual({ width: 400, height: 300 });
       expect(style(b) & WS_CAPTION).toBe(WS_CAPTION);
       expect(style(b) & (WS_THICKFRAME | WS_MAXIMIZEBOX)).toBe(0n);
     } finally {
       a.destroy();
       b.destroy();
+    }
+  });
+
+  test('a maximized frameless window fills the work area, never the taskbar', () => {
+    const win = new NativeWin32Window({
+      title: 'FMax',
+      width: 400,
+      height: 300,
+      show: false,
+      frame: false,
+    });
+    try {
+      loadUser32().symbols.ShowWindow(win.hwnd(), SW_MAXIMIZE);
+      const { workArea } = monitorRectsForWindow(win.hwnd());
+      expect(win.getClientSize()).toEqual({ width: workArea.width, height: workArea.height });
+    } finally {
+      win.destroy();
     }
   });
 

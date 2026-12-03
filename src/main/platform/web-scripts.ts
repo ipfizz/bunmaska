@@ -29,7 +29,7 @@ export type InjectedScriptOptions = {
   readonly nativeOpChannel?: boolean;
   /** A frameless window's drag regions report from the isolated world, see {@link dragRegionScript}. */
   readonly isolatedDrag?: boolean;
-  /** With `isolatedDrag`, a press on the window's border resizes it (Linux). */
+  /** A press on a frameless window's border resizes it (Linux, Windows). */
   readonly resizeEdges?: boolean;
 };
 
@@ -60,7 +60,12 @@ export const injectedScripts = (
       // Electron ignores drag regions in a framed window, so only a frameless one pays for the scan.
       // ponytail: --app-region mirror only off Windows; window-op controls wait for the isolated bridge (D045)
       ...(options.frame === false
-        ? [windowControlsScript({ nativeOpChannel: options.nativeOpChannel === true })]
+        ? [
+            windowControlsScript({
+              nativeOpChannel: options.nativeOpChannel === true,
+              resizeEdges: options.resizeEdges === true,
+            }),
+          ]
         : []),
       ...(options.domReadyWorld === 'page' ? [domReady] : []),
     ],

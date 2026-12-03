@@ -12,6 +12,7 @@ import { Listeners, ReadyLatch } from '../seam-state';
 import { loadUser32 } from './win32-ffi';
 import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
 import { ensureOleInitialized, NativeWin32Window, pollWindows } from './windows-native-window';
+import { windowOpFor } from './windows-frameless';
 import { createWindowsDrain } from './windows-run-loop';
 import { centerIn, monitorRectsForWindow } from './windows-screen';
 import { setAppUserModelId } from './windows-shell';
@@ -39,7 +40,9 @@ const LWA_ALPHA = 0x02;
 const WS_POPUP = 0x80000000;
 const WS_VISIBLE = 0x10000000;
 const WS_CLIPCHILDREN = 0x02000000;
-const STYLE_RESIZABLE = 0x00050000n; // WS_THICKFRAME | WS_MAXIMIZEBOX
+const WS_THICKFRAME = 0x00040000n;
+const WS_MAXIMIZEBOX = 0x00010000n;
+const STYLE_RESIZABLE = WS_THICKFRAME | WS_MAXIMIZEBOX;
 
 const TPM_RETURNCMD = 0x0100;
 const TPM_RIGHTBUTTON = 0x0002;
@@ -109,7 +112,7 @@ class WindowsWindow implements NativeWindow {
     if (options.frame !== false) {
       windowsMenuRealizer.registerAppMenuWindow(this.#appMenuTarget);
     }
-    this.#webContents.onWindowOp((op) => this.#handleWindowOp(op));
+    this.#webContents.onWindowOp((json) => this.#runPageWindowOp(json));
     this.#native.onClosed(() => {
       windowsMenuRealizer.unregisterAppMenuWindow(this.#appMenuTarget);
       try {
@@ -305,7 +308,21 @@ class WindowsWindow implements NativeWindow {
     );
   }
 
-  /** Apply a window op requested by the renderer's custom title bar. */
+  /** A frameless page's press or control, answered as Windows' own caption and border would. */
+  #runPageWindowOp(json: string): void {
+    const style = loadUser32().symbols.GetWindowLongPtrW(this.#hwnd(), GWL_STYLE);
+    const op = windowOpFor(json, {
+      canResize: !this.#fullscreen && !this.isMaximized() && (style & WS_THICKFRAME) !== 0n,
+      canMaximize: !this.#fullscreen && (style & WS_MAXIMIZEBOX) !== 0n,
+    });
+    if (op?.kind === 'resize') {
+      this.#native.startSystemLoop(op.hitTest);
+    } else if (op !== undefined) {
+      this.#handleWindowOp(op.kind);
+    }
+  }
+
+  /** Apply a window op from the page or a menu role. */
   #handleWindowOp(op: string): void {
     switch (op) {
       case 'drag':

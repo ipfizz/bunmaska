@@ -35,7 +35,7 @@ Electron uses the `-webkit-app-region: drag` CSS property to mark a draggable re
 
 Custom properties inherit, so set `--app-region: drag` on the bar and `--app-region: no-drag` on the controls inside it - exactly the cascade you'd get from Electron's app-region. A left-button press anywhere in a `drag` region starts a native window move: on Windows the system move loop (edge-snap, shake-to-minimise and all), on macOS the window server's own drag (`performWindowDragWithEvent:`), on Linux the window manager's (`gdk_toplevel_begin_move`). macOS and Linux report the press from Bunmaska's isolated world, so page scripts never get a handle to it. A press on a drag region does not start a text selection there.
 
-On Linux a resizable frameless window also resizes from its edges, as Electron's does: a press within 5 px of the window's border (16 px along it at a corner) starts the window manager's resize from that edge. The page still sees that press. The cursor does not change over the border.
+On Linux and Windows a resizable frameless window also resizes from its edges, as Electron's does: a press within 5 px of the window's border (16 px along it at a corner) starts the window manager's resize from that edge (on Windows the system's own, with snap). The page still sees that press. The cursor does not change over the border. On Windows a double-click on a drag region maximizes or restores the window, as on a title bar, and a maximized frameless window stops at the taskbar.
 
 > Write `--app-region`, not only `-webkit-app-region`: WKWebView on macOS and WebKitGTK ignore the Chromium property, so a page that declares just that one does not drag. Bunmaska mirrors `--app-region` onto `-webkit-app-region` for an engine that does parse it.
 

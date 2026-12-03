@@ -3,9 +3,10 @@
 // dragRegionScript). The mirror never observes the `style` attribute it writes, so it cannot loop.
 export const WINDOW_HANDLER_NAME = 'bunmaskaWindow';
 
-const POST_OP = `  var post = function(op, edge, drag){
+const POST_OP = `  var post = function(op, edge, drag, clicks){
     var message = { op: op };
     if (edge) { message.edge = edge; message.drag = drag; }
+    if (clicks > 1) message.clicks = clicks;
     try { window.webkit.messageHandlers.${WINDOW_HANDLER_NAME}.postMessage(JSON.stringify(message)); } catch (e) {}
   };
 `;
@@ -22,8 +23,9 @@ const EDGE_AT = `  var edgeAt = function(x, y){
 `;
 
 /**
- * A real left press on an `--app-region: drag` element posts `drag`; custom properties inherit, so
- * a no-drag child opts out. With `edges`, a press on the resize border posts `resize` instead.
+ * A real left press on an `--app-region: drag` element posts `drag`, with the click count of a
+ * double-click's second press; custom properties inherit, so a no-drag child opts out. With
+ * `edges`, a press on the resize border posts `resize` instead.
  */
 const pressListener = (
   edges: boolean,
@@ -35,7 +37,7 @@ const pressListener = (
     var edge = ${edges ? 'edgeAt(e.clientX, e.clientY)' : "''"};
     if (!drag && !edge) return;
     e.preventDefault();
-    post(edge ? 'resize' : 'drag', edge, drag);
+    post(edge ? 'resize' : 'drag', edge, drag, e.detail);
   }, true);
 `;
 
@@ -49,11 +51,13 @@ export const dragRegionScript = (options: { readonly resizeEdges?: boolean } = {
 ${POST_OP}${pressListener(options.resizeEdges === true)}})();`;
 
 /**
- * `nativeOpChannel` adds `window.__bunmaska.window` controls and a mousedown drag. Pass it ONLY
- * where the page world IS the bridge world (Windows): on macOS/Linux a page-world `__bunmaska`
- * would defeat context isolation.
+ * `nativeOpChannel` adds `window.__bunmaska.window` controls and a mousedown drag, which with
+ * `resizeEdges` also resizes from the border. Pass it ONLY where the page world IS the bridge
+ * world (Windows): on macOS/Linux a page-world `__bunmaska` would defeat context isolation.
  */
-export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}): string {
+export function windowControlsScript(
+  options: { nativeOpChannel?: boolean; resizeEdges?: boolean } = {},
+): string {
   const ops = options.nativeOpChannel
     ? `${POST_OP}  var b = (window.__bunmaska = window.__bunmaska || {});
   b.window = {
@@ -64,7 +68,7 @@ export function windowControlsScript(options: { nativeOpChannel?: boolean } = {}
     close: function(){ post('close'); },
     startDrag: function(){ post('drag'); }
   };
-${pressListener(false)}`
+${pressListener(options.resizeEdges === true)}`
     : '';
   return `(function(){
 ${ops}  if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('-webkit-app-region', 'drag')) return;

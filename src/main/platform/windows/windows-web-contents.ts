@@ -69,6 +69,7 @@ export class WindowsWebContents implements NativeWebContents {
       frame,
       domReadyWorld: 'page',
       nativeOpChannel: true,
+      resizeEdges: true,
     });
     this.#webView = WindowsWebView.create({
       hwnd,
@@ -93,7 +94,7 @@ export class WindowsWebContents implements NativeWebContents {
         },
         {
           name: WINDOW_HANDLER_NAME,
-          onMessage: (json) => this.#dispatchWindowOp(json),
+          onMessage: (json) => this.#windowOpListeners.emit(json),
         },
       ],
       onNavigationEvent: (event) => this.#dispatchNavigation(event),
@@ -145,21 +146,9 @@ export class WindowsWebContents implements NativeWebContents {
     this.#popupWindow = factory;
   }
 
-  /** Register a handler for window ops a custom title bar triggers (drag, minimize, ...). */
-  onWindowOp(callback: (op: string) => void): void {
+  /** The page's window-op messages (window-controls.ts): drag, resize, minimize, ... as JSON. */
+  onWindowOp(callback: (json: string) => void): void {
     this.#windowOpListeners.add(callback);
-  }
-
-  #dispatchWindowOp(json: string): void {
-    let op: unknown;
-    try {
-      op = (JSON.parse(json) as { op?: unknown }).op;
-    } catch {
-      return;
-    }
-    if (typeof op === 'string') {
-      this.#windowOpListeners.emit(op);
-    }
   }
 
   loadURL(url: string): void {

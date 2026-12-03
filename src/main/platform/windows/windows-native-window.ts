@@ -34,7 +34,6 @@ const MINMAXINFO_SIZE = 40;
 
 const CW_USEDEFAULT = -0x80000000;
 const WS_OVERLAPPEDWINDOW = 0x00cf0000;
-const WS_POPUP = 0x80000000;
 const WS_CHILD = 0x40000000;
 const WS_VISIBLE = 0x10000000;
 const WS_CLIPCHILDREN = 0x02000000;
@@ -46,7 +45,12 @@ const SW_SHOWNOACTIVATE = 4;
 const SW_SHOW = 5;
 
 const WM_NCLBUTTONDOWN = 0x00a1;
+const WM_NCCALCSIZE = 0x0083;
 const HTCAPTION = 2;
+/** NCCALCSIZE_PARAMS.rgrc[0]: the proposed window rect in, the client rect out. */
+const RECT_SIZE = 16;
+/** SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED. */
+const SWP_FRAME_CHANGED_ONLY = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;
 
 let oleInitialized = false;
 let classRegistered = false;
@@ -185,6 +189,8 @@ interface NativeWindowHandlers {
   menuCommand?: (commandId: number) => void;
   /** The child that takes the frame's keyboard focus (the WKView's HWND); 0 for none. */
   focusTarget?: () => bigint;
+  /** `frame: false`: the client area is the whole window (WM_NCCALCSIZE). */
+  frameless: boolean;
   /** The current menu-bar HMENU (owned by this window; destroyed when replaced/closed). */
   menuBar?: bigint;
   /** Whether the committed close destroys the window (false = hide; see commitClose). */
@@ -202,6 +208,7 @@ interface NativeWindowHandlers {
 const newHandlers = (destroyOnClose: boolean): NativeWindowHandlers => ({
   closed: false,
   events: new Map(),
+  frameless: false,
   minWidth: 0,
   minHeight: 0,
   viewWidth: 0,
@@ -239,6 +246,18 @@ const handleFrameMessage = (
     // Never forward: DefWindowProcW would DestroyWindow a live WebKit host (D043).
     if (handlers !== undefined) {
       requestClose(hwnd, handlers);
+    }
+    return true;
+  }
+  // Frameless: the whole window is client area, so no caption or border shows. A maximized
+  // window overhangs the work area by its frame on every side, which is inset again (Chromium).
+  if (message === WM_NCCALCSIZE && wParam !== 0n && handlers?.frameless === true) {
+    const rect = new Int32Array(toArrayBuffer(Number(lParam) as Pointer, 0, RECT_SIZE));
+    const user32 = loadUser32().symbols;
+    if (user32.IsZoomed(hwnd) !== 0) {
+      const [left = 0, top = 0] = rect;
+      user32.DefWindowProcW(hwnd, message, wParam, lParam);
+      rect[1] = top + ((rect[0] ?? left) - left);
     }
     return true;
   }
@@ -369,15 +388,14 @@ export const pollWindows = (): void => {
   }
 };
 
-const computeStyle = (frame: boolean | undefined, resizable: boolean | undefined): number => {
-  let style = WS_CLIPCHILDREN;
-  if (frame === false) {
-    style |= WS_POPUP;
-  } else {
-    style |= WS_OVERLAPPEDWINDOW;
-    if (resizable === false) {
-      style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
-    }
+/**
+ * A frameless window keeps a framed one's style, as Electron's does: the caption makes maximize
+ * stop at the taskbar, the sizing frame gives it snap; WM_NCCALCSIZE then hides both.
+ */
+const computeStyle = (resizable: boolean | undefined): number => {
+  let style = WS_CLIPCHILDREN | WS_OVERLAPPEDWINDOW;
+  if (resizable === false) {
+    style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
   }
   return style >>> 0;
 };
@@ -407,7 +425,7 @@ export class NativeWin32Window {
       0,
       wstr(FRAME_WINDOW_CLASS_NAME),
       wstr(options.title),
-      computeStyle(options.frame, options.resizable),
+      computeStyle(options.resizable),
       CW_USEDEFAULT,
       0,
       options.width,
@@ -421,7 +439,12 @@ export class NativeWin32Window {
       throw new FFIError('CreateWindowExW returned NULL');
     }
     this.#hwnd = hwnd;
+    this.#handlers.frameless = options.frame === false;
     windowRegistry.set(hwnd, this.#handlers);
+    if (this.#handlers.frameless) {
+      // CreateWindowExW sized the frame before the registry knew it: recompute it now.
+      loadUser32().symbols.SetWindowPos(hwnd, 0n, 0, 0, 0, 0, SWP_FRAME_CHANGED_ONLY);
+    }
     this.#captureInitialState();
     if (options.show) {
       this.show();
@@ -499,9 +522,22 @@ export class NativeWin32Window {
 
   /** Hand a frameless title-bar drag to the system move loop (D045); the view holds the capture. */
   startWindowDrag(): void {
+    this.startSystemLoop(HTCAPTION);
+  }
+
+  /**
+   * Hand a press to the system loop that a caption (`HTCAPTION`, a move) or a border (its
+   * `HT*` code, a resize) starts: snap, shake and the size cursor are the system's own.
+   */
+  startSystemLoop(hitTest: number): void {
     const user32 = loadUser32().symbols;
+    const cursor = new Int32Array(2);
+    user32.GetCursorPos(cursor);
     user32.ReleaseCapture();
-    user32.SendMessageW(this.#hwnd, WM_NCLBUTTONDOWN, BigInt(HTCAPTION), 0n);
+    // lParam is the press's screen point (POINTS), where the loop starts from.
+    const x = BigInt((cursor[0] ?? 0) & 0xffff);
+    const y = BigInt((cursor[1] ?? 0) & 0xffff);
+    user32.SendMessageW(this.#hwnd, WM_NCLBUTTONDOWN, BigInt(hitTest), (y << 16n) | x);
   }
 
   /** Attach an HMENU bar, or `null` to remove it; owned from here, destroyed when replaced or closed. */

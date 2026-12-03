@@ -187,12 +187,15 @@ describe('dragRegionScript', () => {
     /** Viewport coordinates in a 320x240 viewport; the middle by default. */
     readonly at?: readonly [number, number];
     readonly resizeEdges?: boolean;
+    /** The press's click count, `event.detail`; 1 by default. */
+    readonly detail?: number;
   };
 
   /** Fires one mousedown at `target` and returns what the script posted. */
   const mousedown = (
     target: Target,
     press: Press = {},
+    script = dragRegionScript({ resizeEdges: press.resizeEdges === true }),
   ): { posted: string[]; prevented: boolean } => {
     const posted: string[] = [];
     let listener: (event: unknown) => void = () => undefined;
@@ -210,16 +213,19 @@ describe('dragRegionScript', () => {
       },
     };
     const getComputedStyle = (el: Target) => ({ getPropertyValue: () => el.region ?? '' });
-    const script = dragRegionScript({ resizeEdges: press.resizeEdges === true });
-    new Function('window', 'document', 'getComputedStyle', script)(
+    // An engine that parses no -webkit-app-region, so the mirror stops before touching the DOM.
+    const css = { supports: () => false };
+    new Function('window', 'document', 'getComputedStyle', 'CSS', script)(
       window,
       document,
       getComputedStyle,
+      css,
     );
     const [clientX, clientY] = press.at ?? [160, 120];
     listener({
       button: press.button ?? 0,
       isTrusted: press.isTrusted ?? true,
+      detail: press.detail ?? 1,
       clientX,
       clientY,
       target,
@@ -269,5 +275,18 @@ describe('dragRegionScript', () => {
 
   test('without resizeEdges the border is ordinary content', () => {
     expect(mousedown({ nodeType: 1 }, { at: [2, 120] }).posted).toEqual([]);
+  });
+
+  test("a double-click's second press on a drag region carries its click count", () => {
+    expect(mousedown({ nodeType: 1, region: 'drag' }, { detail: 2 }).posted).toEqual([
+      JSON.stringify({ op: 'drag', clicks: 2 }),
+    ]);
+  });
+
+  test("the page world's op channel resizes from the border too (Windows)", () => {
+    const script = windowControlsScript({ nativeOpChannel: true, resizeEdges: true });
+    expect(mousedown({ nodeType: 1 }, { at: [2, 120] }, script).posted).toEqual([
+      JSON.stringify({ op: 'resize', edge: 'w', drag: false }),
+    ]);
   });
 });
