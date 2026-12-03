@@ -4,11 +4,35 @@ description: "Render and control the web page inside a BrowserWindow - Bunmaska'
 order: 3
 ---
 
-`webContents` controls and observes the page rendered inside a [`BrowserWindow`](/docs/api/browser-window). You don't construct it directly - you reach it through `win.webContents`, and most content methods on `BrowserWindow` delegate straight to it. It extends Node's `EventEmitter`, and on construction it bridges the native web view to `ipcMain`, so `ipcMain.handle` / `ipcRenderer.invoke` and `webContents.send` / `ipcRenderer.on` work with no per-window wiring.
+`webContents` controls and observes the page rendered inside a [`BrowserWindow`](/docs/api/browser-window). You don't construct it directly - you reach it through `win.webContents` or the `webContents` module below, and most content methods on `BrowserWindow` delegate straight to it. It extends Node's `EventEmitter`, and on construction it bridges the native web view to `ipcMain`, so `ipcMain.handle` / `ipcRenderer.invoke` and `webContents.send` / `ipcRenderer.on` work with no per-window wiring.
 
 A heads-up on scope: Bunmaska models exactly one frame per view - the top frame. Pages can still contain iframes, but the preload, the IPC bridge and `dom-ready` belong to the top frame only. There is no Chromium underneath, so anything that depends on the multi-frame / multi-process model (`mainFrame`, subframe events, `RenderProcessGone`, the debugger / CDP) simply isn't here. What follows is what the class actually exposes.
 
 Once the owning window closes, `isDestroyed()` returns `true` and every other method throws `TypeError: Object has been destroyed`, as in Electron.
+
+## The `webContents` module
+
+```ts
+import { webContents } from 'bunmaska';
+
+webContents.getAllWebContents().forEach((contents) => contents.send('theme', 'dark'));
+```
+
+Every web contents belongs to an open `BrowserWindow`, so these look through the open windows.
+
+### `webContents.getAllWebContents()`
+
+Returns `WebContents[]`: every open window's web contents, in window creation order.
+
+### `webContents.getFocusedWebContents()`
+
+Returns `WebContents | null`: the focused window's web contents, or `null` when no Bunmaska window has focus.
+
+### `webContents.fromId(id)`
+
+* `id` number - a `contents.id`, which is not the window's `id`.
+
+Returns `WebContents | undefined`.
 
 ## Methods
 
@@ -421,7 +445,7 @@ console.log(win.webContents.id);
 
 Electron's `webContents` is huge; Bunmaska implements the navigation + scripting + IPC core and leaves the rest out. Notable gaps:
 
-- **Module-level statics** - `webContents.getAllWebContents()`, `getFocusedWebContents()`, `fromId()`, `fromFrame()`, `fromDevToolsTargetId()`. The class is only reachable via `win.webContents`; there's no registry lookup.
+- **Module-level statics** - `webContents.fromFrame()` and `fromDevToolsTargetId()`.
 - **The frame model** - `mainFrame`, `opener`, `frames`, and every multi-frame event (`will-frame-navigate`, `did-frame-navigate`, `did-frame-finish-load`, `did-start-navigation`, `did-navigate-in-page`). One view, one frame, no `WebFrameMain`.
 - **Cancellable navigation** - there is no `will-navigate` / `will-redirect`, and the `event` objects passed to the events that do fire have no `preventDefault()`.
 - **Process / lifecycle events** - `render-process-gone`, `unresponsive` / `responsive`, `crashed`, `destroyed`, `will-prevent-unload`. There's no separate renderer process to go gone.

@@ -40,7 +40,7 @@ describe('bunmaska/electron named exports', () => {
   test('still ships the Proxy default whose property access is actionable', () => {
     expect(electronShim.default.app).toBe(electronShim.app);
     expect(() => (electronShim.default as Record<string, unknown>)['netLog']).toThrow(
-      /not yet implemented/,
+      notImplementedMessage('netLog'),
     );
   });
 });

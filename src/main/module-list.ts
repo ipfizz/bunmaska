@@ -42,7 +42,6 @@ export const KNOWN_ELECTRON_MODULES = [
   'utilityProcess',
   'View',
   'webContents',
-  'WebContents',
   'WebContentsView',
   'webFrameMain',
 ] as const;
@@ -53,7 +52,7 @@ export const IMPLEMENTED_MODULES = [
   'app',
   'autoUpdater',
   'BrowserWindow',
-  'WebContents',
+  'webContents',
   'ipcMain',
   'clipboard',
   'dialog',
@@ -77,5 +76,33 @@ const implemented: ReadonlySet<string> = new Set(IMPLEMENTED_MODULES);
 
 export const isImplemented = (name: string): boolean => implemented.has(name);
 
-export const notImplementedMessage = (name: string): string =>
-  `Bunmaska: '${name}' is not yet implemented. Track progress at https://github.com/ipfizz/bunmaska`;
+const PARITY_URL = 'https://bunmaska.org/docs/migrating/parity';
+
+const ONE_VIEW = 'use a BrowserWindow per web view';
+
+/** Left out by design, as parity.md's "Out of scope by design" lists: what to use instead, if anything. */
+const OUT_OF_SCOPE: Readonly<Record<string, string>> = {
+  BaseWindow: ONE_VIEW,
+  BrowserView: ONE_VIEW,
+  ImageView: ONE_VIEW,
+  View: ONE_VIEW,
+  WebContentsView: ONE_VIEW,
+  net: 'use fetch in the main process',
+  netLog: 'use fetch in the main process',
+  utilityProcess: 'use Bun.spawn or a Worker',
+  contentTracing: '',
+  desktopCapturer: '',
+  inAppPurchase: '',
+  pushNotifications: '',
+  sharedTexture: '',
+  TouchBar: '',
+};
+
+export const notImplementedMessage = (name: string): string => {
+  const instead = OUT_OF_SCOPE[name];
+  if (instead === undefined) {
+    return `Bunmaska: '${name}' is not implemented yet. See ${PARITY_URL}`;
+  }
+  const hint = instead === '' ? '' : `; ${instead}`;
+  return `Bunmaska: '${name}' is out of scope by design${hint}. See ${PARITY_URL}#out-of-scope-by-design`;
+};

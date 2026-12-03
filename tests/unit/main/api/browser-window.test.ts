@@ -16,7 +16,8 @@ import {
 } from '../../../../src/main/api/browser-window';
 import { protocol } from '../../../../src/main/api/protocol';
 import { resetSessionForTesting, session } from '../../../../src/main/api/session';
-import { resetWebContentsIdsForTesting } from '../../../../src/main/api/web-contents';
+import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
+import { webContents } from '../../../../src/main/api/web-contents-module';
 import { resetBootstrapForTesting } from '../../../../src/main/bootstrap';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type {
@@ -509,6 +510,33 @@ describe('BrowserWindow registry', () => {
     } finally {
       setMenuRealizerForTesting(undefined);
     }
+  });
+});
+
+describe('the webContents module', () => {
+  test('getAllWebContents lists the open windows in creation order, without closed ones', () => {
+    const a = new BrowserWindow();
+    const b = new BrowserWindow();
+    const c = new BrowserWindow();
+    b.close();
+    expect(webContents.getAllWebContents()).toEqual([a.webContents, c.webContents]);
+  });
+
+  test('fromId finds an open web contents by its own id, not its window id', () => {
+    new WebContents(makeFakeWindow({ width: 1, height: 1, title: '', show: false }).webContents);
+    const b = new BrowserWindow();
+    expect(b.webContents.id).not.toBe(b.id);
+    expect(webContents.fromId(b.webContents.id)).toBe(b.webContents);
+    b.close();
+    expect(webContents.fromId(b.webContents.id)).toBeUndefined();
+  });
+
+  test("getFocusedWebContents is the focused window's, else null", () => {
+    new BrowserWindow();
+    const b = new BrowserWindow();
+    expect(webContents.getFocusedWebContents()).toBeNull();
+    b.focus();
+    expect(webContents.getFocusedWebContents()).toBe(b.webContents);
   });
 });
 

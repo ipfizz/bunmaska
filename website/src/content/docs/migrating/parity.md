@@ -469,8 +469,8 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 
 Bunmaska doesn't bundle Chromium, and these features are not planned. Most belong to Chromium itself. That's deliberate:
 
-`BrowserView` / `WebContentsView` (several web views inside one window) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · `crashReporter` · `contentTracing` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
+`BaseWindow` / `BrowserView` / `WebContentsView` / `View` / `ImageView` (several views inside one window) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · `crashReporter` · `contentTracing` · `sharedTexture` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
 
-For two of them, Bun already has the replacement. Instead of `net`, use `fetch` in the main process. Instead of `utilityProcess`, use `Bun.spawn` or a `Worker`.
+For two of them, Bun already has the replacement. Instead of `net`, use `fetch` in the main process. Instead of `utilityProcess`, use `Bun.spawn` or a `Worker`. Using one of these modules throws an error that says so, with the replacement when there is one.
 
 > If a cell you need is <span class="st st-partial" role="img" aria-label="partial"></span>, <span class="st st-blocked" role="img" aria-label="engine-blocked"></span>, or listed under "Still to do", now you know, before you've ported half your app. That's the whole reason this page exists.
