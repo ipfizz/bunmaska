@@ -20,17 +20,6 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 - <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> **Engine-blocked.** It can't be built on this OS today, because the WebKit build Bunmaska uses there lacks the piece it needs. `printToPDF` and `capturePage` reject with `UnsupportedPlatformError`. `protocol.handle` is the exception: it registers without an error but never serves anything (see [`protocol`](#protocol)). This changes only if WebKit adds the missing piece. See [why](#why-some-things-cant-work-on-an-os).
 - <span class="st st-none" role="img" aria-label="not implemented"></span> **Not implemented.** Not built on this OS yet, though nothing in the platform stops it. Calling it throws `UnsupportedPlatformError`, or rejects with it when the method returns a Promise. To fall back, catch it: import `UnsupportedPlatformError` from `bunmaska/main`, or check `err.code === 'ERR_UNSUPPORTED_PLATFORM'`. [Still to do](#still-to-do) says what is planned.
 
-### Linux opt-in switches
-
-Four Linux features stay off until your app turns them on, because they talk to the desktop's message bus (D-Bus) or keyring. Keeping them off by default also keeps our CI machines away from those services.
-
-- The tray: `BUNMASKA_ENABLE_LINUX_TRAY`
-- `powerMonitor`: `BUNMASKA_ENABLE_LINUX_POWER`
-- `powerSaveBlocker`: `BUNMASKA_ENABLE_LINUX_POWER_BLOCKER`
-- `safeStorage`: `BUNMASKA_ENABLE_LINUX_KEYRING`
-
-Your users don't set anything. Your main process does, at the top of `main.ts`, before `app.whenReady()` and before the first call, for example `process.env.BUNMASKA_ENABLE_LINUX_TRAY = '1'`. Set it early: `safeStorage`, `powerMonitor` and `powerSaveBlocker` check once and remember the answer.
-
 ## The matrix
 
 | Module | macOS | Linux | Windows | Notes |
@@ -46,7 +35,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `Menu` / `MenuItem` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Menu keyboard shortcuts work on macOS only.](#menu-and-menuitem) |
 | `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs attach to a window on macOS only. Windows can't show custom button labels.](#dialog) |
 | `clipboard` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Text, HTML and images everywhere. Reads return Promises.](#clipboard) |
-| `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs an opt-in switch.](#tray) |
+| `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs a panel that speaks StatusNotifierItem.](#tray) |
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
 | `nativeImage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Windows ignores JPEG quality.](#nativeimage) |
 | `nativeTheme` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Forcing light or dark with `themeSource` restyles the page on macOS only.](#nativetheme) |
@@ -54,9 +43,9 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `shell` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Linux can't highlight the file in its folder.](#shell) |
 | `protocol` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [Custom schemes like `app://` serve on macOS and Linux. Not possible on Windows today.](#protocol) |
 | `screen` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Hot-plug events fire. Linux can't read the cursor or work area.](#screen) |
-| `powerMonitor` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Idle, battery, sleep and lock. Linux idle time is always 0; sleep/lock need an opt-in switch.](#powermonitor) |
-| `powerSaveBlocker` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Blocks idle sleep. Linux needs an opt-in switch, and both types do the same thing there.](#powersaveblocker) |
-| `safeStorage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [One key per `app.getName()`. Linux needs an opt-in switch.](#safestorage) |
+| `powerMonitor` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Idle, battery, sleep and lock. Linux idle time is always 0; sleep/lock need logind.](#powermonitor) |
+| `powerSaveBlocker` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Blocks idle sleep. On Linux both types do the same thing.](#powersaveblocker) |
+| `safeStorage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [One key per `app.getName()`. Linux needs a running keyring.](#safestorage) |
 | `systemPreferences` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Media permissions, accessibility trust, user defaults and the accent color on macOS.](#systempreferences) |
 | `session` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [One default session. Cookies on macOS and Linux only.](#session) |
 | `autoUpdater` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Signed updates download, install and relaunch on all three. Unlike Electron, you start the download yourself, and `.deb` installs can't update themselves.](#autoupdater) |
@@ -225,9 +214,8 @@ Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, wher
 ### `Tray`
 
 - **macOS:** icon, tooltip, title, context menu and the `click` event all work. When a context menu is set, clicking opens the menu, so `click` fires only when no menu is set.
-- **Linux:** off by default. Turn it on with the `BUNMASKA_ENABLE_LINUX_TRAY` [opt-in switch](#linux-opt-in-switches).
-  - When it is off, or the desktop's message bus can't be reached, `new Tray()` still works but shows nothing, so the same code runs on every OS.
-  - When on, the icon uses StatusNotifierItem, the tray standard that KDE, Waybar, swaybar and GNOME (with the AppIndicator extension) draw.
+- **Linux:** the icon uses StatusNotifierItem, the tray standard that KDE, Waybar, swaybar and GNOME (with the AppIndicator extension) draw.
+  - When the desktop's message bus can't be reached, `new Tray()` still works but shows nothing, so the same code runs on every OS.
   - `click` fires when the desktop activates the icon. `setContextMenu` hands the menu to the panel over dbusmenu, so the panel draws it next to the icon, as Electron's does. As in Electron on Linux, after changing a menu item call `setContextMenu` again; check marks move by themselves.
   - `destroy()` removes the icon at once: each tray has its own connection to the message bus, and the panel drops the icon when it closes.
 - **Windows:** icon, tooltip, left-click `click` and a right-click context menu (`TrackPopupMenu`) work. `setTitle` does nothing, because Windows tray icons have no text. Double-click is not reported as its own event.
@@ -315,9 +303,9 @@ Listing displays with their bounds, scale factor and multi-monitor positions wor
 
 The `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery` events work, plus `getSystemIdleTime`, `getSystemIdleState`, `isOnBatteryPower` and the `onBatteryPower` getter. There is still no `shutdown` event and no thermal state.
 
-- **Linux:** sleep and lock events are off by default. Turn them on with the `BUNMASKA_ENABLE_LINUX_POWER` [opt-in switch](#linux-opt-in-switches). They also need systemd-logind, Linux's login manager, on the system message bus. With it off, those four stay silent. Battery queries and `on-ac` / `on-battery` read sysfs and do not need the switch; sysfs is read every two seconds, and only while you listen for `on-ac` or `on-battery`. `getSystemIdleTime()` is always `0`, so `getSystemIdleState` reports `'unknown'`, or `'locked'` when logind says the session is locked.
+- **Linux:** sleep and lock events need systemd-logind, Linux's login manager, on the system message bus. Without it, those four stay silent. Battery queries and `on-ac` / `on-battery` read sysfs; sysfs is read every two seconds, and only while you listen for `on-ac` or `on-battery`. `getSystemIdleTime()` is always `0`, so `getSystemIdleState` reports `'unknown'`, or `'locked'` when logind says the session is locked.
   - `suspend` is best-effort. Bunmaska doesn't ask the system to wait for it, so the event can arrive after the machine wakes. Don't count on it to finish work before the lid closes.
-  - `lock-screen` and `unlock-screen` fire only when the lock goes through logind, for example `loginctl lock-session`. Lock screens that lock without telling logind don't trigger them, so test on the desktops you target before relying on these events.
+  - `lock-screen` and `unlock-screen` follow the lock state logind keeps for your session, which GNOME, KDE and logind-aware lockers such as swaylock set. Lock screens that lock without telling logind don't trigger them, so test on the desktops you target before relying on these events.
 - **Windows:** idle time comes from `GetLastInputInfo`. Battery state comes from `GetSystemPowerStatus`. `on-ac` / `on-battery` fire on `PBT_APMPOWERSTATUSCHANGE`. Windows sometimes refuses the lock listener, usually when the app starts right at login. Bunmaska then logs a warning, and `lock-screen` and `unlock-screen` stay silent until the app restarts.
 - **macOS:** idle time comes from CoreGraphics; battery from IOKit. `on-ac` / `on-battery` fire when the power source changes: IOKit reports it, nothing polls.
 
@@ -335,7 +323,7 @@ The members apps call at startup, each only on the OSes Electron has it on.
 `start`, `stop` and `isStarted` work on all three. `start()` always returns an id, even when nothing native happens, so your code never has to handle `-1`.
 
 - **macOS and Windows:** both `prevent-app-suspension` and `prevent-display-sleep` work. They block idle sleep only, as in Electron: closing the lid or choosing Sleep still puts the machine to sleep.
-- **Linux:** off by default. Turn it on with the `BUNMASKA_ENABLE_LINUX_POWER_BLOCKER` [opt-in switch](#linux-opt-in-switches), which is separate from `BUNMASKA_ENABLE_LINUX_POWER`. With it off, `start()` returns an id and does nothing. With it on, both types do the same thing: they ask the desktop to hold off the screen saver and idle sleep.
+- **Linux:** both types do the same thing: they ask the desktop to hold off the screen saver and idle sleep. Without a desktop that answers (`org.freedesktop.ScreenSaver`), `start()` returns an id and does nothing.
 
 ### `safeStorage`
 
@@ -343,8 +331,8 @@ The members apps call at startup, each only on the OSes Electron has it on.
 
 - **macOS:** the key lives in the Keychain.
 - **Windows:** the key is sealed with DPAPI, Windows' built-in per-user encryption. It is stored as `safestorage.<app.getName()>.key` in the folder `BUNMASKA_HOME` names, or in `.bunmaska` in the user's home folder when that isn't set. A name with characters other than letters, digits, `.`, `_` and `-` is escaped and gets a short hash.
-- **Linux:** off by default. Turn it on with the `BUNMASKA_ENABLE_LINUX_KEYRING` [opt-in switch](#linux-opt-in-switches) to keep the key in the desktop keyring through libsecret.
-  - With it off, or with no Secret Service (such as GNOME Keyring or KWallet) running or startable on the session bus, `isEncryptionAvailable()` returns `false` and `encryptString` / `decryptString` throw.
+- **Linux:** the key lives in the desktop keyring, through libsecret.
+  - With no Secret Service (such as GNOME Keyring or KWallet) running or startable on the session bus, `isEncryptionAvailable()` returns `false` and `encryptString` / `decryptString` throw.
   - If the keyring is locked, the first `encryptString` or `decryptString` waits for the user to unlock it, and your main process is frozen until they do. If they dismiss the prompt, the call throws and the key is left alone; the next call asks again.
 
 On every OS:

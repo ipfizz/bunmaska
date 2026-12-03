@@ -1,26 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import {
-  getSessionBus,
   probeSessionBusUnchecked,
   resetSessionBusCacheForTesting,
 } from '../../../src/main/platform/linux/linux-dbus';
 import { linuxPowerSaveBlockerBackend } from '../../../src/main/platform/linux/linux-power-save-blocker';
 
-// Linux-only (xvfb). Proves the SESSION-bus path resolves FAST and never hangs (the bounded
-// call_sync + the gate). The live path is gated
-// by BUNMASKA_ENABLE_LINUX_POWER_BLOCKER, which CI never sets, so getSessionBus() is a
-// deterministic null no-op; probeSessionBusUnchecked() exercises the REAL g_bus_get_sync.
+// Linux-only (xvfb). The blocker is on by default; every call it makes is bounded, so it must
+// answer promptly whether or not the runner has a session bus or a ScreenSaver service.
 if (currentPlatform() === 'linux') {
-  describe('Linux powerSaveBlocker backend (GDBus/ScreenSaver)', () => {
-    test('getSessionBus() is a fast null no-op without the env gate', () => {
-      resetSessionBusCacheForTesting();
-      const start = performance.now();
-      const bus = getSessionBus();
-      expect(performance.now() - start).toBeLessThan(2000);
-      expect(bus).toBeNull();
-    });
-
+  describe('Linux powerSaveBlocker backend (ScreenSaver)', () => {
     test('the real g_bus_get_sync(SESSION) resolves promptly and never hangs', () => {
       const start = performance.now();
       const conn = probeSessionBusUnchecked();
@@ -28,13 +17,26 @@ if (currentPlatform() === 'linux') {
       expect(conn === null || typeof conn === 'number').toBe(true);
     });
 
-    test('acquire/release are safe fast no-ops when the gate is off', () => {
+    test('acquire and release answer within the call bound, a cookie or null', () => {
       resetSessionBusCacheForTesting();
       const start = performance.now();
-      const handle = linuxPowerSaveBlockerBackend.acquire('prevent-app-suspension');
-      expect(() => linuxPowerSaveBlockerBackend.release(handle ?? 0)).not.toThrow();
-      expect(performance.now() - start).toBeLessThan(1000);
-      expect(handle).toBeNull();
+      const handle = linuxPowerSaveBlockerBackend.acquire('prevent-display-sleep', 'Bunmaska Test');
+      if (handle !== null) {
+        linuxPowerSaveBlockerBackend.release(handle);
+      }
+      expect(performance.now() - start).toBeLessThan(11000);
+      expect(handle === null || typeof handle === 'number').toBe(true);
+    }, 15000);
+
+    test('BUNMASKA_ENABLE_LINUX_POWER_BLOCKER=0 turns acquire into a fast null no-op', () => {
+      process.env['BUNMASKA_ENABLE_LINUX_POWER_BLOCKER'] = '0';
+      try {
+        const start = performance.now();
+        expect(linuxPowerSaveBlockerBackend.acquire('prevent-app-suspension')).toBeNull();
+        expect(performance.now() - start).toBeLessThan(100);
+      } finally {
+        delete process.env['BUNMASKA_ENABLE_LINUX_POWER_BLOCKER'];
+      }
     });
   });
 }

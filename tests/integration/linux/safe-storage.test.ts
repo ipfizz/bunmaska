@@ -2,15 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { linuxLibsecretBackend } from '../../../src/main/platform/linux/libsecret-keyring';
 
-// isAvailable() is FALSE + non-blocking in CI: the BUNMASKA_ENABLE_LINUX_KEYRING gate is
-// unset, so the blocking D-Bus store/lookup path is never reached (no keyring daemon is
-// installed, by design).
+// The keyring is on by default. isAvailable() asks only the bus daemon, with bounded calls, so
+// it answers promptly with or without a Secret Service (CI installs none, by design).
 if (currentPlatform() === 'linux') {
   describe('libsecret safeStorage backend (Linux)', () => {
-    test('isAvailable() returns false without the env gate and never blocks', () => {
-      // The gate is unset in CI → no keyring round-trip is attempted.
-      expect(process.env['BUNMASKA_ENABLE_LINUX_KEYRING']).not.toBe('1');
-      expect(linuxLibsecretBackend.isAvailable()).toBe(false);
+    test('isAvailable() answers within the call bounds and never throws', () => {
+      const start = performance.now();
+      expect(typeof linuxLibsecretBackend.isAvailable()).toBe('boolean');
+      expect(performance.now() - start).toBeLessThan(11000);
+    }, 15000);
+
+    test('BUNMASKA_ENABLE_LINUX_KEYRING=0 reports no keyring without asking the bus', () => {
+      process.env['BUNMASKA_ENABLE_LINUX_KEYRING'] = '0';
+      try {
+        expect(linuxLibsecretBackend.isAvailable()).toBe(false);
+      } finally {
+        delete process.env['BUNMASKA_ENABLE_LINUX_KEYRING'];
+      }
     });
   });
 }

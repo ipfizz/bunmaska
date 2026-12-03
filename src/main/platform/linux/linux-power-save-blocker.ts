@@ -2,9 +2,9 @@ import type { NativeBlocker, PowerSaveBlockerBackend, PowerSaveBlockerType } fro
 import { cstr } from '../cstr';
 import { loadGlibFFI } from './glib-ffi';
 import { readUint32, tuple } from './gvariant';
-import { callMethodSync, getSessionBus, replyChild } from './linux-dbus';
+import { callMethodSync, getSessionBus, linuxFeatureEnabled, replyChild } from './linux-dbus';
 
-// D038: both types map to ScreenSaver idle inhibition on the gated session bus.
+// D038: both types map to ScreenSaver idle inhibition on the session bus.
 // ponytail: 'prevent-app-suspension' does not block lid or explicit sleep; logind Inhibit('sleep') is the upgrade.
 
 const SS_NAME = 'org.freedesktop.ScreenSaver';
@@ -19,7 +19,7 @@ const reasonFor = (type: PowerSaveBlockerType): string =>
 const string = (value: string) => loadGlibFFI().symbols.g_variant_new_string(cstr(value));
 
 const acquire = (type: PowerSaveBlockerType, appName = 'Bunmaska'): NativeBlocker | null => {
-  const bus = getSessionBus();
+  const bus = linuxFeatureEnabled('POWER_BLOCKER') ? getSessionBus() : null;
   if (bus === null) {
     return null;
   }

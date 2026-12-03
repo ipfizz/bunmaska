@@ -39,8 +39,15 @@ export type SignalEvent = {
   readonly parameters: Pointer;
 };
 
-/** Unset in CI, so no system bus is touched there. */
-const liveSystemBusEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_POWER'] === '1';
+/** A Linux feature that talks to the desktop over D-Bus or to its keyring. */
+export type LinuxBusFeature = 'TRAY' | 'POWER' | 'POWER_BLOCKER' | 'KEYRING';
+
+/**
+ * On by default now that every call they make is bounded or asynchronous (D037, D038);
+ * `BUNMASKA_ENABLE_LINUX_<feature>=0` turns one off, an internal escape hatch (D041).
+ */
+export const linuxFeatureEnabled = (feature: LinuxBusFeature): boolean =>
+  process.env[`BUNMASKA_ENABLE_LINUX_${feature}`] !== '0';
 
 /** `undefined` until probed; `null` when absent or disabled. */
 const cache: { systemBus: Pointer | null | undefined } = { systemBus: undefined };
@@ -48,7 +55,7 @@ const cache: { systemBus: Pointer | null | undefined } = { systemBus: undefined 
 /** Subscriptions are permanent, so their callbacks are retained forever and never closed. */
 const retainedSubscriptionCallbacks: JSCallback[] = [];
 
-/** Bypasses the env gate so a test can prove the probe returns fast; null without a bus. */
+/** Bypasses the feature switch so a test can prove the probe returns fast; null without a bus. */
 export const probeSystemBusUnchecked = (): Pointer | null => {
   const gdbus = loadGDBusFFI();
   try {
@@ -60,14 +67,14 @@ export const probeSystemBusUnchecked = (): Pointer | null => {
 };
 
 /**
- * Null when BUNMASKA_ENABLE_LINUX_POWER is off or there is no bus. g_bus_get_sync blocks on
- * socket I/O but never needs the pump; the result, null included, is cached so it runs once.
+ * Null when the POWER feature is off or there is no bus. g_bus_get_sync blocks on socket I/O but
+ * never needs the pump; the result, null included, is cached so it runs once.
  */
 export const getSystemBus = (): Pointer | null => {
   if (cache.systemBus !== undefined) {
     return cache.systemBus;
   }
-  const conn = liveSystemBusEnabled() ? probeSystemBusUnchecked() : null;
+  const conn = linuxFeatureEnabled('POWER') ? probeSystemBusUnchecked() : null;
   cache.systemBus = conn;
   return conn;
 };
@@ -125,13 +132,9 @@ export const resetSystemBusCacheForTesting = (): void => {
   cache.systemBus = undefined;
 };
 
-/** Separate from the system-bus flag: outbound calls on another bus. Unset in CI. */
-const liveBlockerEnabled = (): boolean =>
-  process.env['BUNMASKA_ENABLE_LINUX_POWER_BLOCKER'] === '1';
-
 const sessionCache: { sessionBus: Pointer | null | undefined } = { sessionBus: undefined };
 
-/** Bypasses the env gate; null without a bus. */
+/** Uncached; null without a bus. */
 export const probeSessionBusUnchecked = (): Pointer | null => {
   const gdbus = loadGDBusFFI();
   try {
@@ -141,12 +144,12 @@ export const probeSessionBusUnchecked = (): Pointer | null => {
   }
 };
 
-/** Null when BUNMASKA_ENABLE_LINUX_POWER_BLOCKER is off or there is no bus. Cached. */
+/** The shared session bus, null without one; probed once. */
 export const getSessionBus = (): Pointer | null => {
   if (sessionCache.sessionBus !== undefined) {
     return sessionCache.sessionBus;
   }
-  const conn = liveBlockerEnabled() ? probeSessionBusUnchecked() : null;
+  const conn = probeSessionBusUnchecked();
   sessionCache.sessionBus = conn;
   return conn;
 };

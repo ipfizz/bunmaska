@@ -36,7 +36,7 @@ Like Electron, `start()` **always** returns a real id, even when no native mecha
 
 On macOS, `prevent-display-sleep` maps to `PreventUserIdleDisplaySleep` and `prevent-app-suspension` to `PreventUserIdleSystemSleep`; display-sleep prevention also keeps the system awake, matching Electron's documented precedence.
 
-On _Linux_, both types currently map to the same `org.freedesktop.ScreenSaver` idle inhibition. This blocks idle-triggered sleep but is slightly less authoritative than logind's `Inhibit(what='sleep')` path (which would also block lid-close/explicit sleep). The Linux backend is gated behind the `BUNMASKA_ENABLE_LINUX_POWER_BLOCKER` environment variable and is a clean no-op when there is no session bus.
+On _Linux_, both types currently map to the same `org.freedesktop.ScreenSaver` idle inhibition. This blocks idle-triggered sleep but is slightly less authoritative than logind's `Inhibit(what='sleep')` path (which would also block lid-close/explicit sleep). The Linux backend is a clean no-op when there is no session bus or nothing answers for `org.freedesktop.ScreenSaver`.
 
 ```ts
 import { powerSaveBlocker } from 'bunmaska';
@@ -97,6 +97,6 @@ Electron's `powerSaveBlocker` module is exactly three methods - `start`, `stop`,
 
 A few honest caveats on behavior rather than missing members:
 
-- **Linux is gated and coarse.** The Linux backend only runs when `BUNMASKA_ENABLE_LINUX_POWER_BLOCKER` is set and a session bus is present; otherwise `start()` returns a valid id but does nothing. Both blocker types collapse to the same `org.freedesktop.ScreenSaver` idle inhibition, so `prevent-app-suspension` and `prevent-display-sleep` are not yet distinguished on Linux, and lid-close/explicit sleep are not blocked (the logind fd path is a future upgrade).
+- **Linux is coarse.** The Linux backend needs a session bus and a desktop that answers for `org.freedesktop.ScreenSaver`; otherwise `start()` returns a valid id but does nothing. Both blocker types collapse to the same `org.freedesktop.ScreenSaver` idle inhibition, so `prevent-app-suspension` and `prevent-display-sleep` are not yet distinguished on Linux, and lid-close/explicit sleep are not blocked (the logind fd path is a future upgrade).
 - **No-mechanism platforms are no-ops.** On any platform without a wired backend (or headless CI), the registry still hands out ids and tracks them, but no native assertion is taken. This matches Electron's "always returns an integer" contract, just without the real-world effect.
 - **Windows is fully supported.** The Windows backend uses `SetThreadExecutionState`, with both `prevent-app-suspension` and `prevent-display-sleep` mapped to real execution-state flags.

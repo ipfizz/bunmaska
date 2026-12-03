@@ -6,7 +6,13 @@ import { emitSignal, exportObject } from './dbus-export';
 import { exportDbusMenu } from './dbusmenu';
 import { loadGlibFFI } from './glib-ffi';
 import { takeMenuSpecs } from './gtk-menu';
-import { callNoReply, closeBusConnection, openBusConnection, subscribeSignal } from './linux-dbus';
+import {
+  callNoReply,
+  closeBusConnection,
+  linuxFeatureEnabled,
+  openBusConnection,
+  subscribeSignal,
+} from './linux-dbus';
 import {
   buildEmptyPixmap,
   buildIconPixmap,
@@ -18,8 +24,8 @@ import {
 
 /**
  * Tray as a StatusNotifierItem plus its com.canonical.dbusmenu menu, each tray on its own bus
- * connection: closing it is what makes every host drop the icon. Gated by BUNMASKA_ENABLE_LINUX_TRAY
- * (unset in CI, which gets an inert tray). Create it on the pumped main thread (linux-dbus).
+ * connection: closing it is what makes every host drop the icon. Create it on the pumped main
+ * thread (linux-dbus).
  */
 
 const ITEM_PATH = '/StatusNotifierItem';
@@ -51,10 +57,7 @@ const SNI_XML = `<node>
  </interface>
 </node>`;
 
-/** Unset in CI, which gets an inert tray. */
-const liveTrayEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_TRAY'] === '1';
-
-/** For a disabled gate, a missing bus or a failed export; never touches the bus. */
+/** For a switched-off tray, a missing bus or a failed export; never touches the bus. */
 const inertInstance = (): TrayInstance => {
   let destroyed = false;
   return {
@@ -223,5 +226,5 @@ export const createLinuxTray = (image: string, appName: string, address?: string
 
 export const linuxTrayBackend: TrayBackend = {
   create: (image, _options, appName = 'Bunmaska') =>
-    liveTrayEnabled() ? createLinuxTray(image, appName) : inertInstance(),
+    linuxFeatureEnabled('TRAY') ? createLinuxTray(image, appName) : inertInstance(),
 };

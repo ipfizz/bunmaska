@@ -12,7 +12,7 @@ The observers attach once, when the app is ready. You import the singleton and l
 
 ## Events
 
-The `powerMonitor` module emits the following events. Sleep and lock events are wired on macOS, Linux, and Windows. On Linux those four need `BUNMASKA_ENABLE_LINUX_POWER=1` and a system bus with logind; `on-ac` / `on-battery` come from sysfs and do not need the switch.
+The `powerMonitor` module emits the following events. Sleep and lock events are wired on macOS, Linux, and Windows. On Linux those four need a system bus with logind; `on-ac` / `on-battery` come from sysfs.
 
 ### Event: 'suspend'
 

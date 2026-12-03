@@ -9,7 +9,7 @@ order: 11
 Platform support is uneven and honest about it:
 
 - **macOS** - fully wired to a real `NSStatusItem`. Works un-bundled (`bun main.ts`). Icon, tooltip, title, context menu, and the `click` event all function.
-- **Linux** - a `StatusNotifierItem` exported over D-Bus (KDE, the GNOME AppIndicator extension, Waybar, swaybar, etc. draw the icon). It is gated behind the `BUNMASKA_ENABLE_LINUX_TRAY=1` environment variable. With the gate off, or when no session bus is reachable, the tray is an **inert no-op** rather than a throw - so cross-platform code can construct a `Tray` safely everywhere. When live, `setContextMenu` serves the menu over `com.canonical.dbusmenu`, and the panel draws it next to the icon. As in Electron on Linux, call `setContextMenu` again after changing a menu item; check marks move by themselves. Each tray has its own bus connection, so `destroy()` removes the icon from every panel at once.
+- **Linux** - a `StatusNotifierItem` exported over D-Bus (KDE, the GNOME AppIndicator extension, Waybar, swaybar, etc. draw the icon). When no session bus is reachable, the tray is an **inert no-op** rather than a throw - so cross-platform code can construct a `Tray` safely everywhere. `setContextMenu` serves the menu over `com.canonical.dbusmenu`, and the panel draws it next to the icon. As in Electron on Linux, call `setContextMenu` again after changing a menu item; check marks move by themselves. Each tray has its own bus connection, so `destroy()` removes the icon from every panel at once.
 - **Windows** - wired to the notification area via `Shell_NotifyIcon`. Icon, tooltip, left-click `click`, and a right-click context menu (`TrackPopupMenu` at the cursor) all function. `setTitle` is a no-op (Windows tray icons have no inline text). Double-click is not surfaced as its own event.
 
 ```ts
@@ -58,7 +58,7 @@ tray.setToolTip('Syncing - 3 items left');
 
 - `title` string
 
-Sets the text shown next to the icon in the macOS status bar. On Linux this maps to the SNI `Title` (when the live tray is enabled) and is otherwise a no-op. On Windows it is a no-op - tray icons there have no inline text. Note the simplified signature: Bunmaska does **not** accept Electron's `options.fontType` argument. No-op after `destroy()`.
+Sets the text shown next to the icon in the macOS status bar. On Linux this maps to the SNI `Title`. On Windows it is a no-op - tray icons there have no inline text. Note the simplified signature: Bunmaska does **not** accept Electron's `options.fontType` argument. No-op after `destroy()`.
 
 ```ts
 tray.setTitle('42');
@@ -80,7 +80,7 @@ tray.setImage('/path/to/active-iconTemplate.png');
 
 Attaches a context menu (shown on click) or clears it with `null`. No-op after `destroy()`.
 
-On **macOS** this installs a real `NSMenu`. On **Windows** a right-click opens the menu at the cursor. On **Linux** (live tray only) the panel draws the menu from `com.canonical.dbusmenu` when the user right-clicks the icon. It never throws, so the same code runs on every platform.
+On **macOS** this installs a real `NSMenu`. On **Windows** a right-click opens the menu at the cursor. On **Linux** the panel draws the menu from `com.canonical.dbusmenu` when the user right-clicks the icon. It never throws, so the same code runs on every platform.
 
 ```ts
 import { Menu } from 'bunmaska';
@@ -121,7 +121,7 @@ if (!tray.isDestroyed()) {
 
 Emitted when the tray icon is activated, with Electron's `(event, bounds, position)`: `bounds` is what [`getBounds()`](#traygetbounds) returns, and `position` is the pointer's screen position, from [`screen.getCursorScreenPoint()`](/docs/api/screen) (`{ x: 0, y: 0 }` on Linux). The `event` is an empty object (no modifier keys).
 
-Platform nuance: on **macOS**, when a context menu is set, AppKit consumes the click to present the menu, so `click` fires only when no menu is set. On **Linux**, the host's `Activate` action drives `click` (and only when the live tray is enabled). On **Windows**, a left-click on the tray icon drives `click` (right-click and double-click are not surfaced).
+Platform nuance: on **macOS**, when a context menu is set, AppKit consumes the click to present the menu, so `click` fires only when no menu is set. On **Linux**, the host's `Activate` action (usually a left click) drives `click`. On **Windows**, a left-click on the tray icon drives `click` (right-click and double-click are not surfaced).
 
 ```ts
 tray.on('click', (_event, bounds) => {

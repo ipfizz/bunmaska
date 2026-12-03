@@ -25,8 +25,8 @@ const NO_BOUNDS: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 /**
  * `click` fires on macOS only while no context menu is set: AppKit consumes the click to show
- * it. Linux needs `BUNMASKA_ENABLE_LINUX_TRAY=1`, else the tray is inert. A bad image path
- * leaves the icon unset. Every method is a no-op after {@link destroy}.
+ * it. Linux without a session bus gets an inert tray. A bad image path leaves the icon unset.
+ * Every method is a no-op after {@link destroy}.
  */
 export class Tray extends EventEmitter {
   #instance: TrayInstance;
