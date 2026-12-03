@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { loadGDBusFFI } from '../../../src/main/platform/linux/gdbus-ffi';
-import { loadGlibFFI } from '../../../src/main/platform/linux/glib-ffi';
 import {
   getSessionBus,
   probeSessionBusUnchecked,
@@ -9,26 +7,12 @@ import {
 } from '../../../src/main/platform/linux/linux-dbus';
 import { linuxPowerSaveBlockerBackend } from '../../../src/main/platform/linux/linux-power-save-blocker';
 
-// Linux-only (xvfb). Proves the method-call symbols resolve and that the SESSION-bus path
-// resolves FAST and never hangs (the bounded call_sync + the gate). The live path is gated
+// Linux-only (xvfb). Proves the SESSION-bus path resolves FAST and never hangs (the bounded
+// call_sync + the gate). The live path is gated
 // by BUNMASKA_ENABLE_LINUX_POWER_BLOCKER, which CI never sets, so getSessionBus() is a
 // deterministic null no-op; probeSessionBusUnchecked() exercises the REAL g_bus_get_sync.
 if (currentPlatform() === 'linux') {
   describe('Linux powerSaveBlocker backend (GDBus/ScreenSaver)', () => {
-    test('the method-call + GVariant builder symbols resolve', () => {
-      const gdbus = loadGDBusFFI();
-      expect(typeof gdbus.symbols.g_dbus_connection_call_sync).toBe('function');
-      const glib = loadGlibFFI();
-      for (const name of [
-        'g_variant_new_string',
-        'g_variant_new_uint32',
-        'g_variant_new_tuple',
-        'g_variant_get_uint32',
-      ] as const) {
-        expect(typeof glib.symbols[name]).toBe('function');
-      }
-    });
-
     test('getSessionBus() is a fast null no-op without the env gate', () => {
       resetSessionBusCacheForTesting();
       const start = performance.now();

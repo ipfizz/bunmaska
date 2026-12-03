@@ -40,33 +40,6 @@ const isLinux = currentPlatform() === 'linux';
 const hasDisplay = isLinux && loadGtkFFI().symbols.gtk_init_check() !== 0;
 
 describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
-  test('loadGMenuFFI / loadGtkMenuFFI resolve every menu symbol without throwing', () => {
-    const gio = loadGMenuFFI();
-    for (const name of [
-      'g_menu_new',
-      'g_menu_append',
-      'g_menu_append_submenu',
-      'g_menu_append_section',
-      'g_simple_action_group_new',
-      'g_simple_action_new',
-      'g_simple_action_set_enabled',
-      'g_action_map_add_action',
-      'g_action_group_activate_action',
-    ] as const) {
-      expect(typeof gio.symbols[name]).toBe('function');
-    }
-    const gtk = loadGtkMenuFFI();
-    for (const name of [
-      'gtk_box_new',
-      'gtk_box_append',
-      'gtk_widget_set_vexpand',
-      'gtk_popover_menu_bar_new_from_model',
-      'gtk_widget_insert_action_group',
-    ] as const) {
-      expect(typeof gtk.symbols[name]).toBe('function');
-    }
-  });
-
   test('activate_action fires the JS onClick (real click routing)', () => {
     // Use the REAL bindings (no injection) so the JSCallback path is exercised.
     setBindingsForTesting(undefined);

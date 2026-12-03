@@ -123,7 +123,6 @@ describe.skipIf(!isLinux)('Linux backend end-to-end', () => {
     const contents = window.webContents;
     contents.loadHTML('<!doctype html><html><body>devtools</body></html>');
     await pump(200);
-    expect(typeof contents.openDevTools).toBe('function');
     expect(() => contents.openDevTools()).not.toThrow();
     await pump(100);
     window.close();

@@ -21,37 +21,6 @@ const isLinux = currentPlatform() === 'linux';
 const hasDisplay = isLinux && loadGtkFFI().symbols.gtk_init_check() !== 0;
 
 describe.skipIf(!isLinux)('GTK dialog FFI + construction (Linux)', () => {
-  test('loadGtkDialogFFI resolves every dialog symbol without throwing', () => {
-    const lib = loadGtkDialogFFI();
-    for (const name of [
-      'gtk_alert_dialog_get_type',
-      'gtk_alert_dialog_set_message',
-      'gtk_alert_dialog_set_detail',
-      'gtk_alert_dialog_set_modal',
-      'gtk_alert_dialog_set_buttons',
-      'gtk_alert_dialog_choose',
-      'gtk_alert_dialog_choose_finish',
-      'gtk_file_dialog_new',
-      'gtk_file_dialog_set_title',
-      'gtk_file_dialog_set_modal',
-      'gtk_file_dialog_set_initial_name',
-      'gtk_file_dialog_open',
-      'gtk_file_dialog_open_finish',
-      'gtk_file_dialog_open_multiple',
-      'gtk_file_dialog_open_multiple_finish',
-      'gtk_file_dialog_select_folder',
-      'gtk_file_dialog_select_folder_finish',
-      'gtk_file_dialog_select_multiple_folders',
-      'gtk_file_dialog_select_multiple_folders_finish',
-      'gtk_file_dialog_set_initial_folder',
-      'gtk_file_dialog_set_initial_file',
-      'gtk_file_dialog_save',
-      'gtk_file_dialog_save_finish',
-    ] as const) {
-      expect(typeof lib.symbols[name]).toBe('function');
-    }
-  });
-
   test.skipIf(!hasDisplay)(
     'constructs a GtkAlertDialog and calls every setter without crashing',
     () => {

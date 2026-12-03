@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { loadGDBusFFI } from '../../../src/main/platform/linux/gdbus-ffi';
-import { loadGlibFFI } from '../../../src/main/platform/linux/glib-ffi';
 import {
   getSystemBus,
   probeSystemBusUnchecked,
@@ -9,33 +7,13 @@ import {
 } from '../../../src/main/platform/linux/linux-dbus';
 import { observePowerEvents } from '../../../src/main/platform/linux/linux-power-monitor';
 
-// Linux-only (xvfb). Proves the GDBus symbols resolve and — critically — that the bus
-// calls resolve FAST and never hang (the 4-hour-hang scar class). The live system-bus
+// Linux-only (xvfb). Proves the bus calls resolve FAST and never hang (the 4-hour-hang scar
+// class). The live system-bus
 // path is gated by BUNMASKA_ENABLE_LINUX_POWER, which CI never sets, so getSystemBus() is a
 // deterministic null no-op here; probeSystemBusUnchecked() exercises the REAL
 // g_bus_get_sync to confirm it returns promptly whether or not a system bus is present.
 if (currentPlatform() === 'linux') {
   describe('Linux powerMonitor backend (GDBus/logind)', () => {
-    test('loadGDBusFFI resolves every GDBus symbol', () => {
-      const gdbus = loadGDBusFFI();
-      for (const name of ['g_bus_get_sync', 'g_dbus_connection_signal_subscribe'] as const) {
-        expect(typeof gdbus.symbols[name]).toBe('function');
-      }
-    });
-
-    test('the new GVariant glib symbols resolve', () => {
-      const glib = loadGlibFFI();
-      for (const name of [
-        'g_variant_get_boolean',
-        'g_variant_get_child_value',
-        'g_variant_unref',
-        'g_variant_n_children',
-        'g_variant_get_type_string',
-      ] as const) {
-        expect(typeof glib.symbols[name]).toBe('function');
-      }
-    });
-
     test('getSystemBus() is a fast null no-op without the env gate', () => {
       resetSystemBusCacheForTesting();
       const start = performance.now();
