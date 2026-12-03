@@ -10,6 +10,9 @@ export const DEV_DEFAULT_ENTRY = 'src/main.ts';
 /** Default debounce window (ms) collapsing a burst of file changes into one action. */
 export const DEV_DEBOUNCE_MS = 120;
 
+/** The longest a steady trickle of changes (an app writing every frame) can hold an action back. */
+export const DEV_MAX_WAIT_MS = 1000;
+
 const DEV_KILL_GRACE_MS = 3000;
 
 /** Resolves true once `promise` settles, or false after `ms`. */
@@ -73,6 +76,7 @@ export class DevSupervisor {
   #child: DevChild;
   readonly #watcher: DevWatcher;
   #pending: unknown;
+  #maxWait: unknown;
   #pendingAction: Exclude<ChangeAction, 'ignore'> | undefined;
   #stopped = false;
   #restarting = false;
@@ -112,10 +116,23 @@ export class DevSupervisor {
     this.#pending = this.#deps.timers.set(() => {
       this.#fire();
     }, this.#debounceMs);
+    this.#maxWait ??= this.#deps.timers.set(() => {
+      this.#fire();
+    }, DEV_MAX_WAIT_MS);
+  }
+
+  #clearTimers(): void {
+    for (const handle of [this.#pending, this.#maxWait]) {
+      if (handle !== undefined) {
+        this.#deps.timers.clear(handle);
+      }
+    }
+    this.#pending = undefined;
+    this.#maxWait = undefined;
   }
 
   #fire(): void {
-    this.#pending = undefined;
+    this.#clearTimers();
     if (this.#stopped) {
       return;
     }
@@ -215,10 +232,7 @@ export class DevSupervisor {
       return;
     }
     this.#stopped = true;
-    if (this.#pending !== undefined) {
-      this.#deps.timers.clear(this.#pending);
-      this.#pending = undefined;
-    }
+    this.#clearTimers();
     this.#watcher.close();
     this.#child.kill();
   }

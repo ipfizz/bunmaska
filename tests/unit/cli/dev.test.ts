@@ -328,6 +328,54 @@ describe('DevSupervisor rebuild action', () => {
   });
 });
 
+/** Timers on a virtual clock: `advance` fires each one whose deadline it passes, in order. */
+const virtualClock = () => {
+  let now = 0;
+  let nextId = 1;
+  const pending = new Map<number, { readonly at: number; readonly fn: () => void }>();
+  return {
+    timers: {
+      set: (fn: () => void, ms: number): number => {
+        pending.set(nextId, { at: now + ms, fn });
+        nextId += 1;
+        return nextId - 1;
+      },
+      clear: (handle: unknown): void => {
+        pending.delete(handle as number);
+      },
+    },
+    advance: (ms: number): void => {
+      const until = now + ms;
+      for (;;) {
+        const due = [...pending].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at);
+        const [first] = due;
+        if (first === undefined) {
+          break;
+        }
+        pending.delete(first[0]);
+        now = first[1].at;
+        first[1].fn();
+      }
+      now = until;
+    },
+  };
+};
+
+describe('DevSupervisor debounce', () => {
+  test('a steady trickle of changes still restarts within the max wait', async () => {
+    // An app appending a log line every frame must not hold a main.ts edit back forever.
+    const clock = virtualClock();
+    const h = makeHarness();
+    new DevSupervisor('/proj', 'src/main.ts', { ...h.deps, timers: clock.timers });
+    for (let elapsed = 0; elapsed < 2000; elapsed += 50) {
+      h.fire('src/main.ts');
+      clock.advance(50);
+    }
+    await flush();
+    expect(h.spawns.length).toBeGreaterThan(1);
+  });
+});
+
 describe('DevSupervisor child lifecycle', () => {
   test('a restart waits for the old child to exit before spawning the new one', async () => {
     const h = makeHarness({ manualExit: true });
