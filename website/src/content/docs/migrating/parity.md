@@ -335,7 +335,7 @@ The `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery
 
 On every OS:
 
-- **One key per `app.getName()`.** Two apps that share a name share a key. Alpha builds kept one key for every Bunmaska app. An app with no key of its own copies that one if the machine has it, so blobs sealed by alpha builds still decrypt, and the old key stays for other apps. A new key is made only when neither exists.
+- **One key per `app.getName()`.** Two apps that share a name share a key. Alpha builds kept one key for every Bunmaska app; when an app's own key cannot open a blob, `decryptString` tries that old key, so blobs sealed by alpha builds still decrypt (encrypt them again to move them to the app's own key).
 - **A per-app key is not access control.** On Linux and Windows any process running as the same user can read it, and on macOS any app the user lets through the Keychain prompt can. Electron documents the same limit on Windows. Treat `safeStorage` as protection against other users and a stolen disk, not against other apps.
 - **There is no plaintext fallback.** Without a keyring, Electron falls back to a weak built-in key. Bunmaska refuses and throws instead. Blobs are Bunmaska's own format and can't be read by Electron.
 

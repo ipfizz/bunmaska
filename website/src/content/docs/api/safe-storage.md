@@ -10,7 +10,7 @@ Process: Main
 
 Each app gets its own key, keyed by `app.getName()`. On macOS that is a Keychain account under `dev.bunmaska.safeStorage`; on Linux a libsecret item per name; on Windows a DPAPI-sealed file `safestorage.<name>.key` in `BUNMASKA_HOME` (or `~/.bunmaska`), where a name with characters other than letters, digits, `.`, `_` and `-` is escaped and gets a short hash. Two apps that share a name share a key.
 
-Upgrading from an alpha build keeps your data. Alpha builds kept one key for every Bunmaska app (the Keychain account `master-key`, one libsecret item, `safestorage.key` on Windows). When an app has no key of its own yet, it copies that shared key into its own item, so blobs sealed by alpha builds still decrypt, and the shared item stays where it is for other apps. On a machine that has one, a brand-new app starts from that key too, and on macOS a packaged app may have to ask the user once before it can read it. A new key is made only when neither exists.
+Upgrading from an alpha build keeps your data. Alpha builds kept one key for every Bunmaska app (the Keychain account `master-key`, one libsecret item, `safestorage.key` on Windows). Each app now gets a key of its own, and when that key cannot open a blob, `decryptString` tries the old shared key, so blobs sealed by alpha builds still decrypt. Encrypt them again to move them to the app's own key. Only an app that holds such blobs ever reads the old key; on macOS a packaged app may have to ask the user once before it can. The old item stays where it is for other apps.
 
 If the keyring can't be read - it is locked and the user dismisses the unlock prompt, or the keyring service fails - `encryptString` and `decryptString` throw and no key is replaced. The next call tries again.
 

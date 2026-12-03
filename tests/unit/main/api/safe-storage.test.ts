@@ -134,13 +134,32 @@ describe('safeStorage key lookup', () => {
     expect(safeStorage.decryptString(alphaBlob(own, 'mine'))).toBe('mine');
   });
 
-  test('copies the key alpha builds shared, so their blobs keep decrypting', () => {
+  test('opens blobs sealed with the key alpha builds shared, without adopting that key', () => {
     const legacy = randomBytes(32);
     const keyring = makeKeyring([[LEGACY_SHARED_KEY, legacy]]);
     setSafeStorageBackendForTesting(keyring);
     expect(safeStorage.decryptString(alphaBlob(legacy, 'token'))).toBe('token');
-    expect(keyring.items.get(app.getName())).toEqual(legacy);
+    const own = keyring.items.get(app.getName());
+    expect(own).toHaveLength(32);
+    expect(own).not.toEqual(legacy);
     expect(keyring.items.get(LEGACY_SHARED_KEY)).toEqual(legacy);
+    expect(safeStorage.decryptString(safeStorage.encryptString('new'))).toBe('new');
+  });
+
+  test('never reads the shared alpha key until a blob needs it (it can prompt on macOS)', () => {
+    const legacyReads: KeyIdentity[] = [];
+    const keyring = makeKeyring([[LEGACY_SHARED_KEY, randomBytes(32)]]);
+    setSafeStorageBackendForTesting({
+      ...keyring,
+      readKey: (identity) => {
+        if (identity === LEGACY_SHARED_KEY) {
+          legacyReads.push(identity);
+        }
+        return keyring.readKey(identity);
+      },
+    });
+    expect(safeStorage.decryptString(safeStorage.encryptString('mine'))).toBe('mine');
+    expect(legacyReads).toEqual([]);
   });
 
   test('mints and stores a new key when neither item exists', () => {
@@ -153,32 +172,48 @@ describe('safeStorage key lookup', () => {
     expect(safeStorage.decryptString(blob)).toBe('fresh');
   });
 
-  test.each([
-    ["the app's own item", false],
-    ['the legacy item', true],
-  ])('a failed read of %s throws and stores nothing', (_item, failLegacy) => {
+  test("a failed read of the app's own item throws and stores nothing", () => {
     const keyring = makeKeyring();
     setSafeStorageBackendForTesting({
       ...keyring,
-      readKey: (identity) => {
-        if ((identity === LEGACY_SHARED_KEY) === failLegacy) {
-          throw new Error('unlock prompt dismissed');
-        }
-        return keyring.readKey(identity);
+      readKey: () => {
+        throw new Error('unlock prompt dismissed');
       },
     });
     expect(() => safeStorage.encryptString('x')).toThrow('unlock prompt dismissed');
     expect(keyring.items.size).toBe(0);
   });
 
-  test.each<[string, KeyIdentity]>([
-    ["the app's own item", app.getName()],
-    ['the legacy item', LEGACY_SHARED_KEY],
-  ])('a wrong-length key in %s throws with its real length', (_item, identity) => {
-    const keyring = makeKeyring([[identity, Buffer.alloc(16)]]);
+  test('a failed read of the shared alpha key surfaces, and the next decrypt asks again', () => {
+    const legacy = randomBytes(32);
+    const keyring = makeKeyring([[LEGACY_SHARED_KEY, legacy]]);
+    let denied = true;
+    setSafeStorageBackendForTesting({
+      ...keyring,
+      readKey: (identity) => {
+        if (identity === LEGACY_SHARED_KEY && denied) {
+          throw new Error('keychain access denied');
+        }
+        return keyring.readKey(identity);
+      },
+    });
+    const blob = alphaBlob(legacy, 'old');
+    expect(() => safeStorage.decryptString(blob)).toThrow('keychain access denied');
+    denied = false;
+    expect(safeStorage.decryptString(blob)).toBe('old');
+  });
+
+  test("a wrong-length key in the app's own item throws with its real length", () => {
+    const keyring = makeKeyring([[app.getName(), Buffer.alloc(16)]]);
     setSafeStorageBackendForTesting(keyring);
     expect(() => safeStorage.encryptString('x')).toThrow(/16-byte key, expected 32/);
     expect(keyring.items.size).toBe(1);
+  });
+
+  test('a wrong-length shared alpha key throws with its real length', () => {
+    setSafeStorageBackendForTesting(makeKeyring([[LEGACY_SHARED_KEY, Buffer.alloc(16)]]));
+    const blob = alphaBlob(randomBytes(32), 'x');
+    expect(() => safeStorage.decryptString(blob)).toThrow(/16-byte key, expected 32/);
   });
 
   test('adopts the key a concurrent first run stored before this one', () => {
@@ -186,11 +221,9 @@ describe('safeStorage key lookup', () => {
     const keyring = makeKeyring();
     setSafeStorageBackendForTesting({
       ...keyring,
-      readKey: (identity) => {
-        if (identity === LEGACY_SHARED_KEY) {
-          keyring.items.set(app.getName(), winner); // the other process stores its key now
-        }
-        return keyring.readKey(identity);
+      writeKey: (identity, key) => {
+        keyring.items.set(app.getName(), winner); // the other process stores its key first
+        keyring.writeKey(identity, key);
       },
     });
     expect(safeStorage.decryptString(alphaBlob(winner, 'theirs'))).toBe('theirs');

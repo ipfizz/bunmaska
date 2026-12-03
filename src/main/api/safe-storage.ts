@@ -54,6 +54,7 @@ const decryptWithKey = (key: Buffer, blob: Buffer): string => {
 };
 
 let cachedKey: Buffer | undefined;
+let cachedLegacyKey: Buffer | null | undefined;
 let cachedAvailable: boolean | undefined;
 const { get: getBackend, setForTesting } = service('safeStorage');
 
@@ -75,17 +76,15 @@ const checkedKey = (key: Buffer): Buffer => {
 };
 
 /**
- * The app's own key, else a copy of the key alpha builds shared (so their blobs still decrypt;
- * the old item stays for other apps), else a new one. A failed read throws: minting instead
- * would replace a key the keyring could not show us and orphan every blob sealed under it.
+ * The app's own key, else a new one. A failed read throws: minting instead would replace a key
+ * the keyring could not show us and orphan every blob sealed under it.
  */
 const loadKey = (keyring: KeyringBackend, appName: string): Buffer => {
   const own = keyring.readKey(appName);
   if (own !== null) {
     return checkedKey(own);
   }
-  const legacy = keyring.readKey(LEGACY_SHARED_KEY);
-  keyring.writeKey(appName, legacy === null ? randomBytes(KEY_LENGTH) : checkedKey(legacy));
+  keyring.writeKey(appName, randomBytes(KEY_LENGTH));
   // Use what the keyring kept: a concurrent first run may have stored its key first (D036).
   const stored = keyring.readKey(appName);
   if (stored === null) {
@@ -102,10 +101,36 @@ const getKey = (): Buffer => {
   return cachedKey;
 };
 
-/** Also clears the cached key and availability. @internal */
+/**
+ * The one key alpha builds shared across apps, read only when the app's own key cannot open a
+ * blob: on macOS reading another binary's item can prompt, so apps with no alpha blobs never ask.
+ */
+const legacyKey = (): Buffer | null => {
+  if (cachedLegacyKey === undefined) {
+    const legacy = getBackend().readKey(LEGACY_SHARED_KEY);
+    cachedLegacyKey = legacy === null ? null : checkedKey(legacy);
+  }
+  return cachedLegacyKey;
+};
+
+const decrypt = (blob: Buffer): string => {
+  try {
+    return decryptWithKey(getKey(), blob);
+  } catch (error) {
+    // A malformed blob is not an alpha blob; only a failed authentication is worth a second key.
+    const legacy = error instanceof InvalidArgumentError ? null : legacyKey();
+    if (legacy === null) {
+      throw error;
+    }
+    return decryptWithKey(legacy, blob);
+  }
+};
+
+/** Also clears the cached keys and availability. @internal */
 export const setSafeStorageBackendForTesting = (fake: KeyringBackend | undefined): void => {
   setForTesting(fake);
   cachedKey = undefined;
+  cachedLegacyKey = undefined;
   cachedAvailable = undefined;
 };
 
@@ -123,6 +148,6 @@ export const safeStorage: SafeStorage = {
     if (!isAvailable()) {
       throw new BunmaskaError('safeStorage: encryption is not available (no OS keyring)');
     }
-    return decryptWithKey(getKey(), encrypted);
+    return decrypt(encrypted);
   },
 };
