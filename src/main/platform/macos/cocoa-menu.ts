@@ -3,6 +3,7 @@ import {
   appMenuSetter,
   keyEquivalent,
   keyEquivalentModifierMask,
+  menuTitle,
   roleSelector,
 } from './cocoa-menu-encoding';
 import {
@@ -114,7 +115,7 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   const item = msgSendPtr3(
     rt.msgSend(rt.classes.get('NSMenuItem'), rt.selectors.get('alloc')),
     rt.selectors.get('initWithTitle:action:keyEquivalent:'),
-    nsString(spec.label),
+    nsString(menuTitle(spec.label)),
     action,
     nsString(key),
   );

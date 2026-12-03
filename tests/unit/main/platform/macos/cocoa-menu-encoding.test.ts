@@ -3,6 +3,7 @@ import {
   appMenuSetter,
   keyEquivalent,
   keyEquivalentModifierMask,
+  menuTitle,
   roleSelector,
 } from '../../../../../src/main/platform/macos/cocoa-menu-encoding';
 
@@ -77,5 +78,17 @@ describe('appMenuSetter', () => {
     expect(appMenuSetter('help')).toBe('setHelpMenu:');
     expect(appMenuSetter('services')).toBe('setServicesMenu:');
     expect(appMenuSetter('editMenu')).toBeUndefined();
+  });
+});
+
+describe('menuTitle', () => {
+  test("drops Windows '&' mnemonics as Electron's macOS menus do, keeping '&&' as one '&'", () => {
+    expect(menuTitle('&File')).toBe('File');
+    expect(menuTitle('Fish && Chips')).toBe('Fish & Chips');
+    expect(menuTitle('ファイル(&F)')).toBe('ファイル');
+  });
+
+  test("turns three dots into an ellipsis, as Chromium's FixUpWindowsStyleLabel does", () => {
+    expect(menuTitle('Save &As...')).toBe('Save As\u2026');
   });
 });

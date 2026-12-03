@@ -37,6 +37,12 @@ export const keyEquivalent = (accelerator: string | undefined): string => {
   return MAC_NAMED_KEYS.get(key) ?? '';
 };
 
+/** Chromium's FixUpWindowsStyleLabel, which Electron's macOS menus apply to every label. */
+export const menuTitle = (label: string): string =>
+  label.replace(/\(&.\)|&(&?)|\.\.\./gu, (match, ampersand: string | undefined) =>
+    match === '...' ? '…' : (ampersand ?? ''),
+  );
+
 // NSEventModifierFlags modifier bits.
 const NS_SHIFT = 1n << 17n;
 const NS_CONTROL = 1n << 18n;
