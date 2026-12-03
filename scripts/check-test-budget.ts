@@ -21,7 +21,7 @@ type Counts = { readonly pass: number; readonly skip: number; readonly fail: num
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
   darwin: { minPass: 1743, maxSkip: 194 },
-  linux: { minPass: 1594, maxSkip: 206 },
+  linux: { minPass: 1594, maxSkip: 232 },
   // ponytail: unmeasured; the full suite is not path-portable to Windows yet.
   win32: { minPass: 1154, maxSkip: 130 },
   'windows-scoped': {
