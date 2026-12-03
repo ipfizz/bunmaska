@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { BunmaskaError, InvalidArgumentError } from '../../common/errors';
 import { service } from '../platform/index';
-import { parseAccelerator } from '../../common/accelerator';
 import type { MenuWindowAction, NativeMenuItemSpec } from '../platform/services';
 import type { BrowserWindow } from './browser-window';
 import type { NativeImage } from './native-image';
@@ -101,15 +100,14 @@ export type MenuItemClick = (
 ) => void;
 
 /**
- * `macSelector` drives macOS (D035); `editingCommand` or `windowAction` drive Linux
- * (D039); Windows runs only `windowAction`, its editing roles are inert.
+ * macOS runs a role through its first-responder selector (D035); `editingCommand` or
+ * `windowAction` drive Linux (D039); Windows runs only `windowAction`, its editing roles are inert.
  */
 const ROLE_DEFAULTS: Record<
   MenuRole,
   {
     label: string;
     accelerator?: string;
-    macSelector: string;
     editingCommand?: string;
     windowAction?: MenuWindowAction;
   }
@@ -117,74 +115,63 @@ const ROLE_DEFAULTS: Record<
   undo: {
     label: 'Undo',
     accelerator: 'CommandOrControl+Z',
-    macSelector: 'undo:',
     editingCommand: 'Undo',
   },
   redo: {
     label: 'Redo',
     accelerator: 'Shift+CommandOrControl+Z',
-    macSelector: 'redo:',
     editingCommand: 'Redo',
   },
   cut: {
     label: 'Cut',
     accelerator: 'CommandOrControl+X',
-    macSelector: 'cut:',
     editingCommand: 'Cut',
   },
   copy: {
     label: 'Copy',
     accelerator: 'CommandOrControl+C',
-    macSelector: 'copy:',
     editingCommand: 'Copy',
   },
   paste: {
     label: 'Paste',
     accelerator: 'CommandOrControl+V',
-    macSelector: 'paste:',
     editingCommand: 'Paste',
   },
   pasteAndMatchStyle: {
     label: 'Paste and Match Style',
     accelerator: 'Option+Shift+CommandOrControl+V',
-    macSelector: 'pasteAndMatchStyle:',
     editingCommand: 'PasteAsPlainText',
   },
-  delete: { label: 'Delete', macSelector: 'delete:', editingCommand: 'Delete' },
+  delete: { label: 'Delete', editingCommand: 'Delete' },
   selectAll: {
     label: 'Select All',
     accelerator: 'CommandOrControl+A',
-    macSelector: 'selectAll:',
     editingCommand: 'SelectAll',
   },
   minimize: {
     label: 'Minimize',
     accelerator: 'CommandOrControl+M',
-    macSelector: 'performMiniaturize:',
     windowAction: 'minimize',
   },
   close: {
     label: 'Close Window',
     accelerator: 'CommandOrControl+W',
-    macSelector: 'performClose:',
     windowAction: 'close',
   },
-  zoom: { label: 'Zoom', macSelector: 'performZoom:', windowAction: 'zoom' },
-  quit: { label: 'Quit', accelerator: 'CommandOrControl+Q', macSelector: 'terminate:' },
+  zoom: { label: 'Zoom', windowAction: 'zoom' },
+  quit: { label: 'Quit', accelerator: 'CommandOrControl+Q' },
   togglefullscreen: {
     label: 'Toggle Full Screen',
     accelerator: 'Control+Command+F',
-    macSelector: 'toggleFullScreen:',
     windowAction: 'togglefullscreen',
   },
-  about: { label: 'About', macSelector: 'orderFrontStandardAboutPanel:' },
-  hide: { label: 'Hide', accelerator: 'Command+H', macSelector: 'hide:' },
+  about: { label: 'About' },
+  hide: { label: 'Hide', accelerator: 'Command+H' },
   hideOthers: {
     label: 'Hide Others',
     accelerator: 'Command+Alt+H',
-    macSelector: 'hideOtherApplications:',
   },
-  unhide: { label: 'Show All', macSelector: 'unhideAllApplications:' },
+  unhide: { label: 'Show All' },
 };
 
 /** Electron's defaults, minus the deferred items. */
@@ -224,64 +211,6 @@ const ROLE_NAMES = new Map(
     r,
   ]),
 );
-
-/** AppKit key equivalents for named keys; `\uf7xx` are NSEvent.h's function-key unicodes. */
-const MAC_NAMED_KEYS = new Map([
-  ['Plus', '+'],
-  ['Space', ' '],
-  ['Tab', '\t'],
-  ['Return', '\r'],
-  ['Escape', '\u001b'],
-  ['Backspace', '\b'],
-  ['Insert', '\uf727'],
-  ['Delete', '\uf728'],
-  ['Up', '\uf700'],
-  ['Down', '\uf701'],
-  ['Left', '\uf702'],
-  ['Right', '\uf703'],
-  ['Home', '\uf729'],
-  ['End', '\uf72b'],
-  ['PageUp', '\uf72c'],
-  ['PageDown', '\uf72d'],
-]);
-
-/** `'CmdOrCtrl+Q'` is `'q'`; `''` when AppKit has no key equivalent for the key. */
-const acceleratorKey = (accelerator: string | undefined): string => {
-  const key = accelerator ? parseAccelerator(accelerator, 'macos')?.key : undefined;
-  if (key === undefined) {
-    return '';
-  }
-  if (key.length === 1) {
-    return key.toLowerCase();
-  }
-  if (/^F\d+$/.test(key)) {
-    return String.fromCharCode(0xf704 + Number(key.slice(1)) - 1); // NSF1FunctionKey + n - 1
-  }
-  return MAC_NAMED_KEYS.get(key) ?? '';
-};
-
-// NSEventModifierFlags modifier bits.
-const NS_SHIFT = 1n << 17n;
-const NS_CONTROL = 1n << 18n;
-const NS_OPTION = 1n << 19n;
-const NS_COMMAND = 1n << 20n;
-
-/**
- * The accelerator's modifiers as `NSEventModifierFlags`. Without it AppKit assumes
- * Command only, so redo's `Shift+Cmd+Z` collapses onto undo (D035).
- */
-const acceleratorModifierMask = (accelerator: string | undefined): bigint => {
-  const parsed = accelerator ? parseAccelerator(accelerator, 'macos') : undefined;
-  if (parsed === undefined) {
-    return 0n;
-  }
-  return (
-    (parsed.shift ? NS_SHIFT : 0n) |
-    (parsed.ctrl ? NS_CONTROL : 0n) |
-    (parsed.alt ? NS_OPTION : 0n) |
-    (parsed.meta || parsed.super ? NS_COMMAND : 0n)
-  );
-};
 
 export class MenuItem {
   readonly label: string;
@@ -351,19 +280,15 @@ const toSpecs = (items: readonly MenuItem[]): NativeMenuItemSpec[] =>
   items.filter((item) => item.visible).map((item) => toSpec(item, items));
 
 const toSpec = (item: MenuItem, siblings: readonly MenuItem[]): NativeMenuItemSpec => {
-  const keyEquivalent = acceleratorKey(item.accelerator);
   const base = {
     label: item.label,
     type: item.type,
     enabled: item.enabled,
     checked: item.checked,
-    keyEquivalent,
-    // Always explicit: an absent mask makes AppKit assume Command, so `F11` would need Cmd.
-    ...(keyEquivalent !== '' ? { modifierMask: acceleratorModifierMask(item.accelerator) } : {}),
+    ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
     ...(item.role !== undefined
       ? {
           role: item.role,
-          roleSelector: ROLE_DEFAULTS[item.role].macSelector,
           ...(ROLE_DEFAULTS[item.role].editingCommand !== undefined
             ? { editingCommand: ROLE_DEFAULTS[item.role].editingCommand }
             : {}),

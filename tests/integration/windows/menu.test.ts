@@ -18,7 +18,6 @@ const item = (overrides: Partial<NativeMenuItemSpec>): NativeMenuItemSpec => ({
   label: 'Item',
   type: 'normal',
   enabled: true,
-  keyEquivalent: '',
   ...overrides,
 });
 

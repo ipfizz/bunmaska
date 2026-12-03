@@ -13,9 +13,7 @@ const menuRealizingTo = (handle: bigint): { realize(): bigint } => ({ realize: (
 const nextTick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const realizeClickableMenu = (): bigint =>
-  realizeMenu([
-    { label: 'A', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-  ]);
+  realizeMenu([{ label: 'A', type: 'normal', enabled: true, onClick: () => undefined }]);
 
 /**
  * Real NSStatusItem lifecycle on a macOS host. A status-bar click cannot be

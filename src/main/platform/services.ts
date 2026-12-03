@@ -89,14 +89,10 @@ export type NativeMenuItemSpec = {
   readonly enabled: boolean;
   /** Initial check mark of a checkbox/radio item; absent means unchecked. */
   readonly checked?: boolean;
-  /** Single-character key equivalent (e.g. `'q'`), or `''` for none. */
-  readonly keyEquivalent: string;
-  /** `NSEventModifierFlags` mask for the key equivalent; absent means no modifiers. */
-  readonly modifierMask?: bigint;
-  /** A predefined role name (the item's behavior is native, not a JS click). */
+  /** Electron's accelerator string (`'CmdOrCtrl+Q'`); each realizer parses it for its OS. */
+  readonly accelerator?: string;
+  /** Electron's role name; a realizer with a native action for it uses that over `onClick`. */
   readonly role?: string;
-  /** The macOS first-responder selector for a role item (e.g. `'copy:'`). */
-  readonly roleSelector?: string;
   /** Linux: a WebKitGTK editing command a role runs on the focused web view (e.g. `'Copy'`). */
   readonly editingCommand?: string;
   /** Linux: a GTK window op a role performs (e.g. `'minimize'`). */

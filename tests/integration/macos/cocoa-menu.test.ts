@@ -30,10 +30,7 @@ const appSubmenu = (): NativeMenuItemSpec => ({
   label: 'App',
   type: 'submenu',
   enabled: true,
-  keyEquivalent: '',
-  submenu: [
-    { label: 'About', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-  ],
+  submenu: [{ label: 'About', type: 'normal', enabled: true, onClick: () => undefined }],
 });
 
 /** Bun.sleep(0) resolves before a pending setTimeout(0); this waits for it. */
@@ -62,9 +59,9 @@ if (currentPlatform() === 'macos') {
 
     test('realizeMenu builds a menu whose item count matches the spec', () => {
       const menu = realizeMenu([
-        { label: 'One', type: 'normal', enabled: true, keyEquivalent: '' },
-        { label: '', type: 'separator', enabled: true, keyEquivalent: '' },
-        { label: 'Two', type: 'normal', enabled: true, keyEquivalent: '' },
+        { label: 'One', type: 'normal', enabled: true },
+        { label: '', type: 'separator', enabled: true },
+        { label: 'Two', type: 'normal', enabled: true },
       ]);
       expect(menuItemCount(menu)).toBe(3);
     });
@@ -76,9 +73,8 @@ if (currentPlatform() === 'macos') {
           label: 'Copy',
           type: 'normal',
           enabled: true,
-          keyEquivalent: 'c',
+          accelerator: 'CommandOrControl+C',
           role: 'copy',
-          roleSelector: 'copy:',
         },
       ]);
       const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
@@ -94,14 +90,12 @@ if (currentPlatform() === 'macos') {
           label: 'Alpha',
           type: 'normal',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => fired.push('alpha'),
         },
         {
           label: 'Beta',
           type: 'normal',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => fired.push('beta'),
         },
       ]);
@@ -116,8 +110,7 @@ if (currentPlatform() === 'macos') {
         label: 'Save',
         type: 'normal',
         enabled: false,
-        keyEquivalent: 's',
-        modifierMask: 1n << 20n,
+        accelerator: 'Command+S',
         onClick: () => {
           fired = true;
         },
@@ -132,9 +125,8 @@ if (currentPlatform() === 'macos') {
         label: 'Quit',
         type: 'normal',
         enabled: false,
-        keyEquivalent: 'q',
+        accelerator: 'CommandOrControl+Q',
         role: 'quit',
-        roleSelector: 'terminate:',
       });
       expect(isEnabled(item)).toBe(false);
     });
@@ -144,7 +136,6 @@ if (currentPlatform() === 'macos') {
         label: 'Info',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
       });
       expect(isEnabled(item)).toBe(true);
     });
@@ -154,14 +145,14 @@ if (currentPlatform() === 'macos') {
         label: 'Search',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '/',
+        accelerator: '/',
       });
       expect(msgSendReturnsI64(item, cocoa().selectors.get('keyEquivalentModifierMask'))).toBe(0n);
     });
 
     test('clicking a checkbox toggles its check mark', () => {
       const menu = realizeMenu([
-        { label: 'Wrap', type: 'checkbox', enabled: true, checked: false, keyEquivalent: '' },
+        { label: 'Wrap', type: 'checkbox', enabled: true, checked: false },
       ]);
       performMenuItem(menu, 0);
       expect(itemStates(menu)).toEqual([1n]);
@@ -175,13 +166,11 @@ if (currentPlatform() === 'macos') {
         type: 'radio',
         enabled: true,
         checked,
-        keyEquivalent: '',
       });
       const separator: NativeMenuItemSpec = {
         label: '',
         type: 'separator',
         enabled: true,
-        keyEquivalent: '',
       };
       const menu = realizeMenu([radio(false), radio(true), separator, radio(true)]);
       performMenuItem(menu, 0);
@@ -195,10 +184,9 @@ if (currentPlatform() === 'macos') {
           label: 'File',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
-            { label: 'New', type: 'normal', enabled: true, keyEquivalent: 'n' },
-            { label: 'Open', type: 'normal', enabled: true, keyEquivalent: 'o' },
+            { label: 'New', type: 'normal', enabled: true, accelerator: 'CmdOrCtrl+N' },
+            { label: 'Open', type: 'normal', enabled: true, accelerator: 'CmdOrCtrl+O' },
           ],
         },
       ]);

@@ -80,7 +80,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Fire',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => {
           fired += 1;
         },
@@ -89,7 +88,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Other',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => {
           firedOther += 1;
         },
@@ -117,7 +115,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Copy',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         role: 'copy',
         editingCommand: 'Copy',
       },
@@ -139,13 +136,12 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
           label: 'File',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
             {
               label: 'New',
               type: 'normal',
               enabled: true,
-              keyEquivalent: 'n',
+              accelerator: 'CmdOrCtrl+N',
               onClick: () => undefined,
             },
           ],
@@ -175,13 +171,12 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
           label: 'App',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
             {
               label: 'Quit',
               type: 'normal',
               enabled: true,
-              keyEquivalent: 'q',
+              accelerator: 'CmdOrCtrl+Q',
               onClick: () => undefined,
             },
           ],
@@ -216,9 +211,7 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
       }).not.toThrow();
       await pump(100);
       const bar = (label: string) =>
-        linuxMenuRealizer.realize([
-          { label, type: 'submenu', enabled: true, keyEquivalent: '', submenu: [] },
-        ]);
+        linuxMenuRealizer.realize([{ label, type: 'submenu', enabled: true, submenu: [] }]);
       expect(() => {
         linuxMenuRealizer.setApplicationMenu(bar('First'));
         linuxMenuRealizer.setApplicationMenu(bar('Second'));

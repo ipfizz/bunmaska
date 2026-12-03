@@ -1,4 +1,5 @@
 import { nsString } from './cocoa-foundation';
+import { keyEquivalent, keyEquivalentModifierMask, roleSelector } from './cocoa-menu-encoding';
 import {
   msgSendI64,
   msgSendPtr,
@@ -87,21 +88,23 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   const checkable = spec.type === 'checkbox' || spec.type === 'radio';
   // A role item gets its first-responder selector and a nil target, so AppKit routes it up
   // the responder chain like the native shortcut (D035).
-  const isRole = spec.roleSelector !== undefined;
+  const selector = roleSelector(spec.role);
+  const isRole = selector !== undefined;
   const targeted = !isRole && (spec.type === 'normal' || checkable);
   // A nil action is the only way to keep a responder-chain role disabled under autoenabling.
   const action =
     isRole && spec.enabled
-      ? rt.selectors.get(spec.roleSelector as string)
+      ? rt.selectors.get(selector)
       : targeted
         ? rt.selectors.get('bunmaskaMenuAction:')
         : 0n;
+  const key = keyEquivalent(spec.accelerator);
   const item = msgSendPtr3(
     rt.msgSend(rt.classes.get('NSMenuItem'), rt.selectors.get('alloc')),
     rt.selectors.get('initWithTitle:action:keyEquivalent:'),
     nsString(spec.label),
     action,
-    nsString(spec.keyEquivalent),
+    nsString(key),
   );
 
   if (targeted) {
@@ -110,8 +113,9 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   }
 
   // Always set the mask: AppKit's Command-only default turns redo's Shift+Cmd+Z into Cmd+Z (D035).
-  if (spec.keyEquivalent !== '') {
-    msgSendI64(item, rt.selectors.get('setKeyEquivalentModifierMask:'), spec.modifierMask ?? 0n);
+  if (key !== '') {
+    const mask = keyEquivalentModifierMask(spec.accelerator);
+    msgSendI64(item, rt.selectors.get('setKeyEquivalentModifierMask:'), mask);
   }
 
   if (checkable) {

@@ -47,7 +47,6 @@ const item = (label: string, onClick?: () => void): NativeMenuItemSpec => ({
   label,
   type: 'normal',
   enabled: true,
-  keyEquivalent: '',
   ...(onClick !== undefined ? { onClick } : {}),
 });
 

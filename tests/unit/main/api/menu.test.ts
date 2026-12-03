@@ -51,7 +51,7 @@ describe('the quit role', () => {
       Menu.buildFromTemplate([{ label: 'File', submenu: [{ role: 'quit' }] }]),
     );
     const quitItem = realized?.[0]?.submenu?.[0];
-    expect(quitItem?.roleSelector).toBe('terminate:');
+    expect(quitItem?.role).toBe('quit');
     quitItem?.onClick?.();
     expect(quits).toBe(1);
   });
@@ -150,7 +150,7 @@ describe('MenuItem roles', () => {
   test('an unsupported Electron role degrades to a plain item instead of throwing', () => {
     realizeMenu(Menu.buildFromTemplate([{ role: 'toggleDevTools' }]));
     expect(realized?.[0]).toMatchObject({ label: 'toggleDevTools', type: 'normal' });
-    expect(realized?.[0]?.roleSelector).toBeUndefined();
+    expect(realized?.[0]?.role).toBeUndefined();
   });
 
   test('roles match case-insensitively, as in Electron', () => {
@@ -212,34 +212,32 @@ describe('Menu macro roles', () => {
 });
 
 describe('Menu role realization spec', () => {
-  test('a role item realizes with its macOS selector and no onClick', () => {
+  test('a role item realizes with its role and no onClick', () => {
     const menu = Menu.buildFromTemplate([{ role: 'copy' }]);
     realizeMenu(menu);
-    expect(realized?.[0]).toMatchObject({ role: 'copy', roleSelector: 'copy:', label: 'Copy' });
+    expect(realized?.[0]).toMatchObject({ role: 'copy', label: 'Copy' });
     expect(realized?.[0]?.onClick).toBeUndefined();
   });
 
   test('a role takes precedence over an explicit click (no onClick synthesized)', () => {
     const menu = Menu.buildFromTemplate([{ role: 'paste', click: () => undefined }]);
     realizeMenu(menu);
-    expect(realized?.[0]?.roleSelector).toBe('paste:');
+    expect(realized?.[0]?.role).toBe('paste');
     expect(realized?.[0]?.onClick).toBeUndefined();
   });
 
-  test('redo carries a Shift modifier mask, distinct from undo (no collision)', () => {
+  test("a role's default accelerator reaches the spec as written", () => {
     realizeMenu(Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]));
-    const shiftBit = 1n << 17n;
-    expect(realized?.[0]?.keyEquivalent).toBe('z'); // undo
-    expect((realized?.[0]?.modifierMask ?? 0n) & shiftBit).toBe(0n);
-    expect(realized?.[1]?.keyEquivalent).toBe('z'); // redo
-    expect((realized?.[1]?.modifierMask ?? 0n) & shiftBit).toBe(shiftBit);
+    expect(realized?.map((spec) => spec.accelerator)).toEqual([
+      'CommandOrControl+Z',
+      'Shift+CommandOrControl+Z',
+    ]);
   });
 
-  test('a no-accelerator role (delete) emits an empty key equivalent and no mask', () => {
+  test('a role without an accelerator (delete) carries none', () => {
     realizeMenu(Menu.buildFromTemplate([{ role: 'delete' }]));
-    expect(realized?.[0]?.roleSelector).toBe('delete:');
-    expect(realized?.[0]?.keyEquivalent).toBe('');
-    expect(realized?.[0]?.modifierMask).toBeUndefined();
+    expect(realized?.[0]?.role).toBe('delete');
+    expect(realized?.[0]?.accelerator).toBeUndefined();
   });
 });
 
@@ -372,39 +370,11 @@ describe('Menu realization spec', () => {
     expect(Menu.getApplicationMenu()).toBeNull();
   });
 
-  test('maps an accelerator down to its key equivalent', () => {
+  test("carries an item's accelerator to the spec for each OS to parse", () => {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([{ label: 'Quit', accelerator: 'CmdOrCtrl+Q' }]),
     );
-    expect(realized?.[0]?.keyEquivalent).toBe('q');
-  });
-
-  test('maps named keys to AppKit key equivalents (NSEvent.h function-key unicodes)', () => {
-    const cases: Array<[string, string]> = [
-      ['CmdOrCtrl+Plus', '+'],
-      ['F1', ''],
-      ['F11', ''],
-      ['Up', ''],
-      ['Right', ''],
-      ['Delete', ''],
-      ['Backspace', '\b'],
-      ['Escape', '\u001b'],
-      ['PageDown', ''],
-    ];
-    realizeMenu(
-      Menu.buildFromTemplate(cases.map(([accelerator]) => ({ label: 'x', accelerator }))),
-    );
-    expect(realized?.map((spec) => spec.keyEquivalent)).toEqual(cases.map(([, key]) => key));
-  });
-
-  test('a modifier-less accelerator sends an explicit empty mask, not AppKit Command', () => {
-    realizeMenu(Menu.buildFromTemplate([{ label: 'Full Screen', accelerator: 'F11' }]));
-    expect(realized?.[0]?.modifierMask).toBe(0n);
-  });
-
-  test('Super lands on Command in the macOS mask', () => {
-    realizeMenu(Menu.buildFromTemplate([{ label: 'x', accelerator: 'Super+K' }]));
-    expect(realized?.[0]?.modifierMask).toBe(1n << 20n);
+    expect(realized?.[0]?.accelerator).toBe('CmdOrCtrl+Q');
   });
 
   test('click receives the item, the focused window and an event, as in Electron', () => {

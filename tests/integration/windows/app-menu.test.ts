@@ -47,15 +47,13 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
           type: 'normal',
           label: 'Quit',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => (clicked += 1),
         },
         {
           type: 'submenu',
           label: 'Help',
           enabled: true,
-          keyEquivalent: '',
-          submenu: [{ type: 'normal', label: 'About', enabled: true, keyEquivalent: '' }],
+          submenu: [{ type: 'normal', label: 'About', enabled: true }],
         },
       ];
       // Mirror menu.ts: realize, then setApplicationMenu(handle).
@@ -89,8 +87,7 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
           type: 'submenu',
           label: 'File',
           enabled: true,
-          keyEquivalent: '',
-          submenu: [{ type: 'normal', label: 'New', enabled: true, keyEquivalent: '' }],
+          submenu: [{ type: 'normal', label: 'New', enabled: true }],
         },
       ];
       realizer.setApplicationMenu(realizer.realize(template));
@@ -112,9 +109,7 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
   test('a window registered AFTER the menu is set still receives the bar', () => {
     const realizer = createWindowsMenuRealizer();
     realizer.setApplicationMenu(
-      realizer.realize([
-        { type: 'submenu', label: 'Edit', enabled: true, keyEquivalent: '', submenu: [] },
-      ]),
+      realizer.realize([{ type: 'submenu', label: 'Edit', enabled: true, submenu: [] }]),
     );
     const late = wireWindow(realizer);
     try {
