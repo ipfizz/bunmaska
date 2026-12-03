@@ -95,9 +95,10 @@ build options:
                      (converted to .icns via sips/iconutil); linux takes a .png;
                      windows takes a .ico (embedded into the .exe). A config
                      icon the target cannot use is skipped with a warning.
-  --sign <identity>  Code-sign the macOS .app. Use '-' for an ad-hoc signature
-                     (no certificate), or a 'Developer ID Application: Name
-                     (TEAMID)' identity that is present in your keychain.
+  --sign <identity>  Code-sign the macOS .app with the hardened runtime: a
+                     'Developer ID Application: Name (TEAMID)' identity in your
+                     keychain, or '-' (ad hoc). Without it the .app is sealed
+                     ad hoc, without the hardened runtime.
   --dmg              Also build a <Name>.dmg disk image of the macOS .app
                      (macOS-only; uses hdiutil), with an /Applications symlink.
   --notarize         Notarize the macOS .app (needs a Developer ID --sign, not

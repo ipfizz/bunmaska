@@ -30,6 +30,13 @@ describe('buildCodesignArgs', () => {
     expect(args).not.toContain('--timestamp');
     expect(args.slice(-2)).toEqual(['-', appPath]);
   });
+
+  test('with no identity, seals ad hoc without the hardened runtime, whose checks refuse unsigned dylibs', () => {
+    const args = buildCodesignArgs(undefined, appPath, entitlements);
+    expect(args).not.toContain('runtime');
+    expect(args).not.toContain('--timestamp');
+    expect(args.slice(-2)).toEqual(['-', appPath]);
+  });
 });
 
 describe('codesignEntitlements', () => {
@@ -41,8 +48,8 @@ describe('codesignEntitlements', () => {
 });
 
 describe('buildCodesignVerifyArgs', () => {
-  test('verifies strictly against the app bundle path', () => {
+  test('verifies strictly, nested code included', () => {
     const appPath = '/tmp/out/My App.app';
-    expect(buildCodesignVerifyArgs(appPath)).toEqual(['--verify', '--strict', appPath]);
+    expect(buildCodesignVerifyArgs(appPath)).toEqual(['--verify', '--deep', '--strict', appPath]);
   });
 });

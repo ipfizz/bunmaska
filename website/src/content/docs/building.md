@@ -44,6 +44,7 @@ bunmaska build --dmg           # > MyApp.app + MyApp.dmg
 You get:
 
 - **`.app` bundle** - named from `--name`, else `name` in `bunmaska.config.ts`, else the entry file's stem - with a `.icns` icon converted from your PNG. Its `Info.plist` carries your `package.json` version and requires **macOS 13 or later**, the oldest macOS a Bun-compiled binary loads on.
+- **A code signature, always.** Without `--sign` the build seals the bundle ad hoc (no certificate), so a downloaded copy reaches Gatekeeper's unidentified-developer prompt instead of being called damaged. `--sign -` signs ad hoc with the hardened runtime, as a Developer ID build is signed; an ad-hoc app has no Team ID, so the hardened runtime's library validation then refuses your own `.dylib` files, which load in a Developer ID build.
 - **`.dmg`** - the drag-to-Applications disk image. With `--notarize` it is built after notarization, so it wraps the stapled app.
 - **Code signing & notarization** (optional but recommended for distribution):
 

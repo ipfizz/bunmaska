@@ -92,7 +92,7 @@ export type BuildMacAppOptions = {
   readonly out?: string;
   /** App icon: a `.icns` (copied as-is) or a `.png` (converted to `.icns`). */
   readonly icon?: string;
-  /** When set, code-sign the finished bundle with this identity (`-` = ad-hoc). */
+  /** Sign with this identity and the hardened runtime (`-` = ad hoc); else an ad-hoc seal. */
   readonly sign?: string;
   /** When true, also produce an `<out>/<Name>.dmg` containing the signed bundle. */
   readonly dmg?: boolean;
@@ -145,11 +145,8 @@ export const buildMacApp = async (opts: BuildMacAppOptions): Promise<string> => 
   );
   writeFileSync(layout.infoPlistPath, plist);
 
-  // Sign last so the seal covers the final bundle.
-  if (opts.sign !== undefined) {
-    const signApp = opts.signApp ?? codesignApp;
-    await signApp(opts.sign, layout.appDir);
-  }
+  // Sign last so the seal covers the final bundle; without one Gatekeeper calls a download damaged.
+  await (opts.signApp ?? codesignApp)(opts.sign, layout.appDir);
   if (opts.notarize !== undefined) {
     await opts.notarize(layout.appDir);
   }

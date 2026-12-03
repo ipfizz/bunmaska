@@ -24,32 +24,36 @@ export const codesignEntitlements = (): string =>
 </plist>
 `;
 
-/** `--options runtime` (the hardened runtime) is required for notarization; `-` signs ad hoc. */
+/**
+ * `--options runtime` (the hardened runtime) is required for notarization; `-` signs ad hoc.
+ * With no identity the bundle is still sealed ad hoc, minus the hardened runtime: its library
+ * validation refuses every dylib without the app's Team ID, and an ad-hoc app has none.
+ */
 export const buildCodesignArgs = (
-  identity: string,
+  identity: string | undefined,
   appPath: string,
   entitlementsPath: string,
 ): string[] => [
   '--force',
   '--deep',
-  '--options',
-  'runtime',
+  ...(identity === undefined ? [] : ['--options', 'runtime']),
   // Notarization rejects a signature without a secure timestamp; ad-hoc cannot have one.
-  ...(identity === '-' ? [] : ['--timestamp']),
+  ...(identity === undefined || identity === '-' ? [] : ['--timestamp']),
   '--entitlements',
   entitlementsPath,
   '--sign',
-  identity,
+  identity ?? '-',
   appPath,
 ];
 
 export const buildCodesignVerifyArgs = (appPath: string): string[] => [
   '--verify',
+  '--deep',
   '--strict',
   appPath,
 ];
 
-export const codesignApp = async (identity: string, appPath: string): Promise<void> => {
+export const codesignApp = async (identity: string | undefined, appPath: string): Promise<void> => {
   const entitlementsDir = mkdtempSync(join(tmpdir(), 'bunmaska-entitlements-'));
   const entitlementsPath = join(entitlementsDir, 'app.entitlements');
   writeFileSync(entitlementsPath, codesignEntitlements());
@@ -65,4 +69,4 @@ export const codesignApp = async (identity: string, appPath: string): Promise<vo
   }
 };
 
-export type SignApp = (identity: string, appPath: string) => Promise<void>;
+export type SignApp = (identity: string | undefined, appPath: string) => Promise<void>;

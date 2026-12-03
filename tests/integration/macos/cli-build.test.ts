@@ -75,6 +75,10 @@ if (currentPlatform() === 'macos') {
       const minos = /minos (\S+)/.exec(build.stdout)?.[1];
       expect(plistText).toContain(`<key>LSMinimumSystemVersion</key>\n  <string>${minos}</string>`);
 
+      // Sealed even unsigned, or Gatekeeper calls a downloaded copy damaged.
+      const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', appPath]);
+      expect(verify.status).toBe(0);
+
       // The compiled binary should actually run and print 'hi'.
       const result = spawnSync(exe, [], { encoding: 'utf8' });
       expect(result.status).toBe(0);
@@ -83,7 +87,7 @@ if (currentPlatform() === 'macos') {
 
     test('ignores a .env in the folder it is launched from', async () => {
       const probe = join(workDir, 'probe.ts');
-      writeFileSync(probe, "console.log(`token=${process.env['PROBE_TOKEN'] ?? 'unset'}`);\n");
+      writeFileSync(probe, "console.log('token=' + (process.env['PROBE_TOKEN'] ?? 'unset'));\n");
       const appPath = await buildMacApp({ entry: probe, name: 'Probe', out: join(workDir, 'p') });
       const launchDir = join(workDir, 'launch');
       mkdirSync(launchDir);
