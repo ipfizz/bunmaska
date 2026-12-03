@@ -8,6 +8,7 @@ import { type EngineResolution, prepareEngineForLoad, resolveEngine } from '../.
 import { libraryAccessor } from '../library-accessor';
 import { wstr } from './win32';
 import { loadKernel32 } from './win32-ffi';
+import { installTerminatingExit } from './windows-exit';
 
 // Opaque `WK*Ref` handles bind as `ptr`; `size_t` is `u64` on x64. Windows ships no system
 // WebKit, so a `system` resolution means "no engine" here.
@@ -127,6 +128,9 @@ const WEBKIT2_SYMBOLS = {
   WKRelease: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
+/** `(HANDLE)-1`, the current-process pseudo-handle. */
+const CURRENT_PROCESS = 0xffffffffffffffffn;
+
 /** `_WKUserScriptInjectionTime`: inject before the page's own scripts run. */
 export const WK_INJECT_AT_DOCUMENT_START = 0;
 
@@ -161,7 +165,12 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
     );
   }
   loadKernel32().symbols.SetDllDirectoryW(wstr(dir));
-  return dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
+  const library = dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
+  // From the first engine load on, a session-only app included, every exit is a kill (D043).
+  installTerminatingExit((code) =>
+    loadKernel32().symbols.TerminateProcess(CURRENT_PROCESS, code >>> 0),
+  );
+  return library;
 });
 
 /**

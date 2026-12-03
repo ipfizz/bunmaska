@@ -4,7 +4,7 @@ import { reportingThrows } from '../../../common/report-error';
 import type { NativeInputEvent, NativeNavigationEvent } from '../native';
 import { wkRelease, wkString, wkStringToJs, wkUrl, wkUrlToJs } from './webkit-string';
 import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
-import { loadKernel32, loadUser32 } from './win32-ffi';
+import { loadUser32 } from './win32-ffi';
 import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
 import { netErrorOf } from '../webkit-net-errors';
@@ -21,21 +21,6 @@ const SWP_NOMOVE_NOZORDER_NOACTIVATE = 0x0002 | 0x0004 | 0x0010;
 const retainedTrampolines: JSCallback[] = [];
 const retainTrampolines = (callbacks: readonly JSCallback[]): void => {
   retainedTrampolines.push(...callbacks);
-};
-
-/** `(HANDLE)-1`, the current-process pseudo-handle. */
-const CURRENT_PROCESS = 0xffffffffffffffffn;
-let cleanExitInstalled = false;
-
-/** D043: WinCairo crashes in DLL-detach teardown on a normal exit, so hard-terminate on `exit`. */
-const installCleanExit = (): void => {
-  if (cleanExitInstalled) {
-    return;
-  }
-  cleanExitInstalled = true;
-  process.on('exit', (code) => {
-    loadKernel32().symbols.TerminateProcess(CURRENT_PROCESS, code >>> 0);
-  });
 };
 
 /** One process pool for every view, never freed. Cookies live in the default WebsiteDataStore. */
@@ -249,7 +234,6 @@ export class WindowsWebView {
   /** Build a wired WebKit view hosted in a native child of `options.hwnd`. */
   static create(options: WebViewOptions): WindowsWebView {
     ensureOleInitialized();
-    installCleanExit();
     const wk = loadWebKit2();
     const s = wk.symbols;
     const context = sharedWebKitContext();

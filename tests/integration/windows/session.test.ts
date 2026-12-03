@@ -24,7 +24,9 @@ describe.skipIf(!hasEngine)('Windows session.clearStorageData on WinCairo', () =
       stderr: 'pipe',
     });
     const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
+    const code = await proc.exited;
     expect(stdout).toContain('CLEAR_OK');
+    // The engine loaded with no window: exit still ends in the TerminateProcess hook (D043).
+    expect(code).toBe(0);
   }, 40000);
 });
