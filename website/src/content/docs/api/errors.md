@@ -15,7 +15,7 @@ Errors from Bunmaska's own contracts are a `BunmaskaError`. Branch on `instanceo
 A few throws are deliberately something else, mostly where Electron itself throws a plain type:
 
 - `TypeError` - `Object has been destroyed` from a closed window or its `webContents` (as in Electron), a malformed `webContents.sendInputEvent` event, and IPC or `contextBridge` values that structured clone cannot copy (`An object could not be cloned`).
-- `Error` - everything `autoUpdater` throws or rejects with, and the "not implemented" error the `bunmaska/electron` shim raises for a known Electron module Bunmaska lacks.
+- `Error` - everything `autoUpdater` throws or rejects with.
 
 | Class | `code` | Thrown when |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ A few throws are deliberately something else, mostly where Electron itself throw
 | `UnsupportedPlatformError` | `ERR_UNSUPPORTED_PLATFORM` | An API is called on a platform that does not support it (e.g. `sendInputEvent` off Windows). |
 | `InvalidArgumentError` | `ERR_INVALID_ARGUMENT` | An argument violates a documented contract - an unknown `app.getPath` name, a relative `app.setPath`, `protocol.handle` on a built-in scheme, a zoom factor that is not above `0`, a module-syntax preload a compiled app cannot bundle. |
 | `FFIError` | `ERR_FFI` | A native library or symbol cannot be loaded or resolved through `bun:ffi`. |
+| `BunmaskaError` | `ERR_NOT_SUPPORTED` | An Electron API Bunmaska does not have: using a module it lacks (the import itself works), `ipcRenderer.sendSync`, and hooks it cannot honor. The message names the API. |
 
 ```ts
 import { app, InvalidArgumentError, UnsupportedPlatformError } from 'bunmaska';

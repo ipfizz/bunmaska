@@ -21,7 +21,7 @@ The result is an app that downloads in **~16-23 MB** instead of 150 MB+, and a n
 
 1. **No bundled browser.** We don't ship Chromium - your apps render on WebKit instead, so there's no second browser engine baked into each one.
 2. **Buildless native modules.** A native module is a `.ts` file that `dlopen`s the OS. No N-API, no `electron-rebuild`, no compile step. See [Native Modules](/docs/native-modules/overview).
-3. **Drop-in API.** The module names and shapes match Electron's, with a `bunmaska/electron` shim so you can point your existing imports at it. We cover roughly **70-80%** of what real apps actually use, and we [publish the gaps](/docs/migrating/parity) so you can check before you commit.
+3. **Drop-in API.** The module names and shapes match Electron's, so you can alias the package (`"electron": "npm:bunmaska"`) and keep your existing imports. We cover roughly **70-80%** of what real apps actually use, and we [publish the gaps](/docs/migrating/parity) so you can check before you commit.
 
 ## Status
 

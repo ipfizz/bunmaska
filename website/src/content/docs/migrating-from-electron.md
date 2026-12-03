@@ -7,7 +7,21 @@ order: 1
 
 Bunmaska is drop-in **for the core module set**. Most apps that live inside `app` / `BrowserWindow` / `ipcMain` / `Menu` / `dialog` / `clipboard` / `shell` / `Tray` map across with an import change. The long tail is a different story - and we'll be honest about which is which.
 
-## Change your imports
+## Swap the dependency
+
+The quickest port changes no code at all. Alias the `electron` package to Bunmaska, and every `import ... from 'electron'` and `require('electron')` in your main process gets Bunmaska:
+
+```json
+{
+  "dependencies": {
+    "electron": "npm:bunmaska"
+  }
+}
+```
+
+With Bun that is `bun add electron@npm:bunmaska`. Named imports, `import electron from 'electron'` and `const { app, BrowserWindow } = require('electron')` all work. Start the app with `bunmaska dev` (or `bun main.ts`) instead of the `electron` command.
+
+## Or change your imports
 
 ```ts
 // Before
@@ -17,15 +31,9 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import { app, BrowserWindow, ipcMain } from "bunmaska";
 ```
 
-Or use the explicit compatibility shim through its default export, which **throws an actionable error naming the exact missing module** instead of handing you a silent `undefined` to debug:
+`bunmaska/electron` is the same surface, for code that already imports it.
 
-```ts
-import electron from "bunmaska/electron";
-
-const { app, BrowserWindow } = electron;
-```
-
-Reaching for a known-but-unimplemented module (say `electron.netLog`) fails loudly and tells you what's missing. You find the gaps in the first five minutes, not in production. (Named imports from `bunmaska/electron` work too, but a named import of a missing module fails earlier, at module link time, with the runtime's generic "export not found" error instead.)
+Either way, every Electron module name is there. A module Bunmaska lacks (say `netLog` or `systemPreferences`) still imports, so code that only reaches it on some platforms runs. Using it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED` that names the module and, for one that is out of scope by design, what to use instead. You find the gaps in the first five minutes, not in production.
 
 ## Keep your preloads
 

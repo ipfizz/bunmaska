@@ -1,24 +1,29 @@
 import { describe, expect, test } from 'bun:test';
 import * as bunmaskaMain from '../../src/main';
-import { IMPLEMENTED_MODULES } from '../../src/main/module-list';
+import * as missing from '../../src/main/missing-modules';
+import {
+  IMPLEMENTED_MODULES,
+  isNotImplementedModule,
+  KNOWN_ELECTRON_MODULES,
+} from '../../src/main/module-list';
 import * as bunmaska from '../../src';
 
 /**
  * The barrels are the drop-in-Electron promise, so this file guards the two things
  * tsc cannot: that importing them actually works (src/main/index.ts opens with
  * `import './bootstrap'`, so a cycle or a throwing side effect fails at import time,
- * before any assertion runs), and that what `IMPLEMENTED_MODULES` claims is really
- * there - src/electron.ts throws for a KNOWN module that is not implemented, so a
- * module claimed-but-not-exported silently degrades to `electron.foo === undefined`.
+ * before any assertion runs), and that every Electron module name resolves at runtime.
  */
 
 const mainExports = new Set(Object.keys(bunmaskaMain));
 const rootExports = new Set(Object.keys(bunmaska));
+const implemented: ReadonlySet<string> = new Set(IMPLEMENTED_MODULES);
 
 describe('entry barrels', () => {
-  test('both entry points import cleanly and expose the same surface', () => {
+  test("the root adds only the missing modules' stubs and the default to bunmaska/main", () => {
     expect(mainExports.size).toBeGreaterThan(0);
-    expect([...rootExports].sort()).toEqual([...mainExports].sort());
+    const expected = [...mainExports, ...Object.keys(missing), 'default'];
+    expect([...rootExports].sort()).toEqual(expected.sort());
   });
 
   test("the root barrel's `export *` keeps the live bindings identical", () => {
@@ -32,9 +37,12 @@ describe('entry barrels', () => {
     expect(rootExports.has('AutoUpdaterImpl')).toBe(true);
   });
 
-  test.each([...IMPLEMENTED_MODULES])('IMPLEMENTED_MODULES claim is exported: %s', (name) => {
-    expect(mainExports.has(name)).toBe(true);
-    expect(rootExports.has(name)).toBe(true);
-    expect((bunmaskaMain as Record<string, unknown>)[name]).toBeDefined();
+  test.each([
+    ...KNOWN_ELECTRON_MODULES,
+  ])('%s is exported from the root, for real only when implemented', (name) => {
+    const value = (bunmaska as Record<string, unknown>)[name];
+    expect(value).toBeDefined();
+    expect(isNotImplementedModule(value)).toBe(!implemented.has(name));
+    expect((bunmaska.default as Record<string, unknown>)[name]).toBe(value);
   });
 });
