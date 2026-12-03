@@ -10,7 +10,6 @@ import type {
 } from '../native';
 import { Listeners, ReadyLatch } from '../seam-state';
 import { loadUser32 } from './win32-ffi';
-import { windowsGlobalShortcutBackend } from './windows-global-shortcut';
 import { type AppMenuWindow, windowsMenuRealizer } from './windows-menu';
 import { ensureOleInitialized, NativeWin32Window, pollWindows } from './windows-native-window';
 import { createWindowsDrain } from './windows-run-loop';
@@ -397,10 +396,7 @@ export class WindowsApplication implements NativeApplication {
     }
     ensureOleInitialized();
     this.#started = true;
-    // WM_HOTKEY is a thread message with no window proc, so only the drain sees it.
-    const drainMessages = createWindowsDrain((_hwnd, message, wParam) =>
-      windowsGlobalShortcutBackend.dispatchHotkeyMessage(message, wParam),
-    );
+    const drainMessages = createWindowsDrain();
     // ponytail: fixed 16ms poll wakes an idle app ~60x/s; upgrade = MsgWaitForMultipleObjectsEx with AdaptiveBlockingPump backoff (D047)
     this.#pump = new CooperativePump(() => {
       drainMessages();

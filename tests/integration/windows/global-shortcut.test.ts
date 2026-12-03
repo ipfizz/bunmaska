@@ -10,7 +10,7 @@ import {
  * Windows globalShortcut against the real RegisterHotKey API. The OS grab is
  * exercised for real (obscure combos avoid colliding with live system hot keys),
  * and delivery is driven by feeding a synthetic WM_HOTKEY through the same
- * `dispatchHotkeyMessage` hook the cooperative pump calls — so no actual key
+ * `dispatchHotkeyMessage` hook its message window calls — so no actual key
  * press is needed. A fresh factory backend gives each test an isolated id space.
  * Runs only on a Windows host; inert elsewhere.
  */

@@ -115,7 +115,7 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   return { vk, modifiers };
 };
 
-/** The Windows backend plus the pump hook the cooperative drain calls per message. */
+/** The Windows backend plus the hook its hidden message window calls per message. */
 export type WindowsGlobalShortcutBackend = GlobalShortcutBackend & {
   /** Fire the matching callback for a `WM_HOTKEY` message; `true` if it was one. */
   dispatchHotkeyMessage(message: number, wParam: bigint): boolean;
@@ -147,8 +147,8 @@ export const createWindowsGlobalShortcutBackend = (
   };
 
   // Never register against the thread (hwnd NULL): a modal loop (message box, menu,
-  // window drag) drops thread messages. Posted to this window, WM_HOTKEY reaches the pump's
-  // inspector normally and the window's handler while a modal loop runs.
+  // window drag) drops thread messages. Posted to this window, WM_HOTKEY reaches its guarded
+  // handler from the pump's dispatch and from any modal loop's.
   let window: { readonly hwnd: bigint } | undefined;
   const hotkeyWindow = (): bigint => {
     window ??= createWindow((message, wParam) => {
@@ -201,5 +201,5 @@ export const createWindowsGlobalShortcutBackend = (
   };
 };
 
-/** The process-wide Windows globalShortcut backend (the pump dispatches into it). */
+/** The process-wide Windows globalShortcut backend. */
 export const windowsGlobalShortcutBackend = createWindowsGlobalShortcutBackend();
