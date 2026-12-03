@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
 import { type IpcMainEvent, IpcMainImpl } from '../../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../../src/main/api/web-contents';
 import type { InvokeEnvelope, SendEnvelope } from '../../../../src/main/ipc/ipc-protocol';
@@ -98,20 +99,39 @@ describe('ipcMain.handle / dispatch invoke', () => {
       kind: 'reply',
       id: 3,
       ok: false,
-      error: "No handler registered for 'missing'",
+      error: "Error: No handler registered for 'missing'",
     });
   });
 
-  test('returns an error reply when the handler throws', async () => {
+  test("replies with the error's name and message, as Electron's toString does", async () => {
+    class NotFoundError extends Error {
+      override name = 'NotFoundError';
+    }
     ipc.handle('boom', () => {
-      throw new Error('kaboom');
+      throw new NotFoundError('kaboom');
     });
     expect(await ipc.dispatch(invoke(4, 'boom'), event)).toEqual({
       kind: 'reply',
       id: 4,
       ok: false,
-      error: 'kaboom',
+      error: 'NotFoundError: kaboom',
     });
+  });
+
+  test('logs a failing handler in main, naming the channel', async () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      ipc.handle('boom', () => {
+        throw new Error('kaboom');
+      });
+      await ipc.dispatch(invoke(8, 'boom'), event);
+    } finally {
+      resetLogger();
+    }
+    expect(records).toMatchObject([
+      { level: 'error', message: "Error occurred in handler for 'boom':" },
+    ]);
   });
 
   test('removeHandler unregisters the handler', async () => {

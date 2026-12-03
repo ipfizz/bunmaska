@@ -60,12 +60,19 @@ describe('__bunmaska.invoke', () => {
     expect(await promise).toBe(42);
   });
 
-  test('rejects on an error reply', async () => {
+  test("rejects with Electron's message, naming the channel", async () => {
     const { bridge, posted } = evalBootstrap();
     const promise = bridge.invoke('compute', 41);
     const id = JSON.parse(posted[0] ?? '').id as number;
-    bridge._dispatch(JSON.stringify({ kind: 'reply', id, ok: false, error: 'nope' }));
-    await expect(promise).rejects.toThrow('nope');
+    bridge._dispatch(JSON.stringify({ kind: 'reply', id, ok: false, error: 'Error: nope' }));
+    await expect(promise).rejects.toThrow("Error invoking remote method 'compute': Error: nope");
+  });
+
+  test('a channel that is not a string fails at once instead of never settling', async () => {
+    const { bridge, posted } = evalBootstrap();
+    expect(() => bridge.send(undefined as unknown as string)).toThrow(TypeError);
+    await expect(bridge.invoke(7 as unknown as string)).rejects.toThrow(TypeError);
+    expect(posted).toEqual([]);
   });
 
   test('starts each document at its own id, so a reply from before a reload cannot match', () => {

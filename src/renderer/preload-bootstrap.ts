@@ -24,8 +24,16 @@ const BOOTSTRAP_SOURCE = `(function () {
   var pending = new Map();
   var listeners = new Map();
 
+  // Main drops an envelope without a string channel, so an invoke would never settle.
+  function requireChannel(ch) {
+    if (typeof ch !== 'string') {
+      throw new TypeError('IPC channel must be a string, got ' + typeof ch);
+    }
+  }
+
   var bunmaska = {
     send: function (ch) {
+      requireChannel(ch);
       var args = Array.prototype.slice.call(arguments, 1);
       post({ kind: 'send', channel: ch, args: args });
     },
@@ -34,8 +42,9 @@ const BOOTSTRAP_SOURCE = `(function () {
       var id = nextId;
       nextId += 1;
       return new Promise(function (resolve, reject) {
+        requireChannel(ch);
         post({ kind: 'invoke', id: id, channel: ch, args: args });
-        pending.set(id, { resolve: resolve, reject: reject });
+        pending.set(id, { channel: ch, resolve: resolve, reject: reject });
       });
     },
     on: function (ch, listener) {
@@ -76,7 +85,7 @@ const BOOTSTRAP_SOURCE = `(function () {
           if (env.ok === true) {
             slot.resolve(env.result);
           } else {
-            slot.reject(new Error(env.error || 'IPC invoke failed'));
+            slot.reject(new Error("Error invoking remote method '" + slot.channel + "': " + env.error));
           }
         }
         return;

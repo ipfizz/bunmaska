@@ -13,9 +13,10 @@ export type IpcMainEvent = IpcMainInvokeEvent & {
 
 const log = createLogger('ipc-main');
 
+/** Electron replies with `error.toString()`, so the renderer sees `Name: message`. */
 const describeError = (error: unknown): string => {
   try {
-    return error instanceof Error ? error.message : String(error);
+    return String(error);
   } catch {
     return 'non-printable error';
   }
@@ -96,18 +97,14 @@ export class IpcMainImpl {
     event: IpcMainInvokeEvent,
   ): Promise<ReplyEnvelope> {
     const handler = this.#handlers.get(envelope.channel);
-    if (handler === undefined) {
-      return {
-        kind: 'reply',
-        id: envelope.id,
-        ok: false,
-        error: `No handler registered for '${envelope.channel}'`,
-      };
-    }
     try {
+      if (handler === undefined) {
+        throw new Error(`No handler registered for '${envelope.channel}'`);
+      }
       const result = await handler(event, ...envelope.args);
       return { kind: 'reply', id: envelope.id, ok: true, result };
     } catch (error) {
+      log.error(`Error occurred in handler for '${envelope.channel}':`, error);
       return { kind: 'reply', id: envelope.id, ok: false, error: describeError(error) };
     }
   }

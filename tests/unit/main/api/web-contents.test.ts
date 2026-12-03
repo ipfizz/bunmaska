@@ -414,7 +414,7 @@ describe('WebContents <-> ipcMain auto-wiring', () => {
       kind: 'reply',
       id: 1,
       ok: false,
-      error: 'nope',
+      error: 'Error: nope',
     });
   });
 
