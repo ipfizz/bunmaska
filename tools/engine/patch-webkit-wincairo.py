@@ -141,6 +141,37 @@ def patch_thread_local_export(header: Path) -> None:
         print(f"  skipped: {header.name}: no dllexport thread_local s_count (fixed upstream or older)")
 
 
+OPENSSL_TO_STRING = """#if OS(WINDOWS)
+static String toString(const ASN1_STRING* name)
+{
+    unsigned char* data { nullptr };
+    auto length = ASN1_STRING_to_UTF8(&data, name);
+    if (length <= 0)
+        return String();
+
+    String result({ byteCast<Latin1Character>(data), static_cast<size_t>(length) });
+    OPENSSL_free(data);
+    return result;
+}
+#endif
+
+"""
+OPENSSL_ANCHOR = "static String getSubjectEntry(const X509* x509, int nid)"
+
+
+def patch_openssl_to_string(source: Path) -> None:
+    """The 2.54 branch lost the Windows-only ASN1_STRING toString its callers use (WPE never builds
+    this curl file); restore WebKit trunk's helper verbatim."""
+    text = source.read_text(encoding="utf-8")
+    if "static String toString(const ASN1_STRING*" in text:
+        print(f"  already present: {source.name}: toString(ASN1_STRING)")
+    elif OPENSSL_ANCHOR in text:
+        source.write_text(text.replace(OPENSSL_ANCHOR, OPENSSL_TO_STRING + OPENSSL_ANCHOR, 1), encoding="utf-8")
+        print(f"  patched: {source.name}: restored toString(ASN1_STRING)")
+    else:
+        print(f"  skipped: {source.name}: anchor not found")
+
+
 def main(webkit: Path) -> None:
     gen = webkit / "Source/WebKit/Scripts/generate-serializers.py"
     cml = webkit / "Source/WebKit/CMakeLists.txt"
@@ -150,6 +181,7 @@ def main(webkit: Path) -> None:
             raise SystemExit(f"FATAL: {p} not found; is this a WebKit checkout?")
     patch_debug_info(opts)
     patch_thread_local_export(webkit / "Source/WebCore/dom/ScriptDisallowedScope.h")
+    patch_openssl_to_string(webkit / "Source/WebCore/platform/network/curl/OpenSSLHelper.cpp")
     patch_generator(gen)
     patch_cmake(cml)
 
