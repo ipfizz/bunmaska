@@ -73,7 +73,7 @@ export const showMessageBox = (spec: MessageBoxSpec, owner: bigint): number => {
   const id = loadUser32().symbols.MessageBoxW(
     owner,
     wstr(text),
-    wstr(''),
+    wstr(spec.title ?? ''),
     messageBoxUType(spec) | modality,
   );
   return messageBoxResponse(spec, id);

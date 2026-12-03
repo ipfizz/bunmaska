@@ -193,7 +193,7 @@ Open, save, message and error dialogs work on all three, in both Electron forms:
 - **Linux:** a window passed first is accepted but ignored: the dialog opens as a separate window.
 - **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. It is modal to the window passed first, as in Electron, else to the app's active window, so the page can't open a second dialog while one is up. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
 - **Linux:** file dialogs take `title` and `buttonLabel`. `showHiddenFiles` is GTK's own Ctrl+H toggle, and a message box shows no title or checkbox, because GTK's alert dialog has neither; `checkboxChecked` comes back as you passed it. `signal` closes any message box.
-- **Windows:** `title`, `buttonLabel`, `showHiddenFiles` and the message box checkbox are accepted but not shown yet; on macOS they work.
+- **Windows:** `title`, `showHiddenFiles`, `promptToCreate` and `dontAddToRecent` work. `buttonLabel` and the message box checkbox are accepted but not shown, because the legacy dialogs Bunmaska drives have neither; `checkboxChecked` comes back as you passed it.
 - **Linux:** a message box's `type` (`info`, `warning`, `error` and so on) has no effect, because GTK's alert dialog has no severity icon.
 - **Windows:** message boxes can only show Windows' standard buttons, so your labels are replaced.
   - One button shows OK.

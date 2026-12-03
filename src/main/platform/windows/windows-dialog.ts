@@ -18,8 +18,11 @@ const OFN_NOCHANGEDIR = 0x8;
 const OFN_OVERWRITEPROMPT = 0x2;
 const OFN_PATHMUSTEXIST = 0x800;
 const OFN_FILEMUSTEXIST = 0x1000;
+const OFN_CREATEPROMPT = 0x2000;
 const OFN_ALLOWMULTISELECT = 0x200;
 const OFN_EXPLORER = 0x80000;
+const OFN_DONTADDTORECENT = 0x02000000;
+const OFN_FORCESHOWHIDDEN = 0x10000000;
 
 // BROWSEINFOW flags.
 const BIF_RETURNONLYFSDIRS = 0x1;
@@ -33,6 +36,7 @@ const OFN_FILTER_INDEX_OFFSET = 44; // nFilterIndex
 const OFN_FILE_OFFSET = 48; // lpstrFile (output buffer)
 const OFN_MAX_FILE_OFFSET = 56; // nMaxFile (in WCHARs)
 const OFN_INITIAL_DIR_OFFSET = 80; // lpstrInitialDir
+const OFN_TITLE_OFFSET = 88; // lpstrTitle
 const OFN_FLAGS_OFFSET = 96; // Flags
 const OFN_DEF_EXT_OFFSET = 104; // lpstrDefExt
 /** `sizeof(BROWSEINFOW)` (x64) and the field offsets used below. */
@@ -99,6 +103,8 @@ export type FileDialogRequest = {
   /** The window the dialog is modal to; `0n` for none. */
   readonly owner: bigint;
   readonly flags: number;
+  /** `''` keeps Windows' own "Open" or "Save As". */
+  readonly title: string;
   /** Without dots; the first is appended to a name typed without an extension, as in Electron. */
   readonly extensions: ReadonlyArray<string>;
   readonly defaultName: string;
@@ -133,6 +139,9 @@ export const openFileName = (request: FileDialogRequest): OpenFileName => {
   view.setUint32(OFN_MAX_FILE_OFFSET, fileWchars, true);
   if (request.initialDir.length > 0) {
     pointTo(OFN_INITIAL_DIR_OFFSET, wstr(request.initialDir));
+  }
+  if (request.title.length > 0) {
+    pointTo(OFN_TITLE_OFFSET, wstr(request.title));
   }
   view.setUint32(OFN_FLAGS_OFFSET, request.flags, true);
   const [defaultExtension] = request.extensions;
@@ -184,8 +193,8 @@ const dialogOwner = (parentWindow: bigint | undefined): bigint =>
     : loadUser32().symbols.GetActiveWindow();
 
 /** Show the legacy folder picker, returning the chosen directory or `[]` on cancel. */
-const runFolderDialog = (owner: bigint): string[] => {
-  const titleBuffer = wstr('Select Folder');
+const runFolderDialog = (owner: bigint, title: string): string[] => {
+  const titleBuffer = wstr(title.length > 0 ? title : 'Select Folder');
   const displayBuffer = new Uint8Array(MAX_PATH_WCHARS * 2);
   const bi = new Uint8Array(BI_SIZE);
   const view = new DataView(bi.buffer);
@@ -207,22 +216,31 @@ const runFolderDialog = (owner: bigint): string[] => {
   return [fromWide(pathBuffer)];
 };
 
+/** The flags both file dialogs take from Electron's shared properties. */
+const panelFlags = (spec: OpenDialogSpec | SaveDialogSpec): number =>
+  OFN_EXPLORER |
+  OFN_PATHMUSTEXIST |
+  OFN_HIDEREADONLY |
+  OFN_NOCHANGEDIR |
+  (spec.showHiddenFiles === true ? OFN_FORCESHOWHIDDEN : 0) |
+  (spec.dontAddToRecent === true ? OFN_DONTADDTORECENT : 0);
+
+/** The open dialog's flags; `promptToCreate` asks before taking a name that does not exist. */
+export const openDialogFlags = (spec: OpenDialogSpec): number =>
+  panelFlags(spec) |
+  (spec.promptToCreate === true ? OFN_CREATEPROMPT : OFN_FILEMUSTEXIST) |
+  (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
+
 const showOpenDialog = (spec: OpenDialogSpec): string[] => {
   // Electron: an open dialog cannot pick both on Windows, so openDirectory wins.
   if (spec.canChooseDirectories) {
     // ponytail: ignores defaultPath; BFFM_SETSELECTION adds it
-    return runFolderDialog(dialogOwner(spec.parentWindow));
+    return runFolderDialog(dialogOwner(spec.parentWindow), spec.title ?? '');
   }
-  const flags =
-    OFN_EXPLORER |
-    OFN_FILEMUSTEXIST |
-    OFN_PATHMUSTEXIST |
-    OFN_HIDEREADONLY |
-    OFN_NOCHANGEDIR |
-    (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
   return runFileDialog((ofn) => loadComdlg32().symbols.GetOpenFileNameW(ofn), {
     owner: dialogOwner(spec.parentWindow),
-    flags,
+    flags: openDialogFlags(spec),
+    title: spec.title ?? '',
     extensions: spec.extensions,
     defaultName: '',
     initialDir: initialDirectory(spec.defaultPath),
@@ -230,11 +248,10 @@ const showOpenDialog = (spec: OpenDialogSpec): string[] => {
 };
 
 const showSaveDialog = (spec: SaveDialogSpec): string => {
-  const flags =
-    OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
   const [path] = runFileDialog((ofn) => loadComdlg32().symbols.GetSaveFileNameW(ofn), {
     owner: dialogOwner(spec.parentWindow),
-    flags,
+    flags: panelFlags(spec) | OFN_OVERWRITEPROMPT,
+    title: spec.title ?? '',
     extensions: spec.extensions,
     defaultName: spec.defaultName,
     initialDir: '',
@@ -244,9 +261,10 @@ const showSaveDialog = (spec: SaveDialogSpec): string => {
 
 // Every Windows dialog runs its own modal loop, so Electron's *Sync forms are the same calls.
 export const windowsDialogBackend: DialogBackend = {
+  // MessageBoxW has no checkbox, so it answers the state passed in, as Linux does.
   showMessageBox: (spec) => ({
     response: showMessageBox(spec, dialogOwner(spec.parentWindow)),
-    checkboxChecked: false,
+    checkboxChecked: spec.checkboxChecked === true,
   }),
   showOpenDialog,
   showSaveDialog,

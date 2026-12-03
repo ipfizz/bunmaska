@@ -4,10 +4,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FFIError } from '../../../../../src/common/errors';
+import { openDialogSpec } from '../../../../../src/main/api/dialog-options';
 import {
   buildFileFilter,
   type FileDialogRequest,
   initialDirectory,
+  openDialogFlags,
   openFileName,
   parseSelectedPaths,
   readFileDialogResult,
@@ -95,6 +97,7 @@ describe('openFileName', () => {
   const request: FileDialogRequest = {
     owner: 0x1234n,
     flags: 0,
+    title: 'Export report',
     extensions: ['json', 'csv'],
     defaultName: 'report',
     initialDir: '',
@@ -117,6 +120,12 @@ describe('openFileName', () => {
     expect(dialog.keepAlive.length).toBeGreaterThan(0);
   });
 
+  test("shows Electron's title as lpstrTitle (offset 88)", () => {
+    const dialog = openFileName(request);
+    expect(stringAt(dialog.ofn, 88)).toBe('Export report');
+    expect(dialog.keepAlive.length).toBeGreaterThan(0);
+  });
+
   test('puts the owner window at hwndOwner (offset 8), which the dialog disables while open', () => {
     const { ofn } = openFileName(request);
     expect(new DataView(ofn.buffer).getBigUint64(8, true)).toBe(0x1234n);
@@ -128,10 +137,23 @@ describe('openFileName', () => {
   });
 });
 
+describe('openDialogFlags', () => {
+  const OFN_FILEMUSTEXIST = 0x1000;
+  const OFN_CREATEPROMPT = 0x2000;
+
+  test('promptToCreate asks before taking a name that does not exist, instead of refusing it', () => {
+    const flags = openDialogFlags(openDialogSpec({ properties: ['openFile', 'promptToCreate'] }));
+    expect(flags & (OFN_FILEMUSTEXIST | OFN_CREATEPROMPT)).toBe(OFN_CREATEPROMPT);
+    const plain = openDialogFlags(openDialogSpec({ properties: ['openFile'] }));
+    expect(plain & (OFN_FILEMUSTEXIST | OFN_CREATEPROMPT)).toBe(OFN_FILEMUSTEXIST);
+  });
+});
+
 describe('runFileDialog', () => {
   const request: FileDialogRequest = {
     owner: 0n,
     flags: 0,
+    title: '',
     extensions: [],
     defaultName: '',
     initialDir: '',
