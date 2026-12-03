@@ -55,8 +55,30 @@ describe('acceleratorToHotkey', () => {
     });
   });
 
-  test('Plus maps to VK_OEM_PLUS', () => {
-    expect(acceleratorToHotkey('CmdOrCtrl+Plus')?.vk).toBe(0xbb);
+  test("Plus is Shift plus the =/+ key, as in Electron and Bunmaska's macOS", () => {
+    expect(acceleratorToHotkey('CmdOrCtrl+Plus')).toEqual({
+      vk: 0xbb,
+      modifiers: MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+    });
+  });
+
+  test("a character typed with Shift registers its key with Shift, by Electron's US mapping", () => {
+    expect(acceleratorToHotkey('Alt+!')).toEqual({
+      vk: 0x31,
+      modifiers: MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+    });
+    expect(acceleratorToHotkey('CmdOrCtrl+Shift+?')).toEqual({
+      vk: 0xbf,
+      modifiers: MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+    });
+    expect(acceleratorToHotkey(')')?.vk).toBe(0x30);
+  });
+
+  test('maps PrintScreen and the lock keys, which Electron accepts as key codes', () => {
+    const vks = ['PrintScreen', 'Capslock', 'Numlock', 'Scrolllock'].map(
+      (key) => acceleratorToHotkey(key)?.vk,
+    );
+    expect(vks).toEqual([0x2c, 0x14, 0x90, 0x91]);
   });
 
   test('maps the numeric keypad and Insert to their own virtual keys, not the top row', () => {

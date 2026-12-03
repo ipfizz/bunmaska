@@ -252,7 +252,7 @@ Loading an image (from a path, a buffer or a data URL), encoding it as PNG or JP
 System-wide shortcuts that fire even when your app is not focused.
 
 - **macOS:** works, even when the app is not packaged.
-- **Windows:** works.
+- **Windows:** works, `PrintScreen` and the lock keys included. A character typed with Shift (`!`, `?`, `Plus`) registers as Shift plus its key on a US keyboard, as in Electron.
 - **Linux:** works under X11 only. Linux desktops run on one of two display systems, X11 or Wayland, and Ubuntu and Fedora default to Wayland. Under Wayland, `isSupported()` is `false`, `register` returns `false` and nothing is grabbed, even through XWayland. Supporting Wayland means asking the desktop for permission through its global-shortcuts portal, which Bunmaska doesn't do yet. Check the return value of `register` and offer an in-app shortcut as a fallback. Under X11, shortcuts fire regardless of NumLock and CapsLock.
 - **Every OS:** media and volume keys (`MediaPlayPause`, `VolumeUp` and friends) parse. Windows (`RegisterHotKey` media VKs) and Linux X11 (`XF86Audio*` keysyms) can grab them. Carbon cannot grab those NX_SYSDEFINED keys, so `register` returns `false` for them on macOS. The numpad keys and `Insert` work. An accelerator that can't be parsed makes `register` return `false` instead of throwing.
 

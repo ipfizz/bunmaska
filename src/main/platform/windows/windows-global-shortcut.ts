@@ -32,8 +32,11 @@ const NAMED_VK = new Map<string, number>([
   ['End', 0x23],
   ['PageUp', 0x21],
   ['PageDown', 0x22],
-  ['Plus', 0xbb], // VK_OEM_PLUS
   ['Insert', 0x2d],
+  ['PrintScreen', 0x2c],
+  ['Capslock', 0x14],
+  ['Numlock', 0x90],
+  ['Scrolllock', 0x91],
   ['nummult', 0x6a],
   ['numadd', 0x6b],
   ['numsub', 0x6d],
@@ -62,6 +65,23 @@ const PUNCTUATION_VK = new Map<string, number>([
   ['.', 0xbe],
   ['/', 0xbf],
   ['`', 0xc0],
+]);
+
+/** Electron's fixed US mapping (keyboard_util.cc): a character typed with Shift, by its key's VK. */
+const SHIFTED_VK = new Map<string, number>([
+  [')', 0x30],
+  ...[...'!@#$%^&*('].map((char, index): [string, number] => [char, 0x31 + index]),
+  ['_', 0xbd],
+  ['Plus', 0xbb],
+  ['{', 0xdb],
+  ['}', 0xdd],
+  ['|', 0xdc],
+  [':', 0xba],
+  ['"', 0xde],
+  ['<', 0xbc],
+  ['>', 0xbe],
+  ['?', 0xbf],
+  ['~', 0xc0],
 ]);
 
 const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
@@ -95,7 +115,8 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   if (parsed === undefined) {
     return undefined;
   }
-  const vk = keyToVirtualKey(parsed.key);
+  const shifted = SHIFTED_VK.get(parsed.key);
+  const vk = shifted ?? keyToVirtualKey(parsed.key);
   if (vk === undefined) {
     return undefined;
   }
@@ -106,7 +127,7 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   if (parsed.alt) {
     modifiers |= MOD_ALT;
   }
-  if (parsed.shift) {
+  if (parsed.shift || shifted !== undefined) {
     modifiers |= MOD_SHIFT;
   }
   if (parsed.super || parsed.meta) {
