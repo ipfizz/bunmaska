@@ -76,7 +76,7 @@ powerMonitor.on('unlock-screen', () => {
 
 ### Event: 'on-ac'
 
-Emitted when the machine starts running on AC power. On Windows this is `PBT_APMPOWERSTATUSCHANGE` and on macOS IOKit's limited-power notification. Linux reads sysfs every two seconds while an `on-ac` or `on-battery` listener is attached. It is emitted only on a change, not for the state at startup.
+Emitted when the machine starts running on AC power. On Windows this is `PBT_APMPOWERSTATUSCHANGE`, which Windows also repeats as the charge changes (a repeat fires nothing), and on macOS IOKit's limited-power notification. Linux reads sysfs every two seconds while an `on-ac` or `on-battery` listener is attached. It is emitted only on a change, not for the state at startup.
 
 ### Event: 'on-battery'
 

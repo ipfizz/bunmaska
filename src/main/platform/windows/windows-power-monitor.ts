@@ -1,6 +1,7 @@
 import { ptr, read } from 'bun:ffi';
 import { createLogger } from '../../../common/logger';
 import { idleStateFrom } from '../idle-state';
+import { createPowerSourceLatch } from '../power-source';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import { loadWtsapi32, NOTIFY_FOR_THIS_SESSION } from './win32-wts-ffi';
@@ -26,36 +27,37 @@ const AC_LINE_OFFLINE = 0;
 const WTS_SESSION_LOCK = 0x7;
 const WTS_SESSION_UNLOCK = 0x8;
 
-/** Route a power/session message (`wParam` is the event code) to its handler. */
-export const dispatchPowerMessage = (
+/**
+ * Routes a power/session message (`wParam` is the event code) to its handler. The power source
+ * is read now as the first reading: PBT_APMPOWERSTATUSCHANGE also repeats at battery-level steps.
+ */
+export const powerMessageDispatcher = (
   handlers: PowerEventHandlers,
-  message: number,
-  wParam: number,
   onBattery: () => boolean = windowsIsOnBatteryPower,
-): void => {
-  if (message === WM_POWERBROADCAST) {
-    if (wParam === PBT_APMSUSPEND) {
-      handlers.onSuspend();
-    } else if (wParam === PBT_APMRESUMEAUTOMATIC) {
-      handlers.onResume();
-    } else if (wParam === PBT_APMPOWERSTATUSCHANGE) {
-      if (onBattery()) {
-        handlers.onBattery?.();
-      } else {
-        handlers.onAc?.();
+): ((message: number, wParam: number) => void) => {
+  const powerSource = createPowerSourceLatch();
+  powerSource.report(onBattery(), handlers);
+  return (message, wParam) => {
+    if (message === WM_POWERBROADCAST) {
+      if (wParam === PBT_APMSUSPEND) {
+        handlers.onSuspend();
+      } else if (wParam === PBT_APMRESUMEAUTOMATIC) {
+        handlers.onResume();
+      } else if (wParam === PBT_APMPOWERSTATUSCHANGE) {
+        powerSource.report(onBattery(), handlers);
+      }
+      return;
+    }
+    if (message === WM_WTSSESSION_CHANGE) {
+      if (wParam === WTS_SESSION_LOCK) {
+        locked = true;
+        handlers.onLockScreen();
+      } else if (wParam === WTS_SESSION_UNLOCK) {
+        locked = false;
+        handlers.onUnlockScreen();
       }
     }
-    return;
-  }
-  if (message === WM_WTSSESSION_CHANGE) {
-    if (wParam === WTS_SESSION_LOCK) {
-      locked = true;
-      handlers.onLockScreen();
-    } else if (wParam === WTS_SESSION_UNLOCK) {
-      locked = false;
-      handlers.onUnlockScreen();
-    }
-  }
+  };
 };
 
 /** Unsigned 32-bit tick delta, wrapping every ~49 days. Pure. */
@@ -98,9 +100,8 @@ export const observePowerEvents = (handlers: PowerEventHandlers): void => {
   if (observerWindow !== undefined) {
     return;
   }
-  observerWindow = createMessageWindow((message, wParam) =>
-    dispatchPowerMessage(handlers, message, Number(wParam)),
-  );
+  const dispatch = powerMessageDispatcher(handlers);
+  observerWindow = createMessageWindow((message, wParam) => dispatch(message, Number(wParam)));
   let registered = false;
   try {
     registered =

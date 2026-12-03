@@ -4,7 +4,7 @@ import { startPowerMonitorObserving } from '../../../src/main/api/power-monitor'
 import { loadUser32 } from '../../../src/main/platform/windows/win32-ffi';
 import { createMessageWindow } from '../../../src/main/platform/windows/windows-message-window';
 import {
-  dispatchPowerMessage,
+  powerMessageDispatcher,
   WM_POWERBROADCAST,
   WM_WTSSESSION_CHANGE,
 } from '../../../src/main/platform/windows/windows-power-monitor';
@@ -33,9 +33,8 @@ describe.skipIf(currentPlatform() !== 'windows')(
         onLockScreen: () => events.push('lock'),
         onUnlockScreen: () => events.push('unlock'),
       };
-      const win = createMessageWindow((message, wParam) =>
-        dispatchPowerMessage(handlers, message, Number(wParam)),
-      );
+      const dispatch = powerMessageDispatcher(handlers);
+      const win = createMessageWindow((message, wParam) => dispatch(message, Number(wParam)));
       const drain = createWindowsDrain();
       const user32 = loadUser32().symbols;
       try {
