@@ -57,10 +57,25 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun run build
 
+      # The site shows package.json's version: deploying it before npm has that version
+      # sends readers to an install that fails. Re-run this workflow after the publish.
+      - name: Check npm has the version the site shows
+        id: npm
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        working-directory: .
+        run: |
+          VERSION=$(jq -r .version package.json)
+          if curl -sfo /dev/null "https://registry.npmjs.org/bunmaska/$VERSION"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::npm has no bunmaska@$VERSION yet, so the site is not deployed."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # Run wrangler via bunx (the wrangler-action's npm install is flaky on Bun),
-      # pinned exactly because the deploy token is in its env.
+      # pinned exactly because the deploy token is in its env. Production is main only.
       - name: Deploy to Cloudflare Pages
-        if: github.event_name != 'pull_request'
+        if: steps.npm.outputs.published == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -69,7 +84,7 @@ jobs:
       # Only URLs whose source changed: pinging the whole sitemap on every deploy
       # is IndexNow's documented anti-pattern. The key file lives in public/.
       - name: Ping IndexNow with the URLs whose source changed
-        if: github.event_name != 'pull_request'
+        if: steps.npm.outputs.published == 'true'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
