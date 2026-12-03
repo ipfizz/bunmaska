@@ -4,6 +4,10 @@ import { dlopenLinux } from './glib-ffi';
 
 const LIBGTK_PATH = 'libgtk-4.so.1';
 
+/** `gboolean` values. */
+export const GTK_TRUE = 1;
+export const GTK_FALSE = 0;
+
 export const GTK_FFI_SYMBOLS = {
   gtk_init_check: {
     args: [],
