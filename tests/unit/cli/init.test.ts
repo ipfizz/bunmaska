@@ -76,6 +76,12 @@ describe('initTemplateFiles', () => {
   test('gitignore covers the dev window-state scratch file', () => {
     expect((byPath.get('.gitignore') ?? '').split('\n')).toContain(DEV_STATE_FILE);
   });
+
+  test('gitignore keeps the update-signing private key out of git, but not the public key', () => {
+    const lines = (byPath.get('.gitignore') ?? '').split('\n');
+    expect(lines).toContain('update-signing-key.pem');
+    expect(lines).not.toContain('*.pem');
+  });
 });
 
 describe('scaffoldProject', () => {

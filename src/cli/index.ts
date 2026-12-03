@@ -2,7 +2,7 @@
 
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import {
   type BunmaskaConfig,
   CONFIG_FILE_NAMES,
@@ -12,7 +12,7 @@ import {
 import { classifyPin, parseEngineId } from '../common/engine-id';
 import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
-import { assertSafeBundleName } from '../common/manifest';
+import { assertSafeBundleName, slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
 import { buildLinuxApp, resolveBuildEngineId } from './build-linux';
 import { debMaintainer } from './deb';
@@ -37,7 +37,13 @@ import { buildRenderer } from './renderer-build';
 import { runEngine } from './engine-command';
 import { runDoctor } from './engine-doctor';
 import { linkApp } from '../common/engine-links';
-import { blinkPinProblem, engineDir, enginesPath, isInstalled } from '../common/engine-store';
+import {
+  blinkPinProblem,
+  bunmaskaHome,
+  engineDir,
+  enginesPath,
+  isInstalled,
+} from '../common/engine-store';
 import { runInit } from './init';
 import { runKeygen } from './keygen';
 import { notarizeApp } from './notarize';
@@ -64,7 +70,9 @@ Usage:
                                          to the config's "entry")
   bunmaska engine <subcommand>           Manage the store of pinned web engines
   bunmaska keygen [--out <dir>]          Generate the Ed25519 update-signing key
-                                         pair (private + public .pem)
+                                         pair: the public .pem here, the private
+                                         one in ~/.bunmaska/keys/<project>
+                                         (both in <dir> with --out)
   bunmaska doctor [dir]                  Report runtime, store, and the engine pin
   bunmaska --help                        Show this help
   bunmaska --version                     Print the Bunmaska version
@@ -598,8 +606,15 @@ const runCommand = async (command: Command, deps: DispatchDeps): Promise<number>
       return await runBuild(command, deps);
     case 'engine':
       return await runEngine(command.sub, engineCommandDeps());
-    case 'keygen':
-      return runKeygen(command.out ?? process.cwd(), { out, err });
+    case 'keygen': {
+      if (command.out !== undefined) {
+        return runKeygen(command.out, { out, err });
+      }
+      // A key written into the project is one `git add -A` from public: keep it per user.
+      const project = readAppPackage()['name'];
+      const slug = slugifyName(typeof project === 'string' ? project : basename(process.cwd()));
+      return runKeygen(process.cwd(), { out, err }, join(bunmaskaHome(), 'keys', slug));
+    }
     case 'doctor':
       return await runDoctor(command.target, engineCommandDeps());
     case 'error':

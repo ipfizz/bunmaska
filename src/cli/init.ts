@@ -160,6 +160,7 @@ dist/
 *.tar.zst
 *.deb
 *.log
+update-signing-key.pem
 ${DEV_STATE_FILE}
 `;
 

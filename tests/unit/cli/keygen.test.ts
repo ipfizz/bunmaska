@@ -10,8 +10,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { dispatch } from '../../../src/cli/index';
 import { PRIVATE_KEY_FILE, PUBLIC_KEY_FILE, runKeygen } from '../../../src/cli/keygen';
 import { signArtifact, verifyArtifact } from '../../../src/common/signature';
+import { captureStdio } from '../../helpers/capture-stdio';
+
+const originalCwd = process.cwd();
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -85,4 +89,32 @@ test('creates the output directory when it does not exist', () => {
   const code = runKeygen(nested, { out: () => undefined, err: () => undefined });
   expect(code).toBe(0);
   expect(existsSync(join(nested, PRIVATE_KEY_FILE))).toBe(true);
+});
+
+describe('bunmaska keygen without --out', () => {
+  test('keeps the private key in the user key dir, outside the project; the public one stays', async () => {
+    const project = makeTmpDir();
+    const home = makeTmpDir();
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: '@acme/notes' }));
+    const savedHome = process.env['BUNMASKA_HOME'];
+    process.env['BUNMASKA_HOME'] = home;
+    process.chdir(project);
+    try {
+      const streams = await captureStdio(async () => {
+        expect(await dispatch({ kind: 'keygen' })).toBe(0);
+      });
+      const privatePath = join(home, 'keys', 'acme-notes', PRIVATE_KEY_FILE);
+      expect(readdirSync(project).sort()).toEqual(['package.json', PUBLIC_KEY_FILE]);
+      expect(existsSync(privatePath)).toBe(true);
+      expect(streams.out.join('')).toContain(`--update-key ${privatePath}`);
+      expect(streams.out.join('').toLowerCase()).toContain('out of git');
+    } finally {
+      process.chdir(originalCwd);
+      if (savedHome === undefined) {
+        delete process.env['BUNMASKA_HOME'];
+      } else {
+        process.env['BUNMASKA_HOME'] = savedHome;
+      }
+    }
+  });
 });

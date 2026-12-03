@@ -16,11 +16,12 @@ export const BUNDLED_ENGINE_DIRNAME = 'webkit';
 
 export type StoreEnv = Record<string, string | undefined>;
 
-const defaultHome = (env: StoreEnv): string =>
+/** `~/.bunmaska`: the engine store's parent, and where keygen keeps private keys. */
+export const bunmaskaHome = (env: StoreEnv = process.env): string =>
   env['BUNMASKA_HOME'] ?? join(env['HOME'] ?? env['USERPROFILE'] ?? homedir(), '.bunmaska');
 
 export const enginesPath = (env: StoreEnv = process.env): string =>
-  env['BUNMASKA_ENGINES_PATH'] ?? join(defaultHome(env), 'webkit');
+  env['BUNMASKA_ENGINES_PATH'] ?? join(bunmaskaHome(env), 'webkit');
 
 /**
  * Reject an id that is not one contained dir segment under `root`, or that no app could pin.
