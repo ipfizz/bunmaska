@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PRELOAD_BUNDLE_MARKER, type PreloadBundler } from '../../../../src/common/preload-bundle';
 import { ELECTRON_COMPAT_VERSION } from '../../../../src/common/version';
+import { app } from '../../../../src/main/api/app';
 import { loadPreloadScript } from '../../../../src/main/api/preload';
+import { appEnvironmentAt } from '../../../helpers/app-env';
 
 const tmpPreload = (contents: string, name = 'preload.js'): string => {
   const dir = mkdtempSync(join(tmpdir(), 'bunmaska-preload-'));
@@ -72,5 +74,31 @@ describe('loadPreloadScript', () => {
 
   test('throws naming the path when the preload cannot be read', () => {
     expect(() => loadPreloadScript('/no/such/preload.js')).toThrow(/preload/);
+  });
+});
+
+describe('loadPreloadScript in a packaged layout', () => {
+  test("reads a compiled app's import.meta.dir preload from the files shipped beside it", () => {
+    const path = tmpPreload('');
+    app.setEnvironmentForTesting(appEnvironmentAt(dirname(path)));
+    try {
+      const bundler = recordingBundler('');
+      loadPreloadScript('/$bunfs/root/preload.js', bundler);
+      expect(bundler.bundled).toEqual([path]);
+    } finally {
+      app.resetForTesting();
+    }
+  });
+
+  test('names both the requested and the resolved path when the file is missing', () => {
+    const appPath = dirname(tmpPreload(''));
+    app.setEnvironmentForTesting(appEnvironmentAt(appPath));
+    try {
+      expect(() => loadPreloadScript('/$bunfs/root/missing.js')).toThrow(
+        `${join(appPath, 'missing.js')} (requested as /$bunfs/root/missing.js)`,
+      );
+    } finally {
+      app.resetForTesting();
+    }
   });
 });

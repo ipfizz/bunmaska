@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import {
   defaultPreloadBundler,
   isBundledPreload,
@@ -6,6 +5,8 @@ import {
   readPreloadSource,
 } from '../../common/preload-bundle';
 import { BUNMASKA_VERSION, ELECTRON_COMPAT_VERSION } from '../../common/version';
+import { app } from './app';
+import { resolveAppFile } from './app-environment';
 
 /** The `process` a sandboxed Electron preload sees; only Windows shares the page's world. */
 const sandboxedProcess = (): Record<string, unknown> => ({
@@ -36,7 +37,7 @@ export const loadPreloadScript = (
   if (preload === undefined) {
     return undefined;
   }
-  const absolutePath = resolve(preload);
-  const source = readPreloadSource(absolutePath);
+  const absolutePath = resolveAppFile(preload, app.getAppPath());
+  const source = readPreloadSource(absolutePath, preload);
   return wrapPreload(isBundledPreload(source) ? source : bundler.bundle(absolutePath));
 };

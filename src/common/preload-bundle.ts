@@ -8,14 +8,16 @@ import { InvalidArgumentError } from './errors';
 /** First line of every bundle: a preload file that starts with it is injected as-is. */
 export const PRELOAD_BUNDLE_MARKER = '// bunmaska: bundled preload\n';
 
-/** Read a preload file as UTF-8, naming the path on failure. */
-export const readPreloadSource = (absolutePath: string): string => {
+/** Read a preload file as UTF-8, naming the path (and the one the app passed) on failure. */
+export const readPreloadSource = (absolutePath: string, requested = absolutePath): string => {
   try {
     return readFileSync(absolutePath, 'utf8');
   } catch (cause) {
-    throw new InvalidArgumentError(`failed to read webPreferences.preload at ${absolutePath}`, {
-      cause,
-    });
+    const asked = requested === absolutePath ? '' : ` (requested as ${requested})`;
+    throw new InvalidArgumentError(
+      `failed to read webPreferences.preload at ${absolutePath}${asked}`,
+      { cause },
+    );
   }
 };
 

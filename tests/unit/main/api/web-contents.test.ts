@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app } from '../../../../src/main/api/app';
 import { ipcMain } from '../../../../src/main/api/ipc-main';
 import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
 import { setChildWindowOpenerForTesting } from '../../../../src/main/api/window-open';
@@ -7,6 +10,7 @@ import type {
   NativeNavigationEvent,
   NativeWebContents,
 } from '../../../../src/main/platform/native';
+import { appEnvironmentAt } from '../../../helpers/app-env';
 
 const makeFakeNative = (): {
   native: NativeWebContents;
@@ -97,6 +101,24 @@ describe('WebContents.loadFile', () => {
     expect(url).toContain('page%20%231.html');
     expect(url).not.toContain(' ');
     expect(url).not.toContain('#');
+  });
+
+  test('resolves a relative path against app.getAppPath(), not the working directory', () => {
+    const appPath = resolve('/opt/demo-app');
+    app.setEnvironmentForTesting(appEnvironmentAt(appPath));
+    try {
+      const loaded: string[] = [];
+      const { native } = makeFakeNative();
+      const wc = new WebContents({ ...native, loadURL: (url: string) => loaded.push(url) });
+      wc.loadFile('index.html');
+      wc.loadFile('/$bunfs/root/pages/about.html');
+      expect(loaded.map((url) => fileURLToPath(url))).toEqual([
+        join(appPath, 'index.html'),
+        join(appPath, 'pages', 'about.html'),
+      ]);
+    } finally {
+      app.resetForTesting();
+    }
   });
 
   test('appends hash and query options (Electron parity for hash-routed SPAs)', () => {

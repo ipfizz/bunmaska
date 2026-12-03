@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, posix } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { currentPlatform, type Platform } from '../../common/platform';
 import { findManifest, type Manifest, type ManifestReader, readManifest } from './app-metadata';
 import { normalizeLocale, parsePreferredLanguages } from './app-locale';
@@ -41,6 +41,21 @@ export type AppEnvironment = {
 
 /** A `bun build --compile` binary runs its entry from Bun's embedded filesystem. */
 const COMPILED_ENTRY = /^(?:\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/;
+
+/** The embedded folder a compiled entry runs from: its `import.meta.dir`. */
+const EMBEDDED_ROOT = /^(?:\/\$bunfs\/root|[A-Za-z]:[\\/]~BUN[\\/]root)(?=[\\/]|$)/;
+
+/**
+ * Electron's rule for a `loadFile` or preload path: a relative one resolves against the app's
+ * root. A compiled app's own embedded paths map onto the copy the build shipped beside it.
+ */
+export const resolveAppFile = (path: string, appPath: string): string => {
+  const embedded = EMBEDDED_ROOT.exec(path);
+  if (embedded !== null) {
+    return join(appPath, ...path.slice(embedded[0].length).split(/[\\/]/));
+  }
+  return resolve(appPath, path);
+};
 
 /** `$LANGUAGE`/`$LANG` only on Linux: macOS and Windows `Intl` follow the system, not the env. */
 const computePreferredLanguages = (deps: EnvironmentDeps, normalizedLocale: string): string[] => {

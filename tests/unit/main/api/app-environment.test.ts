@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { join, resolve } from 'node:path';
 import {
   type AppEnvironment,
   buildAppEnvironment,
   defaultAppEnvironment,
   type EnvironmentDeps,
+  resolveAppFile,
 } from '../../../../src/main/api/app-environment';
 
 /** Normalize host separators to POSIX so path comparisons match on any host. */
@@ -152,6 +154,31 @@ describe('buildAppEnvironment - passthrough', () => {
     });
     env.relaunch('/bin/app', ['--flag']);
     expect(calls).toEqual([['/bin/app', ['--flag']]]);
+  });
+});
+
+describe('resolveAppFile', () => {
+  const APP = resolve('/Applications/Demo.app/Contents/MacOS');
+
+  test('resolves a relative path against the app path, not the working directory', () => {
+    expect(resolveAppFile('index.html', APP)).toBe(join(APP, 'index.html'));
+    expect(resolveAppFile('pages/settings.html', APP)).toBe(join(APP, 'pages', 'settings.html'));
+  });
+
+  test('leaves an absolute path outside the app alone', () => {
+    const page = resolve('/Users/ada/page.html');
+    expect(resolveAppFile(page, APP)).toBe(page);
+  });
+
+  test("maps Bun's embedded filesystem (a compiled import.meta.dir) onto the shipped files", () => {
+    expect(resolveAppFile('/$bunfs/root/preload.js', APP)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile('/$bunfs/root/pages/a.html', APP)).toBe(join(APP, 'pages', 'a.html'));
+    expect(resolveAppFile('/$bunfs/root', APP)).toBe(APP);
+  });
+
+  test("maps Windows' embedded filesystem with either separator", () => {
+    expect(resolveAppFile('B:\\~BUN\\root\\preload.js', APP)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile('B:/~BUN/root/pages/a.html', APP)).toBe(join(APP, 'pages', 'a.html'));
   });
 });
 

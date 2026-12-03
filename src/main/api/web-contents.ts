@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from '../../common/errors';
 import { createLogger } from '../../common/logger';
@@ -10,6 +9,8 @@ import type {
   NativeInputEvent,
   NativeWebContents,
 } from '../platform/native';
+import { app } from './app';
+import { resolveAppFile } from './app-environment';
 import { ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
 import { type WindowOpenHandlerResult, windowOpenCallback } from './window-open';
@@ -122,9 +123,9 @@ export class WebContents extends EventEmitter {
     this.#native.loadURL(url);
   }
 
-  /** `filePath` is percent-encoded, so a fragment goes in `options.hash`, never in the path. */
+  /** Relative to `app.getAppPath()`; percent-encoded, so a fragment goes in `options.hash`. */
   loadFile(filePath: string, options?: LoadFileOptions): void {
-    const absolute = isAbsolute(filePath) ? filePath : resolve(filePath);
+    const absolute = resolveAppFile(filePath, app.getAppPath());
     if (absolute.startsWith('\\\\')) {
       log.warn(
         `loadFile: UNC paths (${absolute}) are not resolved by the WebKit file loader; ` +

@@ -27,6 +27,7 @@ import type {
   Rect,
   WindowEventType,
 } from '../../../../src/main/platform/native';
+import { appEnvironmentAt } from '../../../helpers/app-env';
 import { armInertObservers, inertMenuRealizer } from '../../../helpers/inert-observers';
 import { appExitCodes, installSafeAppExit } from '../../../helpers/safe-app-exit';
 import type { NativeMenuItemSpec } from '../../../../src/main/platform/services';
@@ -435,15 +436,11 @@ describe('BrowserWindow webPreferences.preload', () => {
     expect(runInjected(created[0]?.preloadScript)['ran']).toBe('renderer');
   });
 
-  test('resolves a relative preload path against the current working directory', () => {
+  test('resolves a relative preload path against app.getAppPath(), not the working directory', () => {
     writeFileSync(join(dir, 'relative-preload.js'), 'globalThis.ran = true;\n');
-    const cwd = process.cwd();
-    process.chdir(dir);
-    try {
-      new BrowserWindow({ webPreferences: { preload: 'relative-preload.js' } });
-    } finally {
-      process.chdir(cwd);
-    }
+    app.setEnvironmentForTesting(appEnvironmentAt(dir));
+
+    new BrowserWindow({ webPreferences: { preload: 'relative-preload.js' } });
 
     expect(runInjected(created[0]?.preloadScript)['ran']).toBe(true);
   });
