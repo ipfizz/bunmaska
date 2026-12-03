@@ -2,23 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow, WindowEventType } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 // Real GTK 4 under Xvfb, which has no window manager to grant focus or honour maximize.
 // Every close here is programmatic; the title-bar close-request path is not driven (ponytail:
 // needs gtk_window_close in gtk-ffi plus a way to reach the GtkWindow).
 
 const isLinux = process.platform === 'linux';
-
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
   test('resize event fires and preventable close vetoes then closes', async () => {

@@ -13,6 +13,7 @@ import { loadGMenuFFI, loadGtkMenuFFI } from '../../../src/main/platform/linux/g
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/gtk-pump';
 
 /**
  * Linux-only. The REAL verification of the GTK 4 menu backend against live
@@ -37,10 +38,6 @@ import type { NativeWindow } from '../../../src/main/platform/native';
 
 const isLinux = currentPlatform() === 'linux';
 const hasDisplay = isLinux && loadGtkFFI().symbols.gtk_init_check() !== 0;
-
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
 
 describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
   test('loadGMenuFFI / loadGtkMenuFFI resolve every menu symbol without throwing', () => {

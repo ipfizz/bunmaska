@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 /**
  * End-to-end proof that `webPreferences.preload` runs at document-start AFTER
@@ -19,17 +20,6 @@ import type { NativeWindow } from '../../../src/main/platform/native';
  */
 
 const isLinux = process.platform === 'linux';
-
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!isLinux)('Linux webPreferences.preload end-to-end', () => {
   test('user preload runs at document-start with the bridge already installed', async () => {

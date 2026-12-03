@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 /**
  * `WebContents.executeJavaScript` on a real WebKitGTK web view, through WebKitGTK's own
@@ -12,16 +13,6 @@ import type { NativeApplication, NativeWebContents } from '../../../src/main/pla
 const isLinux = process.platform === 'linux';
 
 /** Pump the run loop cooperatively for `ms` while yielding to Bun's loop. */
-const pump = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Pump until `predicate()` is true or the budget elapses. */
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
-
 describe.skipIf(!isLinux)('executeJavaScript over a real WebKitGTK webview', () => {
   test('expression, Promise, object round-trip, and throw all settle correctly', async () => {
     requireGtkDisplay();

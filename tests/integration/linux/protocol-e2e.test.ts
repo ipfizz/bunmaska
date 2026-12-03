@@ -3,19 +3,11 @@ import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 // Real WebKitGTK loads app:// pages from protocol.handle (CI: xvfb-run, software GL).
 
 const isLinux = process.platform === 'linux';
-
-const pump = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 const SERVED_HTML = '<html><body><h1 id=x>HELLO</h1></body></html>';
 

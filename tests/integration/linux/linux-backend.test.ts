@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 /**
  * Full Linux backend lifecycle + IPC round-trip against real GTK4 + WebKitGTK.
@@ -18,19 +19,6 @@ import type { NativeWindow } from '../../../src/main/platform/native';
  */
 
 const isLinux = process.platform === 'linux';
-
-/** Pump the run loop cooperatively for `ms` while yielding to Bun's loop. */
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-/** Pump until `predicate()` is true or the budget elapses. */
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!isLinux)('Linux backend end-to-end', () => {
   test('init + window + webview lifecycle and IPC round-trip', async () => {

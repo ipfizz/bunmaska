@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/gtk-pump';
 
 /**
  * Linux split-eval proof on real GTK4 + WebKitGTK 6.0: the PUBLIC
@@ -14,17 +15,6 @@ import type { NativeWindow } from '../../../src/main/platform/native';
  */
 
 const isLinux = process.platform === 'linux';
-
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!isLinux)('Linux split eval semantics', () => {
   test('page-world global is invisible to the isolated world (and vice versa)', async () => {
