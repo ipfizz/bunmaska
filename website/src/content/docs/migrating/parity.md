@@ -283,7 +283,7 @@ On every OS:
 - Return `undefined` and the request fails with a network error. There is no 404.
 - An Electron handler like `async (req) => new Response(...)` has to be rewritten, for example with `readFileSync`.
 
-`registerSchemesAsPrivileged` and per-session protocols are not implemented.
+`registerSchemesAsPrivileged` is accepted, so startup code runs, but the privileges are not applied (it logs a warning). Per-session protocols are not implemented.
 
 ### `screen`
 
@@ -336,7 +336,7 @@ On every OS:
 
 ### `session`
 
-There is one session, `session.defaultSession`. Partitions (`fromPartition`, `fromPath`) are not implemented.
+There is one session, `session.defaultSession`. `fromPartition('')` returns it; any other partition throws rather than share its cookies, and `fromPath` is not implemented. Reading `session.webRequest` throws too: WebKit has no request interception, so set a Content-Security-Policy with a `<meta>` tag instead.
 
 - **Every OS:** `setUserAgent` sets the User-Agent for windows created after the call. Use `webContents.setUserAgent` for a window that already exists. `getUserAgent()` returns `''` until you set one, where Electron returns the default.
 - **macOS and Linux:** `cookies.get`, `set` and `remove` work, matching cookies the way browsers do (RFC 6265).
@@ -465,11 +465,22 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`MenuItem` properties are read-only** after construction, except `checked`.
 - **`setWindowOpenHandler` `{ action: 'allow' }` opens a sibling `BrowserWindow`**, not a native child view, and only on macOS and Linux.
 
+## Accepted but ignored, or refused
+
+So that Electron startup code runs, a few calls are accepted and do nothing. Each logs one warning, the first time it is called:
+
+- `app.commandLine.appendSwitch` and `appendArgument`. They are Chromium switches; `hasSwitch` and `getSwitchValue` still read them back.
+- `app.disableHardwareAcceleration()`, `app.enableSandbox()` and `app.setAboutPanelOptions()`.
+- `crashReporter.start()`. The rest of `crashReporter` answers as if no crash ever happened.
+- `protocol.registerSchemesAsPrivileged()`.
+
+Hooks that would leave your app exposed or broken if they silently did nothing throw a `BunmaskaError` with code `ERR_NOT_SUPPORTED` instead: `session.webRequest`, `session.fromPartition()` with a named partition, and `app.setAsDefaultProtocolClient()`.
+
 ## Out of scope by design
 
 Bunmaska doesn't bundle Chromium, and these features are not planned. Most belong to Chromium itself. That's deliberate:
 
-`BaseWindow` / `BrowserView` / `WebContentsView` / `View` / `ImageView` (several views inside one window) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · `crashReporter` · `contentTracing` · `sharedTexture` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
+`BaseWindow` / `BrowserView` / `WebContentsView` / `View` / `ImageView` (several views inside one window) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · crash reports (`crashReporter` is accepted and does nothing) · `contentTracing` · `sharedTexture` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
 
 For two of them, Bun already has the replacement. Instead of `net`, use `fetch` in the main process. Instead of `utilityProcess`, use `Bun.spawn` or a `Worker`. Using one of these modules throws an error that says so, with the replacement when there is one.
 

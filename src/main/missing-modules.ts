@@ -5,7 +5,6 @@ import { notImplementedModule } from './module-list';
 export const BaseWindow = notImplementedModule('BaseWindow');
 export const BrowserView = notImplementedModule('BrowserView');
 export const contentTracing = notImplementedModule('contentTracing');
-export const crashReporter = notImplementedModule('crashReporter');
 export const desktopCapturer = notImplementedModule('desktopCapturer');
 export const ImageView = notImplementedModule('ImageView');
 export const inAppPurchase = notImplementedModule('inAppPurchase');

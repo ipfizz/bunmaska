@@ -57,6 +57,7 @@ export const IMPLEMENTED_MODULES = [
   'webContents',
   'ipcMain',
   'clipboard',
+  'crashReporter',
   'dialog',
   'globalShortcut',
   'Menu',

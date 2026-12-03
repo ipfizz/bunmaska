@@ -8,7 +8,7 @@ In Electron, `session` is the kitchen sink for cookies, cache, proxy, permission
 
 Process: Main
 
-The module exposes one object, `session`, whose only property is `defaultSession`. There is no constructor and no factory (`fromPartition` / `fromPath` are not implemented), so every window shares the one default session.
+The module exposes one object, `session`, with `defaultSession` and `fromPartition`. Every window shares the one default session.
 
 ```ts
 import { app, session } from 'bunmaska';
@@ -31,9 +31,19 @@ const ses = session.defaultSession;
 ses.setUserAgent('MyApp/1.0');
 ```
 
+## Methods
+
+### `session.fromPartition(partition[, options])`
+
+Returns the default session for `''`, as Electron does. Any other partition throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`: Bunmaska has one session, and handing back the default one would silently share its cookies and storage with a window that asked for its own.
+
 ## Class: Session
 
-A `Session` is not constructed directly - you reach it through `session.defaultSession`. It carries the cookie store, the User-Agent override, and the data-clearing call.
+A `Session` is not constructed directly - you reach it through `session.defaultSession`. It carries the cookie store, the User-Agent override, and the data-clearing call. It is an `EventEmitter`, as in Electron, though it emits no events yet.
+
+### `ses.webRequest` _Readonly_
+
+Reading it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. WebKit offers no request interception, and a filter or header hook that silently did nothing would leave the app exposed. For the common Content-Security-Policy header, use a `<meta http-equiv="Content-Security-Policy">` tag in your page instead.
 
 ### `ses.cookies` _Readonly_
 
@@ -49,7 +59,7 @@ const { cookies } = session.defaultSession;
 
 ## Class: Cookies
 
-Query and modify the session's cookies - Electron's `Cookies` subset, minus events and `flushStore`.
+Query and modify the session's cookies - Electron's `Cookies` subset. It is an `EventEmitter`, but the `changed` event never fires. `cookies.flushStore()` resolves at once, because WebKit writes cookies to disk itself.
 
 ### `cookies.get(filter)`
 
@@ -154,12 +164,12 @@ async function signOut() {
 
 The default session is deliberately minimal right now. Compared to Electron's `session` module, the following are **not** implemented:
 
-- **`session.fromPartition()` / `session.fromPath()`** - no partitioned or path-based sessions; there is only `defaultSession`. The `cache` option and `persist:` semantics don't exist.
+- **`session.fromPartition()` / `session.fromPath()`** - no partitioned or path-based sessions; there is only `defaultSession`, and a named partition throws (see above).
 - **`ses.clearStorageData(options)`** - the `origin` and `storages` scoping options reject with an `UnsupportedPlatformError`; only the unscoped clear exists. It works on macOS and Linux (full wipe) and Windows (cookies + fetch caches; local/IndexedDB clearing is a follow-up).
-- **Cookie extras** - `cookies.get`/`set`/`remove` exist (macOS/Linux; Windows rejects), but not the `changed` event, `flushStore()`, or set-details fields beyond the documented ones (`sameSite` cannot be set; macOS stores `lax`).
+- **Cookie extras** - `cookies.get`/`set`/`remove` exist (macOS/Linux; Windows rejects), but not the `changed` event or set-details fields beyond the documented ones (`sameSite` cannot be set; macOS stores `lax`).
 - **Cache (`ses.getCacheSize()`, `ses.clearCache()`)** - no granular cache inspection or HTTP-cache-only clear (use `clearStorageData()`, which clears everything on macOS and Linux and cookies + fetch caches on Windows).
 - **Proxy (`ses.setProxy()`, `ses.resolveProxy()`, `ses.forceReloadProxyConfig()`)** - no proxy configuration.
-- **Network interception (`ses.webRequest`, `ses.protocol`, `ses.fetch()`)** - no request interception, custom protocols, or main-process fetch.
+- **Network interception (`ses.webRequest`, `ses.protocol`, `ses.fetch()`)** - no request interception (`webRequest` throws), per-session protocols, or main-process fetch.
 - **Permissions (`ses.setPermissionRequestHandler()`, `ses.setPermissionCheckHandler()`, `ses.setDisplayMediaRequestHandler()`)** - no permission plumbing.
 - **Device access (`ses.setDevicePermissionHandler()`, `ses.setBluetoothPairingHandler()`, `select-hid-device` / `select-serial-port` / `select-usb-device` events)** - not present.
 - **Downloads (`ses.downloadURL()`, `ses.setDownloadPath()`, the `will-download` event)** - no download management.

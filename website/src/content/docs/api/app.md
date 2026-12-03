@@ -283,7 +283,11 @@ import { app } from 'bunmaska'
 app.showAboutPanel()
 ```
 
-Bunmaska does not implement `setAboutPanelOptions` - the panel uses platform defaults.
+### `app.setAboutPanelOptions(options)`
+
+* `options` Object - Electron's about panel options.
+
+Accepted so Electron startup code runs, but the panel can't be customized: it keeps the platform defaults. The first call logs a warning.
 
 ### `app.setBadgeCount([count])` _macOS_
 
@@ -352,6 +356,18 @@ import { app } from 'bunmaska'
 
 app.releaseSingleInstanceLock()
 ```
+
+### `app.disableHardwareAcceleration()`
+
+Does nothing: WebKit decides on GPU use itself. Accepted so Electron startup code runs; the first call logs a warning.
+
+### `app.enableSandbox()`
+
+Does nothing: pages never get Node in Bunmaska, which is what Electron's sandbox guarantees. The first call logs a warning.
+
+### `app.setAsDefaultProtocolClient(protocol[, path, args])`
+
+Throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. Bunmaska can't register your app as the handler of a URL scheme, and pretending to would leave deep links silently going nowhere.
 
 ## Events
 
@@ -488,6 +504,18 @@ app.applicationMenu = Menu.buildFromTemplate([
 ])
 ```
 
+### `app.commandLine` _Readonly_
+
+Electron's `CommandLine`: `appendSwitch(switch[, value])`, `appendArgument(value)`, `hasSwitch(switch)`, `getSwitchValue(switch)` and `removeSwitch(switch)`. It starts with the switches your app was launched with (`--name` or `--name=value`, up to a bare `--`), and reads back the ones you append. They are Chromium switches, so WebKit never sees them: the first `appendSwitch` or `appendArgument` logs a warning saying so.
+
+```ts
+import { app } from 'bunmaska'
+
+if (app.commandLine.hasSwitch('verbose')) {
+  console.log('launched with --verbose')
+}
+```
+
 ### `app.userAgentFallback`
 
 A `string` - the default User-Agent applied to new windows whose session has no explicit override. `''` means "use the platform WebKit default". A per-session `session.setUserAgent` takes precedence. Set this early in initialization.
@@ -521,16 +549,16 @@ Bunmaska implements the lifecycle, paths, metadata, locale, single-instance, and
 
 - **`app.focus()`** - no programmatic app/window focus from the `app` module.
 - **`app.getFileIcon()`** - no file-icon lookup.
-- **Protocol-client APIs** - `setAsDefaultProtocolClient`, `removeAsDefaultProtocolClient`, `isDefaultProtocolClient`, `getApplicationNameForProtocol`, `getApplicationInfoForProtocol` are all absent.
+- **Protocol-client APIs** - `setAsDefaultProtocolClient` throws (see above); `removeAsDefaultProtocolClient`, `isDefaultProtocolClient`, `getApplicationNameForProtocol`, `getApplicationInfoForProtocol` are absent.
 - **Recent-documents APIs** - `addRecentDocument`, `clearRecentDocuments`, `getRecentDocuments`.
-- **GPU / hardware APIs** - `disableHardwareAcceleration`, `isHardwareAccelerationEnabled`, `disableDomainBlockingFor3DAPIs`, `getGPUFeatureStatus`, `getGPUInfo`, `getAppMetrics`. (Bunmaska runs on system WebKit, not Chromium, so the `chrome://gpu`-shaped surface does not exist.)
+- **GPU / hardware APIs** - `isHardwareAccelerationEnabled`, `disableDomainBlockingFor3DAPIs`, `getGPUFeatureStatus`, `getGPUInfo`, `getAppMetrics`. (Bunmaska runs on system WebKit, not Chromium, so the `chrome://gpu`-shaped surface does not exist.)
 - **Networking** - `configureHostResolver`, `setProxy`, `resolveProxy`, `importCertificate`, `setClientCertRequestPasswordHandler`, `configureWebAuthn`.
 - **Login items** - `getLoginItemSettings` / `setLoginItemSettings`.
 - **Accessibility APIs** - `isAccessibilitySupportEnabled`, `setAccessibilitySupportEnabled`, `getAccessibilitySupportFeatures`, `setAccessibilitySupportFeatures`, and the `accessibilitySupportEnabled` property.
-- **`setAboutPanelOptions`** - `showAboutPanel` exists but the panel is not configurable; also `isEmojiPanelSupported` / `showEmojiPanel`.
+- **Emoji panel** - `isEmojiPanelSupported` / `showEmojiPanel`.
 - **macOS Handoff / user-activity APIs** - `setUserActivity`, `getCurrentActivityType`, `invalidateCurrentActivity`, `resignCurrentActivity`, `updateCurrentActivity`, and the related `continue-activity*` / `activity-was-continued` / `update-activity-state` events.
-- **macOS app-relocation / security APIs** - `isInApplicationsFolder`, `moveToApplicationsFolder`, `isSecureKeyboardEntryEnabled`, `setSecureKeyboardEntryEnabled`, `startAccessingSecurityScopedResource`, `enableSandbox`.
+- **macOS app-relocation / security APIs** - `isInApplicationsFolder`, `moveToApplicationsFolder`, `isSecureKeyboardEntryEnabled`, `setSecureKeyboardEntryEnabled`, `startAccessingSecurityScopedResource`.
 - **`getPath` names** - `recent` and `assets` are not supported.
-- **Properties** - `commandLine`, `runningUnderARM64Translation`, and `accessibilitySupportEnabled` are not exposed.
+- **Properties** - `runningUnderARM64Translation` and `accessibilitySupportEnabled` are not exposed.
 - **Windows taskbar/jump-list APIs** - `setUserTasks`, `getJumpListSettings`, `setJumpList`, `setAppUserModelId`, `setToastActivatorCLSID`, and the `toastActivatorCLSID` property. (Bunmaska runs on Windows, but these jump-list/taskbar extras are not wired on any platform yet.)
 - **Events** - many Electron `app` events are not emitted by this module, including `will-finish-launching`, `certificate-error`, `select-client-certificate`, `login`, `gpu-info-update`, `render-process-gone`, `child-process-gone`, `accessibility-support-changed`, `session-created`, and the macOS `did-become-active` / `did-resign-active` / `new-window-for-tab` events. `activate`, `open-url` and `open-file` are emitted on macOS only (Dock reopen and Apple events) - never on Linux or Windows. Other cross-cutting events that Electron raises on `app` (`browser-window-created`/`-focus`/`-blur`, `web-contents-created`) are reserved as listenable names but are emitted by the window/web-contents subsystems rather than by this module - consult those modules' docs for current coverage.

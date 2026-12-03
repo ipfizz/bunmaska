@@ -1,0 +1,65 @@
+import { BunmaskaError } from '../common/errors';
+import { createLogger } from '../common/logger';
+
+const log = createLogger('electron-compat');
+
+/**
+ * Electron members Bunmaska only shims. An `inert` one has nothing on WebKit to act on: it warns
+ * once and returns Electron's shape. An `unsupported` one throws, because a security or routing
+ * hook that silently did nothing would leave the app exposed or broken without a trace.
+ */
+const MEMBER_SHIMS = {
+  'app.commandLine.appendArgument': ['inert', 'Chromium arguments have no meaning on WebKit'],
+  'app.commandLine.appendSwitch': [
+    'inert',
+    'Chromium switches have no meaning on WebKit (hasSwitch still reads it back)',
+  ],
+  'app.disableHardwareAcceleration': ['inert', 'WebKit decides on GPU use itself'],
+  'app.enableSandbox': ['inert', "pages never get Node, as under Electron's sandbox"],
+  'app.setAboutPanelOptions': ['inert', 'the about panel cannot be customized'],
+  'crashReporter.start': ['inert', 'Bunmaska collects no crash reports'],
+  'protocol.registerSchemesAsPrivileged': [
+    'inert',
+    "custom schemes keep WebKit's default privileges",
+  ],
+  'app.setAsDefaultProtocolClient': [
+    'unsupported',
+    'Bunmaska cannot register the app as a URL scheme handler, so no link would reach it',
+  ],
+  'session.fromPartition': [
+    'unsupported',
+    'there is one session, session.defaultSession, and a partition must not share its cookies',
+  ],
+  'session.webRequest': [
+    'unsupported',
+    'WebKit has no request interception; set a Content-Security-Policy with a <meta> tag',
+  ],
+} as const;
+
+type Shims = typeof MEMBER_SHIMS;
+type MemberIn<Tier extends string> = {
+  [Member in keyof Shims]: Shims[Member][0] extends Tier ? Member : never;
+}[keyof Shims];
+
+const warned = new Set<string>();
+
+/** Logs once per member that the call had no effect. */
+export const warnInert = (member: MemberIn<'inert'>): void => {
+  if (warned.has(member)) {
+    return;
+  }
+  warned.add(member);
+  log.warn(`${member}() has no effect in Bunmaska: ${MEMBER_SHIMS[member][1]}`);
+};
+
+/** The error an unsupported member throws (code `ERR_NOT_SUPPORTED`). */
+export const unsupportedMember = (member: MemberIn<'unsupported'>): BunmaskaError =>
+  new BunmaskaError(
+    `Bunmaska: '${member}' is not supported: ${MEMBER_SHIMS[member][1]}. See https://bunmaska.org/docs/migrating/parity`,
+    { code: 'ERR_NOT_SUPPORTED' },
+  );
+
+/** @internal */
+export const resetInertWarningsForTesting = (): void => {
+  warned.clear();
+};

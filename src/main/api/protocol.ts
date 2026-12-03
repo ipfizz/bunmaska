@@ -1,5 +1,7 @@
 import { InvalidArgumentError } from '../../common/errors';
+import { warnInert } from '../member-shims';
 import type { BuiltProtocolResponse } from '../platform/native';
+import { type App, app } from './app';
 
 /** String `data` is UTF-8 encoded, bytes go out verbatim; `mimeType` defaults to `text/html`. */
 export type ProtocolResponse = {
@@ -100,10 +102,44 @@ export const dispatchProtocolRequest = (url: string): BuiltProtocolResponse | un
   return buildProtocolResponse(handler, { url });
 };
 
+/** Electron's scheme privileges: accepted, while custom schemes keep WebKit's defaults. */
+export type Privileges = {
+  readonly standard?: boolean;
+  readonly secure?: boolean;
+  readonly bypassCSP?: boolean;
+  readonly allowServiceWorkers?: boolean;
+  readonly supportFetchAPI?: boolean;
+  readonly corsEnabled?: boolean;
+  readonly stream?: boolean;
+  readonly codeCache?: boolean;
+};
+
+export type CustomScheme = {
+  readonly scheme: string;
+  readonly privileges?: Privileges;
+};
+
+/** `registerSchemesAsPrivileged` for `target`, with Electron's two errors. @internal */
+export const registerPrivilegedSchemes = (
+  target: App,
+  customSchemes: readonly CustomScheme[],
+): void => {
+  if (target.isReady()) {
+    throw new Error('protocol.registerSchemesAsPrivileged should be called before app is ready');
+  }
+  if (!Array.isArray(customSchemes)) {
+    throw new InvalidArgumentError('Argument must be an array of custom schemes.');
+  }
+  warnInert('protocol.registerSchemesAsPrivileged');
+};
+
 /** Electron's `protocol`, for custom schemes only. */
 export const protocol = {
   handle,
   unhandle,
   isProtocolHandled,
   getRegisteredSchemes,
+  /** Before `ready` only, as in Electron; inert, warned once. */
+  registerSchemesAsPrivileged: (customSchemes: readonly CustomScheme[]): void =>
+    registerPrivilegedSchemes(app, customSchemes),
 };

@@ -1,6 +1,7 @@
 import './bootstrap';
 
 export { App, app } from './api/app';
+export type { CommandLine } from './api/app-command-line';
 export type { Dock } from './api/app-desktop';
 export {
   type AutoUpdater,
@@ -21,6 +22,7 @@ export { type LoadFileOptions, WebContents } from './api/web-contents';
 export { webContents } from './api/web-contents-module';
 export { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from './api/ipc-main';
 export { clipboard, type Clipboard } from './api/clipboard';
+export { type CrashReport, crashReporter } from './api/crash-reporter';
 export {
   dialog,
   type Dialog,
@@ -43,7 +45,9 @@ export { Notification, type NotificationOptions } from './api/notification';
 export { type PowerMonitor, powerMonitor } from './api/power-monitor';
 export { type PowerSaveBlocker, powerSaveBlocker } from './api/power-save-blocker';
 export {
+  type CustomScheme,
   DEFAULT_MIME_TYPE,
+  type Privileges,
   type ProtocolHandler,
   type ProtocolRequest,
   type ProtocolResponse,

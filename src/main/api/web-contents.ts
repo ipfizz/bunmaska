@@ -13,6 +13,7 @@ import { app } from './app';
 import { resolveAppFile } from './app-environment';
 import { dispatchIpc, ipcMain } from './ipc-main';
 import { type NativeImage, nativeImage } from './native-image';
+import { type Session, session } from './session';
 import { type WindowOpenHandlerResult, windowOpenCallback } from './window-open';
 
 const log = createLogger('web-contents');
@@ -122,6 +123,11 @@ export class WebContents extends EventEmitter {
         this.emit(event.type);
       }
     });
+  }
+
+  /** Always `session.defaultSession`: there is one session. */
+  get session(): Session {
+    return session.defaultSession;
   }
 
   get #native(): NativeWebContents {

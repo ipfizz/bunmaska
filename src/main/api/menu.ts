@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { BunmaskaError, InvalidArgumentError } from '../../common/errors';
 import { service } from '../platform/index';
 import { parseAccelerator } from '../../common/accelerator';
@@ -407,7 +408,7 @@ export const resolvePopupTarget = (
   return target;
 };
 
-export class Menu {
+export class Menu extends EventEmitter {
   readonly items: MenuItem[] = [];
   #popupTarget: PopupTarget | undefined;
 

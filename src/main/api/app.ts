@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { isAbsolute } from 'node:path';
 import { InvalidArgumentError } from '../../common/errors';
+import { unsupportedMember, warnInert } from '../member-shims';
+import { CommandLine } from './app-command-line';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
 import { isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
 import { localeCountryCode } from './app-locale';
@@ -42,6 +44,7 @@ export class App extends EventEmitter {
   #env: AppEnvironment | undefined;
   #nameOverride: string | undefined;
   #userAgentFallback = '';
+  #commandLine: CommandLine | undefined;
   readonly #pathOverrides = new Map<AppPathName, string>();
 
   static {
@@ -116,18 +119,7 @@ export class App extends EventEmitter {
 
   getPath(name: AppPathName): string {
     const override = this.#pathOverrides.get(name);
-    if (override !== undefined) {
-      return override;
-    }
-    const env = this.#environment();
-    return resolveAppPath(name, {
-      platform: env.platform,
-      home: env.home,
-      temp: env.temp,
-      appName: this.getName(),
-      execPath: env.execPath,
-      env: env.env,
-    });
+    return override ?? resolveAppPath(name, { ...this.#environment(), appName: this.getName() });
   }
 
   /** Throws {@link InvalidArgumentError} on an unknown name or a relative path, like Electron. */
@@ -208,6 +200,32 @@ export class App extends EventEmitter {
   /** No-op where the platform has no standard about panel. */
   showAboutPanel(): void {
     nativeApp().showAboutPanel?.();
+  }
+
+  /** Inert, warned once: the about panel cannot be customized. */
+  setAboutPanelOptions(_options: Readonly<Record<string, unknown>>): void {
+    warnInert('app.setAboutPanelOptions');
+  }
+
+  /** The launch switches plus appended ones, read back but never applied (Chromium's own). */
+  get commandLine(): CommandLine {
+    this.#commandLine ??= new CommandLine(process.argv);
+    return this.#commandLine;
+  }
+
+  /** Inert, warned once: WebKit decides on GPU use itself. */
+  disableHardwareAcceleration(): void {
+    warnInert('app.disableHardwareAcceleration');
+  }
+
+  /** Inert, warned once: pages never get Node in Bunmaska. */
+  enableSandbox(): void {
+    warnInert('app.enableSandbox');
+  }
+
+  /** Throws: Bunmaska cannot register a URL scheme handler, so no link would ever arrive. */
+  setAsDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): never {
+    throw unsupportedMember('app.setAsDefaultProtocolClient');
   }
 
   /** `undefined` off macOS. */

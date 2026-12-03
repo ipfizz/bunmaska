@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidArgumentError } from '../../../../src/common/errors';
+import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
+import { App } from '../../../../src/main/api/app';
+import { markAppReady } from '../../../../src/main/api/app-lifecycle';
+import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
 import {
   buildProtocolResponse,
+  type CustomScheme,
   dispatchProtocolRequest,
   normalizeScheme,
   protocol,
+  registerPrivilegedSchemes,
   schemeOfUrl,
 } from '../../../../src/main/api/protocol';
 
@@ -148,5 +154,38 @@ describe('protocol registry', () => {
   test('dispatch returns undefined when the handler returns undefined (404-ish)', () => {
     protocol.handle('app', () => undefined);
     expect(dispatchProtocolRequest('app://host/missing')).toBeUndefined();
+  });
+});
+
+describe('protocol.registerSchemesAsPrivileged', () => {
+  test('accepts schemes before ready, warning once that they keep WebKit privileges', () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      const schemes = [{ scheme: 'app', privileges: { standard: true, secure: true } }];
+      registerPrivilegedSchemes(new App(), schemes);
+      registerPrivilegedSchemes(new App(), schemes);
+      expect(records.map((r) => r.message)).toEqual([
+        "protocol.registerSchemesAsPrivileged() has no effect in Bunmaska: custom schemes keep WebKit's default privileges",
+      ]);
+    } finally {
+      resetLogger();
+      resetInertWarningsForTesting();
+    }
+  });
+
+  test('throws once the app is ready, as Electron does', () => {
+    const ready = new App();
+    markAppReady(ready);
+    expect(() => registerPrivilegedSchemes(ready, [{ scheme: 'app' }])).toThrow(
+      'protocol.registerSchemesAsPrivileged should be called before app is ready',
+    );
+  });
+
+  test('rejects anything but an array of schemes', () => {
+    const notAnArray = { scheme: 'app' } as unknown as CustomScheme[];
+    expect(() => registerPrivilegedSchemes(new App(), notAnArray)).toThrow(
+      'Argument must be an array of custom schemes.',
+    );
   });
 });

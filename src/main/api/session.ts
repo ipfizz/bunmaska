@@ -1,5 +1,7 @@
 // No BrowserWindow import: windows read the session at construction (a cycle otherwise).
+import { EventEmitter } from 'node:events';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../common/errors';
+import { unsupportedMember } from '../member-shims';
 import { service } from '../platform/index';
 import { ensureNativeStarted } from '../bootstrap';
 import {
@@ -30,7 +32,7 @@ const ensureStarted = (): void => {
 };
 
 /** Electron's `session.cookies` subset; every method rejects on Windows (no WinCairo API). */
-export class Cookies {
+export class Cookies extends EventEmitter {
   /** All cookies when `filter` is omitted. */
   get(filter: CookieFilter = {}): Promise<Cookie[]> {
     ensureStarted();
@@ -57,12 +59,17 @@ export class Cookies {
     ensureStarted();
     return getBackend().removeCookie(url, name);
   }
+
+  /** Resolves at once: WebKit writes cookies to disk itself. */
+  flushStore(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 // Filled by Session's static block, so the test reset is no public member.
 let resetUserAgent: (target: Session) => void;
 
-export class Session {
+export class Session extends EventEmitter {
   #userAgent = '';
 
   static {
@@ -99,12 +106,26 @@ export class Session {
     ensureStarted();
     return getBackend().clearStorageData();
   }
+
+  /** Throws: WebKit has no request interception, and a security hook must never silently do nothing. */
+  get webRequest(): never {
+    throw unsupportedMember('session.webRequest');
+  }
 }
 
 /** @internal */
 export const resetSessionForTesting = (target: Session): void => resetUserAgent(target);
 
-/** Electron's `session`, with `defaultSession` only. */
-export const session: { readonly defaultSession: Session } = {
-  defaultSession: new Session(),
+const defaultSession = new Session();
+
+/** Electron's `session`: one session, so a named partition throws rather than share its cookies. */
+export const session = {
+  defaultSession,
+  /** `''` is the default session, as in Electron. */
+  fromPartition(partition: string, _options?: { readonly cache?: boolean }): Session {
+    if (partition === '') {
+      return defaultSession;
+    }
+    throw unsupportedMember('session.fromPartition');
+  },
 };

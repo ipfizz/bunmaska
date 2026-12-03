@@ -6,7 +6,7 @@ order: 17
 
 Register a custom URL scheme and serve its requests from the main process. A handler bound to a scheme like `app` is invoked for every request to that scheme and returns the bytes plus MIME type to serve, so bundled assets can come from `app://host/index.html` without standing up a real HTTP server.
 
-In Bunmaska the public surface is a single module-level registry (there is no per-`session` `protocol` object yet). The registry API itself - `handle`, `unhandle`, `isProtocolHandled`, `getRegisteredSchemes` and `dispatch` - exists on every platform, including Windows. What differs is **serving**: registered schemes are actually served to web views only on macOS (`WKURLSchemeHandler` via `setURLSchemeHandler:forURLScheme:`) and Linux (WebKitGTK's `webkit_web_context_register_uri_scheme`). On Windows serving is **engine-blocked** - the WinCairo WebKit2 C API exposes no custom-scheme-handler entry point, so a registered scheme such as `app://` will not serve there, and creating a window while schemes are registered logs a warning saying so. Custom schemes must be registered **before** the window/web view that serves them is created - the native backends read the registered schemes at web-view creation and cannot add a scheme to a view that already exists.
+In Bunmaska the public surface is a single module-level registry (there is no per-`session` `protocol` object yet). The registry API itself - `handle`, `unhandle`, `isProtocolHandled` and `getRegisteredSchemes` - exists on every platform, including Windows. What differs is **serving**: registered schemes are actually served to web views only on macOS (`WKURLSchemeHandler` via `setURLSchemeHandler:forURLScheme:`) and Linux (WebKitGTK's `webkit_web_context_register_uri_scheme`). On Windows serving is **engine-blocked** - the WinCairo WebKit2 C API exposes no custom-scheme-handler entry point, so a registered scheme such as `app://` will not serve there, and creating a window while schemes are registered logs a warning saying so. Custom schemes must be registered **before** the window/web view that serves them is created - the native backends read the registered schemes at web-view creation and cannot add a scheme to a view that already exists.
 
 > A note on the handler shape: unlike Electron's `protocol.handle`, which returns a web `Response`/`Promise<Response>`, Bunmaska's handler is **synchronous** and returns a small `{ data, mimeType }` object (or `undefined` to decline). Plan accordingly - see [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
 
@@ -81,25 +81,11 @@ protocol.handle('media', () => ({ data: new Uint8Array() }));
 protocol.getRegisteredSchemes(); // ['app', 'media']
 ```
 
-### `protocol.dispatch(url)`
+### `protocol.registerSchemesAsPrivileged(customSchemes)`
 
-* `url` string - a full request URL, e.g. `app://bundle/index.html`.
+* `customSchemes` `CustomScheme[]` - `{ scheme, privileges? }`, as in Electron.
 
-Returns `{ bytes: Uint8Array; mimeType: string } | undefined`.
-
-The single dispatch entry point both native backends call. It parses the URL's scheme, looks up the handler, runs it, and builds the response (UTF-8 bytes for a string body, the buffer verbatim for a `Uint8Array`, and the resolved MIME type). Returns `undefined` for an unregistered scheme, an unparseable URL, or a handler that declined. You rarely call this directly - it exists so the platform layer (and tests) have one place to serve a request.
-
-```ts
-import { protocol } from 'bunmaska';
-
-protocol.handle('app', () => ({ data: '<h1>hi</h1>', mimeType: 'text/html' }));
-
-const built = protocol.dispatch('app://bundle/index.html');
-// built?.bytes      -> Uint8Array of the UTF-8 HTML
-// built?.mimeType   -> 'text/html'
-
-protocol.dispatch('nope://x'); // undefined (unregistered scheme)
-```
+Accepted so Electron startup code (and helpers like `electron-serve`) runs, but the privileges are not applied: custom schemes keep the web view's defaults. The first call logs a warning. As in Electron, it throws when called after the app is ready, or with anything but an array.
 
 ## Types
 
@@ -132,7 +118,7 @@ Bunmaska implements the modern `handle`/`unhandle`/`isProtocolHandled` core, but
 
 - **Web `Response` handlers** - Electron's `protocol.handle` returns a `Response | Promise<Response>` (and pairs naturally with `net.fetch`). Bunmaska's handler is **synchronous** and returns `{ data, mimeType } | undefined`. No `Promise`, no streaming body, no per-request `status`/`headers` beyond MIME type.
 - **Intercepting built-in schemes** - Electron can `handle('https', ...)` or `handle('file', ...)`; Bunmaska refuses them (see `handle` above).
-- **`registerSchemesAsPrivileged(customSchemes)`** - not implemented. You cannot declare a scheme as `standard` / `secure` / `bypassCSP` / `supportFetchAPI` / `stream` / etc. Schemes are served as-is by the platform web view.
+- **Scheme privileges** - `registerSchemesAsPrivileged` accepts `standard` / `secure` / `bypassCSP` / `supportFetchAPI` / `stream` / etc. but applies none of them. Schemes are served as-is by the platform web view.
 - **Per-`session` protocol** - there is one global registry; no `session.protocol` / `ses.protocol.handle(...)` and no `partition` targeting. A custom scheme applies to the web views created after it is registered.
 - **The deprecated register/intercept family** - `registerFileProtocol`, `registerBufferProtocol`, `registerStringProtocol`, `registerHttpProtocol`, `registerStreamProtocol`, their `intercept*` counterparts, plus `unregisterProtocol` / `uninterceptProtocol` / `isProtocolRegistered` / `isProtocolIntercepted`. Electron itself deprecated these in favor of `handle`, so they are unlikely to return.
 
