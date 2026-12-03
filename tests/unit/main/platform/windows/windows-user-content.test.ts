@@ -1,6 +1,6 @@
 import type { Pointer } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
-import { deliverScriptMessage } from '../../../../../src/main/platform/windows/windows-webkit-view';
+import { deliverScriptMessage } from '../../../../../src/main/platform/windows/windows-user-content';
 
 type ScriptMessageApi = NonNullable<Parameters<typeof deliverScriptMessage>[3]>;
 

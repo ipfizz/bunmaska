@@ -26,7 +26,10 @@ import { WindowsWebView } from './windows-webkit-view';
 
 const log = createLogger('windows-web-contents');
 
-/** Builds a popup's window around a view from WebKit's `configuration` (windows-backend.ts). */
+const engineBlocked = (method: string, why: string): Promise<never> =>
+  Promise.reject(new UnsupportedPlatformError(`${method} is unavailable on Windows: ${why}`));
+
+/** Builds a popup's window around a view from WebKit's `configuration` (windows-window.ts). */
 export type PopupWindowFactory = (
   options: NativeWindowOptions,
   configuration: Pointer,
@@ -86,18 +89,12 @@ export class WindowsWebContents implements NativeWebContents {
             this.#envelopeListeners.emit(json);
           },
         },
-        {
-          name: EXEC_HANDLER_NAME,
-          onMessage: (json) => this.#exec.deliverExecResult(json),
-        },
+        { name: EXEC_HANDLER_NAME, onMessage: (json) => this.#exec.deliverExecResult(json) },
         {
           name: DOM_READY_HANDLER_NAME,
           onMessage: () => this.#dispatchNavigation({ type: 'dom-ready' }),
         },
-        {
-          name: WINDOW_HANDLER_NAME,
-          onMessage: (json) => this.#windowOpListeners.emit(json),
-        },
+        { name: WINDOW_HANDLER_NAME, onMessage: (json) => this.#windowOpListeners.emit(json) },
       ],
       onNavigationEvent: (event) => this.#dispatchNavigation(event),
       onClose: () => this.#closeRequests.emit(),
@@ -220,25 +217,20 @@ export class WindowsWebContents implements NativeWebContents {
     );
   }
 
-  // Engine-blocked on WinCairo: the UI-process WK2 C API on this build exports no
-  // PDF sink (`WKPageDrawPagesToPDF` is Cocoa-only; only Begin/Compute/EndPrinting
-  // are present, which paginate but yield no PDF data).
+  // Engine-blocked: WKPageDrawPagesToPDF is Cocoa-only; Begin/Compute/EndPrinting paginate but
+  // yield no PDF data.
   printToPDF(): Promise<Uint8Array> {
-    return Promise.reject(
-      new UnsupportedPlatformError(
-        'webContents.printToPDF is unavailable on Windows: the WinCairo WebKit C API exposes no PDF export',
-      ),
+    return engineBlocked(
+      'webContents.printToPDF',
+      'the WinCairo WebKit C API exposes no PDF export',
     );
   }
 
-  // Engine-blocked on WinCairo: the only snapshot entry points are `WKBundlePage*`
-  // (they run in the web content process, unreachable from the UI process over FFI);
-  // there is no UI-process `WKPageCreateSnapshot`/`WKViewCreateSnapshot` to call.
+  // Engine-blocked: the snapshot calls are WKBundlePage*, in the web process, out of FFI's reach.
   capturePage(): Promise<Uint8Array> {
-    return Promise.reject(
-      new UnsupportedPlatformError(
-        'webContents.capturePage is unavailable on Windows: the WinCairo WebKit C API exposes no UI-process snapshot',
-      ),
+    return engineBlocked(
+      'webContents.capturePage',
+      'the WinCairo WebKit C API exposes no UI-process snapshot',
     );
   }
 

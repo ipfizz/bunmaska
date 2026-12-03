@@ -225,7 +225,7 @@ export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional
       WKDictionaryCopyKeys: { args: [FFIType.ptr], returns: FFIType.ptr },
       WKDictionaryGetItemForKey: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
     }),
-    // The app's own data store (windows-data-store.ts).
+    // The app's own data store (windows-web-context.ts).
     dataStore: bind({
       WKWebsiteDataStoreConfigurationCreate: { args: [], returns: FFIType.ptr },
       WKWebsiteDataStoreConfigurationSetGeneralStorageDirectory: SET_PATH,

@@ -1,186 +1,27 @@
-import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
+import type { JSCallback, Pointer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
-import { reportingThrows } from '../../../common/report-error';
 import type { NativeInputEvent, NativeNavigationEvent } from '../native';
-import { wkRelease, wkString, wkStringToJs, wkUrl, wkUrlToJs } from './webkit-string';
-import { loadOptionalWebKit2, loadWebKit2, WK_INJECT_AT_DOCUMENT_START } from './webkit2-ffi';
+import { wkRelease, wkString, wkUrl, wkUrlToJs } from './webkit-string';
+import { loadOptionalWebKit2, loadWebKit2 } from './webkit2-ffi';
+import { SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER } from './win32-constants';
 import { loadUser32 } from './win32-ffi';
+import { nativeEvaluation } from './windows-evaluate';
 import { deliverWindowsInputEvent, heldButtonsAfter } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
-import { windowScale } from './windows-screen';
-import { netErrorOf } from '../webkit-net-errors';
-import { appDataStore } from './windows-data-store';
-import { nativeEvaluation } from './windows-evaluate';
+import { setupNavigationClient } from './windows-navigation-client';
 import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
+import { windowScale } from './windows-screen';
+import { createUserContent, type ScriptMessageHandler } from './windows-user-content';
+import { shareEngineContext } from './windows-web-context';
 import { clearUIClient, setupUIClient, type UIClientSinks } from './windows-ui-client';
 
-// D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
-// kills a JSCallback WndProc. The C API has no named content world, so every injected script
-// and message handler lives in the PAGE world.
+export type { ScriptMessageHandler } from './windows-user-content';
 
-const SWP_NOMOVE_NOZORDER_NOACTIVATE = 0x0002 | 0x0004 | 0x0010;
+// D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
+// kills a JSCallback WndProc.
 
 /** Never closed (D043: closing one mid-teardown is a use-after-free); dispose empties its sinks. */
 const retainedTrampolines: JSCallback[] = [];
-const retainTrampolines = (callbacks: readonly JSCallback[]): void => {
-  retainedTrampolines.push(...callbacks);
-};
-
-/** One process pool for every view, never freed; web data lives in {@link appDataStore}. */
-let sharedContext: Pointer | null = null;
-const sharedWebKitContext = (): Pointer => {
-  if (sharedContext !== null) {
-    return sharedContext;
-  }
-  const s = loadWebKit2().symbols;
-  const contextConfig = s.WKContextConfigurationCreate();
-  if (contextConfig === null) {
-    throw new FFIError('WKContextConfigurationCreate returned NULL');
-  }
-  const context = s.WKContextCreateWithConfiguration(contextConfig);
-  wkRelease(contextConfig);
-  if (context === null) {
-    throw new FFIError('WKContextCreateWithConfiguration returned NULL');
-  }
-  sharedContext = context;
-  return context;
-};
-
-// WKPageNavigationClientV0 (x64): a 16-byte base { int version; padding; const void* }
-// followed by 21 function pointers. We wire five and NULL the rest.
-const NAV_CLIENT_SIZE = 184;
-const NAV_OFF_DID_START = 40; // didStartProvisionalNavigation
-const NAV_OFF_DID_FAIL_PROVISIONAL = 56; // didFailProvisionalNavigation (error)
-const NAV_OFF_DID_COMMIT = 64; // didCommitNavigation
-const NAV_OFF_DID_FINISH = 72; // didFinishNavigation
-const NAV_OFF_DID_FAIL = 80; // didFailNavigation (error)
-
-/** A copied `WKStringRef` as a JS string, released; `''` for NULL. */
-const takeWkString = (ref: Pointer | null): string => {
-  const text = ref !== null ? wkStringToJs(ref) : '';
-  wkRelease(ref);
-  return text;
-};
-
-/** A `WKErrorRef` as Electron's did-fail-load: a Chromium code, the description, the failed URL. */
-const failEvent = (errorRef: Pointer | null): NativeNavigationEvent => {
-  if (errorRef === null) {
-    return { type: 'did-fail-load', errorCode: -1, errorDescription: '', url: '' };
-  }
-  const wk = loadWebKit2().symbols;
-  const detail = loadOptionalWebKit2().errorDetail;
-  const domain = takeWkString(detail?.WKErrorCopyDomain(errorRef) ?? null);
-  const urlRef = detail?.WKErrorCopyFailingURL(errorRef) ?? null;
-  const url = urlRef !== null ? wkUrlToJs(urlRef) : '';
-  wkRelease(urlRef);
-  return {
-    type: 'did-fail-load',
-    errorCode: netErrorOf(domain, wk.WKErrorGetErrorCode(errorRef)),
-    errorDescription: takeWkString(wk.WKErrorCopyLocalizedDescription(errorRef)),
-    url,
-  };
-};
-
-/** Register the page navigation client; returns its trampolines for D043 retention. */
-const setupNavigationClient = (
-  page: Pointer,
-  onEvent: (event: NativeNavigationEvent) => void,
-): JSCallback[] => {
-  const callbacks: JSCallback[] = [];
-  // Each event alone: a throwing did-finish-load listener must not drop did-stop-loading.
-  const deliver = reportingThrows(onEvent);
-  const simple = (...events: readonly NativeNavigationEvent[]): number => {
-    const cb = new JSCallback(
-      () => {
-        for (const event of events) {
-          deliver(event);
-        }
-      },
-      { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
-    );
-    if (cb.ptr === null) {
-      throw new FFIError('failed to allocate a navigation-client trampoline');
-    }
-    callbacks.push(cb);
-    return cb.ptr;
-  };
-  const failure = (): number => {
-    const cb = new JSCallback(
-      reportingThrows((_page: Pointer, _navigation: Pointer, errorRef: Pointer | null) => {
-        try {
-          deliver(failEvent(errorRef));
-        } finally {
-          deliver({ type: 'did-stop-loading' });
-        }
-      }),
-      {
-        args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
-        returns: FFIType.void,
-      },
-    );
-    if (cb.ptr === null) {
-      throw new FFIError('failed to allocate a navigation-failure trampoline');
-    }
-    callbacks.push(cb);
-    return cb.ptr;
-  };
-
-  const client = new Uint8Array(NAV_CLIENT_SIZE);
-  const dv = new DataView(client.buffer);
-  dv.setUint32(0, 0, true); // base.version = 0
-  dv.setBigUint64(NAV_OFF_DID_START, BigInt(simple({ type: 'did-start-loading' })), true);
-  dv.setBigUint64(NAV_OFF_DID_FAIL_PROVISIONAL, BigInt(failure()), true);
-  dv.setBigUint64(NAV_OFF_DID_COMMIT, BigInt(simple({ type: 'did-navigate' })), true);
-  dv.setBigUint64(
-    NAV_OFF_DID_FINISH,
-    BigInt(simple({ type: 'did-finish-load' }, { type: 'did-stop-loading' })),
-    true,
-  );
-  dv.setBigUint64(NAV_OFF_DID_FAIL, BigInt(failure()), true);
-  loadWebKit2().symbols.WKPageSetPageNavigationClient(page, ptr(client));
-  return callbacks;
-};
-
-type ScriptMessageApi = Pick<
-  ReturnType<typeof loadWebKit2>['symbols'],
-  | 'WKScriptMessageGetBody'
-  | 'WKScriptMessageGetFrameInfo'
-  | 'WKFrameInfoGetIsMainFrame'
-  | 'WKGetTypeID'
-  | 'WKStringGetTypeID'
-  | 'WKCompletionListenerComplete'
->;
-
-/** Forward a main-frame script message's string body to `onMessage`, then complete its reply. */
-export const deliverScriptMessage = (
-  message: Pointer,
-  listener: Pointer | null,
-  onMessage: (body: string) => void,
-  wk: ScriptMessageApi = loadWebKit2().symbols,
-  readString: (ref: Pointer) => string = wkStringToJs,
-): void => {
-  try {
-    // The handlers live in the page world, so any iframe could post to the bridge.
-    if (!wk.WKFrameInfoGetIsMainFrame(wk.WKScriptMessageGetFrameInfo(message))) {
-      return;
-    }
-    const body = wk.WKScriptMessageGetBody(message);
-    // Any page script can post a number/bool/object; reading that as a WKString faults the process.
-    if (body !== null && wk.WKGetTypeID(body) === wk.WKStringGetTypeID()) {
-      onMessage(readString(body));
-    }
-  } finally {
-    // An unanswered reply pins the posting document's global object in the WebContent process.
-    if (listener !== null) {
-      wk.WKCompletionListenerComplete(listener, null);
-    }
-  }
-};
-
-export interface ScriptMessageHandler {
-  readonly name: string;
-  readonly onMessage: (body: string) => void;
-}
 
 export interface WebViewOptions {
   /** Parent window handle (the owning native window) to host the view inside. */
@@ -237,72 +78,29 @@ export class WindowsWebView {
   /** Build a wired WebKit view hosted in a native child of `options.hwnd`. */
   static create(options: WebViewOptions): WindowsWebView {
     ensureOleInitialized();
-    const wk = loadWebKit2();
-    const s = wk.symbols;
-    const context = sharedWebKitContext();
-
-    const controller = s.WKUserContentControllerCreate();
-    if (controller === null) {
-      throw new FFIError('WKUserContentControllerCreate returned NULL');
-    }
-
+    const s = loadWebKit2().symbols;
     const sinks: TrampolineSinks = {
       messages: new Map(options.messageHandlers.map(({ name, onMessage }) => [name, onMessage])),
       navigation: options.onNavigationEvent,
       ui: { close: options.onClose, createNewPage: options.onCreateNewPage },
     };
-    const callbacks: JSCallback[] = [];
-    for (const { name } of options.messageHandlers) {
-      const onMessage = (body: string): void => sinks.messages.get(name)?.(body);
-      const callback = new JSCallback(
-        reportingThrows((messageRef: Pointer, listenerRef: Pointer | null) =>
-          deliverScriptMessage(messageRef, listenerRef, onMessage, s),
-        ),
-        { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
-      );
-      if (callback.ptr === null) {
-        throw new FFIError(`failed to allocate the '${name}' message-handler trampoline`);
-      }
-      const nameRef = wkString(name);
-      s.WKUserContentControllerAddScriptMessageHandler(controller, nameRef, callback.ptr, null);
-      wkRelease(nameRef);
-      callbacks.push(callback);
-    }
-
-    // Main frame only: with no isolated world, an iframe must never get the bridge.
-    for (const source of options.userScripts) {
-      const sourceRef = wkString(source);
-      const userScript = s.WKUserScriptCreateWithSource(sourceRef, WK_INJECT_AT_DOCUMENT_START, 1);
-      wkRelease(sourceRef);
-      if (userScript !== null) {
-        s.WKUserContentControllerAddUserScript(controller, userScript);
-        wkRelease(userScript);
-      }
-    }
-
+    const { controller, callbacks } = createUserContent(
+      options.userScripts,
+      options.messageHandlers.map(({ name }) => name),
+      (name, body) => sinks.messages.get(name)?.(body),
+    );
     const pageConfig = options.configuration ?? s.WKPageConfigurationCreate();
     if (pageConfig === null) {
       throw new FFIError('WKPageConfigurationCreate returned NULL');
     }
-    s.WKPageConfigurationSetContext(pageConfig, context);
-    const store = appDataStore();
-    if (store !== null) {
-      loadOptionalWebKit2().dataStore?.WKPageConfigurationSetWebsiteDataStore(pageConfig, store);
-    }
+    shareEngineContext(pageConfig);
     s.WKPageConfigurationSetUserContentController(pageConfig, controller);
-    // Electron's default file:// privileges; universal access (CORS for http too) stays off.
-    const preferences = s.WKPreferencesCreate();
-    if (preferences !== null) {
-      s.WKPreferencesSetFileAccessFromFileURLsAllowed(preferences, 1);
-      s.WKPageConfigurationSetPreferences(pageConfig, preferences);
-      wkRelease(preferences);
-    }
 
     const hostWindow = createNativeChildHost(options.hwnd, options.width, options.height);
 
     // RECT{left,top,right,bottom}, passed by hidden pointer (see WKViewCreate in webkit2-ffi.ts).
     const rect = new Int32Array([0, 0, options.width, options.height]);
-    const view = s.WKViewCreate(ptr(rect), pageConfig, hostWindow);
+    const view = s.WKViewCreate(rect, pageConfig, hostWindow);
     if (options.configuration === undefined) {
       wkRelease(pageConfig);
     }
@@ -429,7 +227,15 @@ export class WindowsWebView {
   /** Resize the host child + the WKView to fill `width` x `height` physical px. */
   resize(width: number, height: number): void {
     const user32 = loadUser32().symbols;
-    user32.SetWindowPos(this.#hostWindow, 0n, 0, 0, width, height, SWP_NOMOVE_NOZORDER_NOACTIVATE);
+    user32.SetWindowPos(
+      this.#hostWindow,
+      0n,
+      0,
+      0,
+      width,
+      height,
+      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+    );
     const viewWindow = loadWebKit2().symbols.WKViewGetWindow(this.#view);
     if (viewWindow !== 0n) {
       user32.MoveWindow(viewWindow, 0, 0, width, height, 1);
@@ -486,6 +292,6 @@ export class WindowsWebView {
     this.#sinks.navigation = undefined;
     this.#sinks.ui.close = undefined;
     this.#sinks.ui.createNewPage = undefined;
-    retainTrampolines(this.#callbacks);
+    retainedTrampolines.push(...this.#callbacks);
   }
 }

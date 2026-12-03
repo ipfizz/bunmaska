@@ -2,7 +2,7 @@ import { FFIType, JSCallback, type Pointer } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import type { SessionBackend } from '../services';
 import { loadWebKit2 } from './webkit2-ffi';
-import { appDataStore } from './windows-data-store';
+import { appDataStore } from './windows-web-context';
 
 /**
  * Resolve when one async WK removal fires its completion. The JSCallback goes into the
