@@ -65,7 +65,7 @@ import {
 } from './cocoa-style-mask';
 import { createUIDelegate } from './cocoa-ui-delegate';
 import { createUrlSchemeHandler } from './cocoa-url-scheme-handler';
-import { allowFileAccessFromFileUrls, loadWebKit } from './cocoa-webkit';
+import { allowFileAccessFromFileUrls, committedUrlSelector, loadWebKit } from './cocoa-webkit';
 import { createWindowDelegate } from './cocoa-window-delegate';
 import type { Handle } from './objc';
 
@@ -305,7 +305,7 @@ class MacOSWebContents implements NativeWebContents {
 
   getURL(): string {
     const rt = cocoa();
-    const url = rt.msgSend(this.#webview, rt.selectors.get('URL'));
+    const url = rt.msgSend(this.#webview, rt.selectors.get(committedUrlSelector()));
     if (url === 0n) {
       return '';
     }

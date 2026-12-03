@@ -18,6 +18,7 @@ import type {
 import { Listeners, ReadyLatch, RendererBridge } from '../seam-state';
 import { injectedScripts } from '../web-scripts';
 import { runExec } from '../../ipc/exec-wrapper';
+import { CommittedUri } from './committed-uri';
 import { linuxPrintToPDF } from './linux-print-to-pdf';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkFFI } from './gtk-ffi';
@@ -63,6 +64,10 @@ class LinuxWebContents implements NativeWebContents {
   readonly #registry: SignalRegistry;
   #destroyed = false;
   readonly #bridge = new RendererBridge((json) => sendToRenderer(this.#view, json));
+  readonly #committedUri = new CommittedUri(() => {
+    const webkit = this.#live();
+    return webkit === undefined ? '' : readGetUriResult(webkit.webkit_web_view_get_uri(this.#view));
+  });
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #envelopeListeners = new Listeners<string>();
   #windowOpenCallback: ((url: string) => void) | undefined;
@@ -100,6 +105,7 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   #dispatchNavigation(event: NativeNavigationEvent): void {
+    this.#committedUri.observe(event);
     this.#bridge.observe(event);
     this.#navigationListeners.emit(event);
   }
@@ -134,8 +140,7 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   getURL(): string {
-    const webkit = this.#live();
-    return webkit === undefined ? '' : readGetUriResult(webkit.webkit_web_view_get_uri(this.#view));
+    return this.#committedUri.read();
   }
 
   getTitle(): string {

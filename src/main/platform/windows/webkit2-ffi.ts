@@ -49,6 +49,7 @@ const WEBKIT2_SYMBOLS = {
   WKPageCanGoBack: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCanGoForward: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCopyActiveURL: { args: [FFIType.ptr], returns: FFIType.ptr },
+  WKPageCopyCommittedURL: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKPageCopyTitle: { args: [FFIType.ptr], returns: FFIType.ptr },
   // (page, script, void* context, completion): both NULL; executeJavaScript results
   // return out-of-band over a script message (D022b).

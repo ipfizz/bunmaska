@@ -38,3 +38,22 @@ export const allowFileAccessFromFileUrls = (preferences: Handle): void => {
   }
   msgSendU8(preferences, setter, 1);
 };
+
+let committedUrl: string | undefined;
+
+/**
+ * The selector for the URL of the page a web view shows. `URL` names a navigation from its
+ * start, while the old page still runs and sends IPC; `_committedURL` (SPI) does not.
+ */
+export const committedUrlSelector = (): string => {
+  if (committedUrl === undefined) {
+    const rt = cocoa();
+    const responds = msgSendPtrReturnsU8(
+      rt.classes.get('WKWebView'),
+      rt.selectors.get('instancesRespondToSelector:'),
+      rt.selectors.get('_committedURL'),
+    );
+    committedUrl = responds === 1 ? '_committedURL' : 'URL';
+  }
+  return committedUrl;
+};

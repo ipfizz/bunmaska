@@ -336,9 +336,9 @@ export class WindowsWebView {
     wkRelease(codeRef);
   }
 
-  /** The current page URL, or `''` before the first navigation. */
+  /** The URL of the page shown, `''` before the first commit; the active URL names a pending load. */
   getURL(): string {
-    const urlRef = loadWebKit2().symbols.WKPageCopyActiveURL(this.#page);
+    const urlRef = loadWebKit2().symbols.WKPageCopyCommittedURL(this.#page);
     if (urlRef === null) {
       return '';
     }

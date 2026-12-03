@@ -178,6 +178,11 @@ export class CefWebContents implements NativeWebContents {
         this.#emit({ type: 'did-navigate' });
       }
     });
+    this.#session.on('Page.navigatedWithinDocument', (p) => {
+      if (isMain(p)) {
+        this.#url = String(p['url'] ?? this.#url);
+      }
+    });
     this.#session.on('Page.domContentEventFired', () => this.#emit({ type: 'dom-ready' }));
     this.#session.on('Page.loadEventFired', () => this.#emit({ type: 'did-finish-load' }));
     this.#session.on('Page.frameStoppedLoading', (p) => {
