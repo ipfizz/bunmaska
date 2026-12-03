@@ -219,7 +219,10 @@ export const decidePermissionRequest = (
 const defaultSession = new Session();
 
 /** Electron's `session`: one session, so a named partition throws rather than share its cookies. */
-export const session = {
+export const session: {
+  readonly defaultSession: Session;
+  fromPartition(partition: string, options?: { readonly cache?: boolean }): Session;
+} = {
   defaultSession,
   /** `''` is the default session, as in Electron. */
   fromPartition(partition: string, _options?: { readonly cache?: boolean }): Session {
