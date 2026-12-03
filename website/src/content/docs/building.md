@@ -60,14 +60,15 @@ You get:
 - **Code signing & notarization** (optional but recommended for distribution):
 
 ```sh
+# Once: keep your notary sign-in in the keychain (it asks for an app-specific password)
+xcrun notarytool store-credentials bunmaska-notary --apple-id you@example.com --team-id XXXXXXXXXX
+
 # Sign with your Developer ID, then notarize with Apple
-APPLE_ID="you@example.com" \
-TEAM_ID="XXXXXXXXXX" \
-BUNMASKA_NOTARIZE_PASSWORD="app-specific-password" \
+BUNMASKA_NOTARIZE_PROFILE=bunmaska-notary \
 bunmaska build --sign "Developer ID Application: Your Name (TEAMID)" --notarize
 ```
 
-`--notarize` requires `--sign` with a Developer ID identity; the build refuses a missing or ad-hoc (`-`) signature up front, since Apple rejects both, rather than letting you find out after a full compile. Signing with a real identity requests a secure timestamp, which notarization demands. `--notarize` zips the signed `.app`, submits it via `xcrun notarytool --wait`, and staples the ticket. If the three env vars above are missing it is skipped with a message telling you which ones to set, rather than failing the build. A signed + notarized app passes macOS Gatekeeper without a warning. (Requires an Apple Developer account - $99/yr, one account, unlimited apps.)
+`--notarize` requires `--sign` with a Developer ID identity; the build refuses a missing or ad-hoc (`-`) signature up front, since Apple rejects both, rather than letting you find out after a full compile. Signing with a real identity requests a secure timestamp, which notarization demands. `--notarize` zips the signed `.app`, submits it via `xcrun notarytool --wait`, and staples the ticket. On CI, sign in with an App Store Connect API key instead: `BUNMASKA_NOTARIZE_KEY` (the `.p8` file), `BUNMASKA_NOTARIZE_KEY_ID` and, for a team key, `BUNMASKA_NOTARIZE_ISSUER`. There is no password route: notarytool takes a password only on its command line, where any process on the machine can read it for the whole wait. Without a profile or a key, notarization is skipped with a message saying what to set, rather than failing the build. A signed + notarized app passes macOS Gatekeeper without a warning. (Requires an Apple Developer account - $99/yr, one account, unlimited apps.)
 
 ### URL schemes, Info.plist keys and entitlements
 

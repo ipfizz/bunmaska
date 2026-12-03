@@ -44,7 +44,7 @@ import {
 } from '../common/engine-store';
 import { runInit } from './init';
 import { runKeygen } from './keygen';
-import { notarizeApp } from './notarize';
+import { notarizeApp, notarizeAuthFromEnv } from './notarize';
 import { type BuildTarget, type Command, parseArgs, resolveTarget } from './parse-args';
 import { runApp } from './run';
 import { emitUpdateArtifact } from './update-artifact';
@@ -103,9 +103,10 @@ build options:
                      (macOS-only; uses hdiutil), with an /Applications symlink.
   --notarize         Notarize the macOS .app (needs a Developer ID --sign, not
                      '-'): zips it, submits via 'xcrun notarytool --wait',
-                     staples the ticket. Needs the env vars APPLE_ID, TEAM_ID
-                     and an app-specific password in BUNMASKA_NOTARIZE_PASSWORD,
-                     else it is skipped with guidance.
+                     staples the ticket. Signs in with the keychain profile in
+                     BUNMASKA_NOTARIZE_PROFILE, or an App Store Connect API key
+                     (BUNMASKA_NOTARIZE_KEY, _KEY_ID, _ISSUER), else it is
+                     skipped with guidance.
   --update           Also emit the auto-update feed beside the bundle: a
                      <name>-<channel>-<os>-<arch>.tar.zst and an update.json the
                      runtime autoUpdater reads. The arch is the host's (Windows:
@@ -460,14 +461,15 @@ const runBuild = async (
 
   let notarize: NotarizeHook | undefined;
   if (command.options.notarize === true) {
-    const creds = notarizeCredentials();
-    if (creds === undefined) {
+    const auth = notarizeAuthFromEnv(process.env);
+    if (auth === undefined) {
       err(
-        'bunmaska build: notarization requires APPLE_ID/TEAM_ID and an app-specific password ' +
-          '(env BUNMASKA_NOTARIZE_PASSWORD) - see docs. Skipping notarization.',
+        'bunmaska build: notarization needs BUNMASKA_NOTARIZE_PROFILE (a notarytool keychain ' +
+          'profile) or an App Store Connect API key (BUNMASKA_NOTARIZE_KEY, _KEY_ID, _ISSUER); ' +
+          'an Apple ID password would sit on its command line - see docs. Skipping notarization.',
       );
     } else {
-      notarize = deps.notarize ?? ((app: string): Promise<void> => notarizeApp(app, creds));
+      notarize = deps.notarize ?? ((app: string): Promise<void> => notarizeApp(app, auth));
     }
   }
   const buildMac = deps.buildMac ?? buildMacApp;
@@ -491,19 +493,6 @@ const runBuild = async (
   out(appPath);
   await maybeEmitUpdate(feed, appPath, name, 'macos');
   return 0;
-};
-
-/** Read notarization credentials from the environment, or undefined if incomplete. */
-const notarizeCredentials = ():
-  | { readonly appleId: string; readonly teamId: string; readonly password: string }
-  | undefined => {
-  const appleId = process.env['APPLE_ID'];
-  const teamId = process.env['TEAM_ID'];
-  const password = process.env['BUNMASKA_NOTARIZE_PASSWORD'];
-  if (appleId === undefined || teamId === undefined || password === undefined) {
-    return undefined;
-  }
-  return { appleId, teamId, password };
 };
 
 const runInitCommand = (command: Extract<Command, { kind: 'init' }>): number => {
