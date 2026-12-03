@@ -4,6 +4,12 @@
  */
 
 import { isSystemEngine, parseEngineId } from './engine-id';
+import {
+  assertObject,
+  assertOptionalBoolean,
+  assertOptionalString,
+  assertOptionalStrings,
+} from './config-assert';
 import { InvalidArgumentError } from './errors';
 import { type Channel, DEFAULT_CHANNEL } from './manifest';
 
@@ -77,57 +83,6 @@ export const CONFIG_FILE_NAMES: readonly string[] = [
 
 /** Identity helper giving config authors type-checking and editor completion. */
 export const defineConfig = (config: BunmaskaConfig): BunmaskaConfig => config;
-
-const assertOptionalString = (
-  value: unknown,
-  field: string,
-  source: string,
-): string | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== 'string') {
-    throw new InvalidArgumentError(`${source}: "${field}" must be a string`);
-  }
-  return value;
-};
-
-const assertOptionalBoolean = (
-  value: unknown,
-  field: string,
-  source: string,
-): boolean | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== 'boolean') {
-    throw new InvalidArgumentError(`${source}: "${field}" must be a boolean`);
-  }
-  return value;
-};
-
-/** An object with only `known` keys, so a typo fails instead of being ignored. */
-const assertObject = (
-  value: unknown,
-  field: string,
-  known: readonly string[],
-  source: string,
-): Record<string, unknown> => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new InvalidArgumentError(
-      `${source}: ${field === '' ? 'config' : `"${field}"`} must be an object`,
-    );
-  }
-  for (const key of Object.keys(value)) {
-    if (!known.includes(key)) {
-      const path = field === '' ? key : `${field}.${key}`;
-      throw new InvalidArgumentError(
-        `${source}: unknown key "${path}" (known: ${known.join(', ')})`,
-      );
-    }
-  }
-  return value as Record<string, unknown>;
-};
 
 const isEnginePin = (pin: string): boolean => {
   if (isSystemEngine(pin) || /^\d+(?:\.\d+)+$/.test(pin)) {
@@ -213,12 +168,9 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
     };
   }
 
-  const preload = record['preload'];
+  const preload = assertOptionalStrings(record['preload'], 'preload', source);
   if (preload !== undefined) {
-    if (!Array.isArray(preload) || preload.some((path) => typeof path !== 'string')) {
-      throw new InvalidArgumentError(`${source}: "preload" must be an array of strings`);
-    }
-    config.preload = preload as string[];
+    config.preload = preload;
   }
 
   const renderer = record['renderer'];
@@ -231,14 +183,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
       );
     }
     const outDir = assertOptionalString(rendererRecord['outDir'], 'renderer.outDir', source);
-    const copyRaw = rendererRecord['copy'];
-    let copy: readonly string[] | undefined;
-    if (copyRaw !== undefined) {
-      if (!Array.isArray(copyRaw) || copyRaw.some((entryPath) => typeof entryPath !== 'string')) {
-        throw new InvalidArgumentError(`${source}: "renderer.copy" must be an array of strings`);
-      }
-      copy = copyRaw as string[];
-    }
+    const copy = assertOptionalStrings(rendererRecord['copy'], 'renderer.copy', source);
     config.renderer = {
       entry,
       ...(outDir !== undefined ? { outDir } : {}),
