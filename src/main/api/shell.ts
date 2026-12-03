@@ -23,7 +23,11 @@ const isExternalUrl = (url: string): boolean =>
 
 export const shell: Shell = {
   openExternal(url) {
-    return Promise.resolve(isExternalUrl(url) && getBackend().openExternal(url));
+    if (!isExternalUrl(url)) {
+      return Promise.resolve(false);
+    }
+    // Encoded, as Electron's GURL does: macOS 13's NSURL rejects a raw space or non-ASCII.
+    return Promise.resolve(getBackend().openExternal(new URL(url).href));
   },
   openPath(path) {
     const ok = getBackend().openPath(path);

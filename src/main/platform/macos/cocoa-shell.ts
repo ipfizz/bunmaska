@@ -25,6 +25,9 @@ export const openExternal = (url: string): boolean => {
     rt.selectors.get('URLWithString:'),
     nsString(url),
   );
+  if (nsUrl === 0n) {
+    return false;
+  }
   return msgSendPtrReturnsU8(sharedWorkspace(), rt.selectors.get('openURL:'), nsUrl) === 1;
 };
 

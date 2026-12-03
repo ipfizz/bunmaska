@@ -35,8 +35,17 @@ afterEach(() => {
 
 describe('shell.openExternal', () => {
   test('forwards the URL and resolves with the backend result', async () => {
-    expect(await shell.openExternal('https://example.com')).toBe(true);
-    expect(calls).toEqual(['openExternal:https://example.com']);
+    expect(await shell.openExternal('https://example.com/')).toBe(true);
+    expect(calls).toEqual(['openExternal:https://example.com/']);
+  });
+
+  test('hands the OS the encoded URL, which macOS 13 needs for spaces and non-ASCII', async () => {
+    await shell.openExternal('mailto:support@app.com?subject=Feedback for MyApp');
+    await shell.openExternal('https://de.wikipedia.org/wiki/Größe');
+    expect(calls).toEqual([
+      'openExternal:mailto:support@app.com?subject=Feedback%20for%20MyApp',
+      'openExternal:https://de.wikipedia.org/wiki/Gr%C3%B6%C3%9Fe',
+    ]);
   });
 
   test('resolves false for a path or program name without reaching the backend', async () => {
