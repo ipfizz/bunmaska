@@ -92,6 +92,8 @@ export type BuildLinuxAppOptions = Omit<AppPayload, 'version'> & {
   readonly engineId?: string;
   /** The app's own version for the .deb; defaults to the framework version. */
   readonly version?: string;
+  /** The .deb synopsis and launcher tooltip; defaults to the app name. */
+  readonly description?: string;
   /** The .deb `Maintainer`, `Name <email>`; defaults to one derived from the bundle id. */
   readonly maintainer?: string;
   /** Target architecture; defaults to the host's. */
@@ -119,7 +121,7 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   }
   const maintainer =
     opts.maintainer ?? `${opts.id ?? `com.bunmaska.${layout.slug}`} <noreply@bunmaska.dev>`;
-  const description = `${opts.name} built with Bunmaska`;
+  const description = opts.description ?? opts.name;
   const version = opts.version ?? BUNMASKA_VERSION;
 
   // Start clean: cpSync merges, so files an earlier build shipped would ship again.

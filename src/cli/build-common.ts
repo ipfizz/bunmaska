@@ -51,6 +51,23 @@ export const resolveBuildEngineId = (
     ? webkitPin
     : 'system';
 
+/** The first line of package.json's `description`: a .deb synopsis and a tooltip are one line. */
+export const appDescription = (description: unknown, name: string): string => {
+  const line = typeof description === 'string' ? (description.trim().split('\n', 1)[0] ?? '') : '';
+  return line.trim().length > 0 ? line.trim() : name;
+};
+
+/** The name in package.json's `author`: `Ada <ada@example.com> (https://...)` or `{ name }`. */
+export const authorName = (author: unknown): string | undefined => {
+  const name =
+    typeof author === 'string'
+      ? author.replace(/[<(].*$/s, '')
+      : typeof author === 'object' && author !== null
+        ? (author as Record<string, unknown>)['name']
+        : undefined;
+  return typeof name === 'string' && name.trim().length > 0 ? name.trim() : undefined;
+};
+
 /** The icon types each target ships. */
 export const ICON_TYPES: Readonly<Record<Platform, readonly string[]>> = {
   macos: ['.icns', '.png'],

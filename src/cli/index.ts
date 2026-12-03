@@ -14,7 +14,7 @@ import { BunmaskaError } from '../common/errors';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../common/platform';
 import { assertSafeBundleName, slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
-import { ICON_TYPES, resolveBuildEngineId } from './build-common';
+import { appDescription, authorName, ICON_TYPES, resolveBuildEngineId } from './build-common';
 import { buildLinuxApp } from './build-linux';
 import { debMaintainer } from './deb';
 import { type BuildMacAppOptions, buildMacApp } from './build-macos';
@@ -399,12 +399,14 @@ const runBuild = async (
       );
     }
     const maintainer = debMaintainer(readAppPackage()['author']);
+    const description = appDescription(readAppPackage()['description'], name);
     const result = await (deps.buildLinux ?? buildLinuxApp)({
       entry,
       name,
       engineId,
       version: readAppVersion(),
       channel: builtChannel,
+      description,
       ...(maintainer !== undefined ? { maintainer } : {}),
       ...(id !== undefined ? { id } : {}),
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
@@ -443,6 +445,7 @@ const runBuild = async (
       engineId,
       version: readAppVersion(),
       channel: builtChannel,
+      publisher: authorName(readAppPackage()['author']) ?? name,
       ...(command.options.out !== undefined ? { out: command.options.out } : {}),
       ...(icon !== undefined ? { icon } : {}),
       ...(embedEngine !== undefined ? { embedEngine } : {}),

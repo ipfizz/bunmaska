@@ -114,6 +114,8 @@ export type BuildWindowsAppOptions = Omit<AppPayload, 'version'> & {
   readonly embedEngine?: string;
   /** The app's own version for the .exe; defaults to the framework version. */
   readonly version?: string;
+  /** The .exe's company name; defaults to the app name. */
+  readonly publisher?: string;
 };
 
 export type BuildWindowsAppResult = {
@@ -163,9 +165,10 @@ export const buildWindowsApp = async (
   }
   const meta: WindowsMetadata = {
     title: opts.name,
-    publisher: opts.name,
+    publisher: opts.publisher ?? opts.name,
     version: numericVersion(opts.version ?? BUNMASKA_VERSION),
-    description: `${opts.name} built with Bunmaska`,
+    // Task Manager and firewall prompts show FileDescription as the app's name.
+    description: opts.name,
     hideConsole: true,
     ...(opts.icon !== undefined ? { icon: opts.icon } : {}),
   };

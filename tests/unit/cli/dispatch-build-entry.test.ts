@@ -90,6 +90,51 @@ describe('dispatch takes the .deb maintainer from package.json', () => {
   });
 });
 
+describe("dispatch describes the app with its own package.json, never as Bunmaska's", () => {
+  const originalCwd = process.cwd();
+  let dir: string | undefined;
+  afterEach(() => {
+    process.chdir(originalCwd);
+    if (dir !== undefined) {
+      rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  const captured = async (pkg: object): Promise<Record<string, unknown>> => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-build-description-'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
+    process.chdir(dir);
+    const seen: Record<string, unknown> = {};
+    for (const target of ['linux', 'windows'] as const) {
+      await dispatch(
+        { kind: 'build', entry: 'app.ts', options: { target, name: 'Demo' } },
+        {
+          buildLinux: async (opts) => {
+            seen['description'] = opts.description;
+            return { appDir: '', tarball: '', deb: '' };
+          },
+          buildWindows: async (opts) => {
+            seen['publisher'] = opts.publisher;
+            return { appDir: '', exePath: '', zip: '' };
+          },
+        },
+      );
+    }
+    return seen;
+  };
+
+  test('takes the first line of the description and the author name', async () => {
+    expect(
+      await captured({ description: 'Takes notes.\nMore text.', author: 'Ada <ada@example.com>' }),
+    ).toEqual({ description: 'Takes notes.', publisher: 'Ada' });
+  });
+
+  test('falls back to the app name for both', async () => {
+    expect(await captured({})).toEqual({ description: 'Demo', publisher: 'Demo' });
+  });
+});
+
 describe("dispatch hands every builder the app's own version", () => {
   const originalCwd = process.cwd();
   let dir: string | undefined;
