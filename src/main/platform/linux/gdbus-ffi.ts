@@ -4,7 +4,7 @@ import { dlopenLinux } from './glib-ffi';
 
 /**
  * Deadlock rule (D037, D038): the pumped thread may block only on calls that never wait on the
- * default GMainContext, i.e. `g_bus_get_sync` (gated, cached) and a bounded `call_sync`.
+ * default GMainContext: connecting to a bus (its Hello is a call_sync) and a bounded `call_sync`.
  */
 
 const LIBGIO_PATH = 'libgio-2.0.so.0';
@@ -14,6 +14,8 @@ export const G_BUS_TYPE_SYSTEM = 1;
 export const G_BUS_TYPE_SESSION = 2;
 export const G_DBUS_SIGNAL_FLAGS_NONE = 0;
 export const G_DBUS_CALL_FLAGS_NONE = 0;
+/** `GDBusConnectionFlags` AUTHENTICATION_CLIENT (1) | MESSAGE_BUS_CONNECTION (8): a bus client. */
+export const G_DBUS_CONNECTION_FLAGS_BUS_CLIENT = 1 | 8;
 /** Reply timeout (ms). Never `G_MAXINT`: an unbounded call on a bus-less runner hung CI 4h. */
 export const DBUS_CALL_TIMEOUT_MS = 5000;
 
@@ -35,12 +37,6 @@ export const DBUS_GET_PROPERTY_CB_DEF = {
   returns: 'ptr',
 } as const;
 
-/** `GDBusInterfaceSetPropertyFunc`: (conn, sender, path, iface, property, value, error, user_data) -> gboolean. */
-export const DBUS_SET_PROPERTY_CB_DEF = {
-  args: ['ptr', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr'],
-  returns: 'i32',
-} as const;
-
 /** `GDBusInterfaceVTable` is `{ method_call; get_property; set_property; gpointer padding[8]; }` = 11 slots. */
 export const VTABLE_SLOTS = 11;
 
@@ -50,6 +46,24 @@ export const GDBUS_FFI_SYMBOLS = {
   g_bus_get_sync: {
     args: [FFIType.i32, FFIType.pointer, FFIType.pointer],
     returns: FFIType.pointer,
+  },
+  // (bus_type, cancellable|null, error|null) -> gchar* address (transfer-full: g_free), read from
+  //  the environment on every call; NULL without a bus.
+  g_dbus_address_get_for_bus_sync: {
+    args: [FFIType.i32, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (address, flags:GDBusConnectionFlags, observer|null, cancellable|null, error|null) ->
+  //  GDBusConnection* (transfer-full): a private connection, unlike g_bus_get_sync's shared one.
+  g_dbus_connection_new_for_address_sync: {
+    args: [FFIType.cstring, FFIType.u32, FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (conn, cancellable|null, callback|null, user_data|null) -> void. Async: the bus then drops
+  //  every name, object and match rule the connection held.
+  g_dbus_connection_close: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.void,
   },
   // (connection, sender|null, interface|null, member|null, object_path|null, arg0|null,
   //  flags:GDBusSignalFlags, callback:GDBusSignalCallback, user_data|null, free_func|null) -> guint id.
@@ -89,6 +103,32 @@ export const GDBUS_FFI_SYMBOLS = {
     ],
     returns: FFIType.pointer,
   },
+  // Like call_sync, but returns at once: `callback` gets the reply on the pumped context, and a
+  //  NULL callback sends the call with NO_REPLY_EXPECTED. CONSUMES a floating `parameters`.
+  //  (connection, bus_name, object_path, interface_name, method_name, parameters, reply_type|null,
+  //  flags, timeout_msec, cancellable|null, callback:GAsyncReadyCallback|null, user_data|null)
+  g_dbus_connection_call: {
+    args: [
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.cstring,
+      FFIType.cstring,
+      FFIType.cstring,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.u32,
+      FFIType.i32,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+    ],
+    returns: FFIType.void,
+  },
+  // (connection, result, error|null) -> GVariant* reply (transfer-full; NULL on error).
+  g_dbus_connection_call_finish: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   // (xml:cstring, error:GError**|null) -> GDBusNodeInfo* (transfer-full; keep alive forever).
   g_dbus_node_info_new_for_xml: {
     args: [FFIType.cstring, FFIType.pointer],
@@ -113,11 +153,6 @@ export const GDBUS_FFI_SYMBOLS = {
     ],
     returns: FFIType.u32,
   },
-  // (conn, registration_id:guint) -> gboolean.
-  g_dbus_connection_unregister_object: {
-    args: [FFIType.pointer, FFIType.u32],
-    returns: FFIType.i32,
-  },
   // (conn) -> const gchar* unique name (BORROWED; e.g. ":1.42").
   g_dbus_connection_get_unique_name: {
     args: [FFIType.pointer],
@@ -141,6 +176,11 @@ export const GDBUS_FFI_SYMBOLS = {
   //  (or NULL for no out-args); takes ownership of the invocation.
   g_dbus_method_invocation_return_value: {
     args: [FFIType.pointer, FFIType.pointer],
+    returns: FFIType.void,
+  },
+  // (invocation, error_name, error_message) -> void; takes ownership of the invocation.
+  g_dbus_method_invocation_return_dbus_error: {
+    args: [FFIType.pointer, FFIType.cstring, FFIType.cstring],
     returns: FFIType.void,
   },
 } as const;

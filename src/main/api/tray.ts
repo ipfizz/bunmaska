@@ -84,7 +84,7 @@ export class Tray extends EventEmitter {
     this.#instance.setImage(this.#resolveImagePath(image), imageOptions(image));
   }
 
-  /** `null` clears it. Shown on click on macOS; right-click on Windows; SNI ContextMenu on Linux. */
+  /** `null` clears it. Shown on click on macOS; right-click on Windows; Linux panels draw it (dbusmenu). */
   setContextMenu(menu: Menu | null): void {
     if (this.#destroyed) {
       return;

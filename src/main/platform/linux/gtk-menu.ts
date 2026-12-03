@@ -90,8 +90,8 @@ type WalkContext = {
   readonly dispatchRole?: ((spec: NativeMenuItemSpec) => void) | undefined;
 };
 
-/** Electron `&` mnemonics as GTK underlines (`&&` is a literal `&`); literal `_` doubled. */
-const gtkLabel = (label: string): string =>
+/** Electron `&` mnemonics as GTK (and dbusmenu) underlines (`&&` is a literal `&`); `_` doubled. */
+export const gtkLabel = (label: string): string =>
   label.replace(/_/g, '__').replace(/&(&?)/g, (_match, escaped: string) => (escaped ? '&' : '_'));
 
 const wireAction = (
@@ -228,6 +228,10 @@ const releaseUnshown = (handle: bigint): MenuEntry | undefined => {
   deferCallbackClose(entry.retained);
   return entry;
 };
+
+/** The specs of a never-shown `handle`, its realization released: for a host that draws them. */
+export const takeMenuSpecs = (handle: bigint): ReadonlyArray<NativeMenuItemSpec> | undefined =>
+  releaseUnshown(handle)?.specs;
 
 /** Re-realize a never-shown `handle` with its role items dispatching to one window. */
 export const rewireForWindow = (

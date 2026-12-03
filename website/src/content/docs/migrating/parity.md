@@ -46,7 +46,7 @@ Your users don't set anything. Your main process does, at the top of `main.ts`, 
 | `Menu` / `MenuItem` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Menu keyboard shortcuts work on macOS only.](#menu-and-menuitem) |
 | `dialog` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Dialogs attach to a window on macOS only. Windows can't show custom button labels.](#dialog) |
 | `clipboard` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Text, HTML and images everywhere. Reads return Promises.](#clipboard) |
-| `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs an opt-in switch; Wayland placement is weak.](#tray) |
+| `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs an opt-in switch.](#tray) |
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
 | `nativeImage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Windows ignores JPEG quality.](#nativeimage) |
 | `nativeTheme` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Forcing light or dark with `themeSource` restyles the page on macOS only.](#nativetheme) |
@@ -228,7 +228,8 @@ Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, wher
 - **Linux:** off by default. Turn it on with the `BUNMASKA_ENABLE_LINUX_TRAY` [opt-in switch](#linux-opt-in-switches).
   - When it is off, or the desktop's message bus can't be reached, `new Tray()` still works but shows nothing, so the same code runs on every OS.
   - When on, the icon uses StatusNotifierItem, the tray standard that KDE, Waybar, swaybar and GNOME (with the AppIndicator extension) draw.
-  - `click` fires when the desktop activates the icon. `setContextMenu` opens a GTK popover on `ContextMenu` / `SecondaryActivate`. The popover is parented to a hidden 1×1 window, so on Wayland it may not sit next to the panel icon. Hosts that only speak dbusmenu will not embed the menu in the panel.
+  - `click` fires when the desktop activates the icon. `setContextMenu` hands the menu to the panel over dbusmenu, so the panel draws it next to the icon, as Electron's does. As in Electron on Linux, after changing a menu item call `setContextMenu` again; check marks move by themselves.
+  - `destroy()` removes the icon at once: each tray has its own connection to the message bus, and the panel drops the icon when it closes.
 - **Windows:** icon, tooltip, left-click `click` and a right-click context menu (`TrackPopupMenu`) work. `setTitle` does nothing, because Windows tray icons have no text. Double-click is not reported as its own event.
 
 `click` passes Electron's `(event, bounds, position)`, with `bounds` from `getBounds()`: the icon's screen rectangle on macOS and Windows, all zeros on Linux, as in Electron. `position` is the pointer's screen position (`{ x: 0, y: 0 }` on Linux). The `event` carries no modifier keys.
@@ -447,7 +448,6 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 - The minimized state, and the `minimize` and `restore` events.
 - The cursor position and the work area in `screen`.
 - Your app's name and version in the about dialog.
-- A dbusmenu-backed tray menu (today a GTK popover).
 
 **Windows**
 

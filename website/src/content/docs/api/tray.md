@@ -9,7 +9,7 @@ order: 11
 Platform support is uneven and honest about it:
 
 - **macOS** - fully wired to a real `NSStatusItem`. Works un-bundled (`bun main.ts`). Icon, tooltip, title, context menu, and the `click` event all function.
-- **Linux** - a `StatusNotifierItem` exported over D-Bus (KDE, the GNOME AppIndicator extension, Waybar, swaybar, etc. draw the icon). It is gated behind the `BUNMASKA_ENABLE_LINUX_TRAY=1` environment variable. With the gate off, or when no session bus is reachable, the tray is an **inert no-op** rather than a throw - so cross-platform code can construct a `Tray` safely everywhere. When live, `setContextMenu` shows a GTK popover from a hidden 1×1 window on `ContextMenu` / `SecondaryActivate`. Placement on Wayland is weak (the popover is not anchored to the panel icon). There is no dbusmenu service yet.
+- **Linux** - a `StatusNotifierItem` exported over D-Bus (KDE, the GNOME AppIndicator extension, Waybar, swaybar, etc. draw the icon). It is gated behind the `BUNMASKA_ENABLE_LINUX_TRAY=1` environment variable. With the gate off, or when no session bus is reachable, the tray is an **inert no-op** rather than a throw - so cross-platform code can construct a `Tray` safely everywhere. When live, `setContextMenu` serves the menu over `com.canonical.dbusmenu`, and the panel draws it next to the icon. As in Electron on Linux, call `setContextMenu` again after changing a menu item; check marks move by themselves. Each tray has its own bus connection, so `destroy()` removes the icon from every panel at once.
 - **Windows** - wired to the notification area via `Shell_NotifyIcon`. Icon, tooltip, left-click `click`, and a right-click context menu (`TrackPopupMenu` at the cursor) all function. `setTitle` is a no-op (Windows tray icons have no inline text). Double-click is not surfaced as its own event.
 
 ```ts
@@ -80,7 +80,7 @@ tray.setImage('/path/to/active-iconTemplate.png');
 
 Attaches a context menu (shown on click) or clears it with `null`. No-op after `destroy()`.
 
-On **macOS** this installs a real `NSMenu`. On **Windows** a right-click opens the menu at the cursor. On **Linux** (live tray only) `ContextMenu` / `SecondaryActivate` opens a GTK popover; on Wayland it may not sit next to the icon. It never throws, so the same code runs on every platform.
+On **macOS** this installs a real `NSMenu`. On **Windows** a right-click opens the menu at the cursor. On **Linux** (live tray only) the panel draws the menu from `com.canonical.dbusmenu` when the user right-clicks the icon. It never throws, so the same code runs on every platform.
 
 ```ts
 import { Menu } from 'bunmaska';
@@ -142,5 +142,4 @@ Compared with Electron's `Tray`, the following are not implemented:
 - **`setIgnoreDoubleClickEvents()` / `getIgnoreDoubleClickEvents()`** - not implemented.
 - **`popUpContextMenu()` / `closeContextMenu()`** - no programmatic menu pop-up/dismiss.
 - **`getGUID()`** - no GUID support, so nothing to return.
-- **Linux dbusmenu** - the tray menu is a GTK popover, not `com.canonical.dbusmenu`, so hosts that only speak dbusmenu will not embed it in the panel.
 - **Windows balloon / focus members** - `displayBalloon`, `removeBalloon`, `focus`, `balloon-*` events, etc. are not implemented, even though the Windows tray icon itself (via `Shell_NotifyIcon`) is now supported.

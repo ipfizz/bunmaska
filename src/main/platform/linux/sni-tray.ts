@@ -1,51 +1,35 @@
-import { JSCallback, type Pointer, ptr } from 'bun:ffi';
-import { reportCallbackError } from '../../../common/report-error';
+import type { Pointer } from 'bun:ffi';
+import { reportingThrows } from '../../../common/report-error';
 import type { TrayBackend, TrayInstance } from '../services';
 import { cstr } from '../cstr';
-import {
-  DBUS_GET_PROPERTY_CB_DEF,
-  DBUS_METHOD_CALL_CB_DEF,
-  loadGDBusFFI,
-  VTABLE_SLOTS,
-} from './gdbus-ffi';
-import { loadGlibFFI, readBorrowedString } from './glib-ffi';
-import {
-  callMethodSync,
-  emitSignal,
-  nodeInfoLookupInterface,
-  nodeInfoNewForXml,
-  probeSessionBusUnchecked,
-  registerObject,
-  subscribeSignal,
-  unregisterObject,
-} from './linux-dbus';
-import { ACTION_GROUP_PREFIX, rewireForWindow } from './gtk-menu';
-import { loadGtkFFI } from './gtk-ffi';
-import { loadGtkMenuFFI } from './gtk-menu-ffi';
+import { emitSignal, exportObject } from './dbus-export';
+import { exportDbusMenu } from './dbusmenu';
+import { loadGlibFFI } from './glib-ffi';
+import { takeMenuSpecs } from './gtk-menu';
+import { callNoReply, closeBusConnection, openBusConnection, subscribeSignal } from './linux-dbus';
 import {
   buildEmptyPixmap,
   buildIconPixmap,
   buildToolTip,
   decodeIcon,
   type Icon,
-  setGError,
   stringTuple,
 } from './sni-variants';
 
 /**
- * Tray as a StatusNotifierItem on the session bus, gated by BUNMASKA_ENABLE_LINUX_TRAY (unset in
- * CI, which gets an inert tray). Create it on the pumped main thread (the linux-dbus THREAD
- * INVARIANT). The vtable JSCallbacks are retained forever and never closed: GDBus's copy of the
- * vtable holds their raw function pointers.
+ * Tray as a StatusNotifierItem plus its com.canonical.dbusmenu menu, each tray on its own bus
+ * connection: closing it is what makes every host drop the icon. Gated by BUNMASKA_ENABLE_LINUX_TRAY
+ * (unset in CI, which gets an inert tray). Create it on the pumped main thread (linux-dbus).
  */
 
-const OBJECT_PATH_PREFIX = '/StatusNotifierItem';
+const ITEM_PATH = '/StatusNotifierItem';
+const MENU_PATH = '/MenuBar';
 const SNI_IFACE = 'org.kde.StatusNotifierItem';
 const WATCHER_NAME = 'org.kde.StatusNotifierWatcher';
 const WATCHER_PATH = '/StatusNotifierWatcher';
 
 /** Only served properties are declared, so GetAll never hits an unserved one. */
-export const SNI_XML = `<node>
+const SNI_XML = `<node>
  <interface name="org.kde.StatusNotifierItem">
   <property name="Category" type="s" access="read"/>
   <property name="Id" type="s" access="read"/>
@@ -70,12 +54,6 @@ export const SNI_XML = `<node>
 /** Unset in CI, which gets an inert tray. */
 const liveTrayEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_TRAY'] === '1';
 
-// Never freed: the vtable JSCallbacks, node infos and vtable arrays of every registered tray.
-const retained: {
-  callbacks: JSCallback[];
-  misc: unknown[];
-} = { callbacks: [], misc: [] };
-
 /** For a disabled gate, a missing bus or a failed export; never touches the bus. */
 const inertInstance = (): TrayInstance => {
   let destroyed = false;
@@ -94,12 +72,10 @@ const inertInstance = (): TrayInstance => {
 
 type State = {
   readonly id: string;
-  status: 'Active' | 'Passive';
   title: string;
   toolTip: string;
   icon: Icon | null;
   click: (() => void) | null;
-  menu: { realize(): bigint } | null;
 };
 
 /** A floating GVariant, or null for a name GDBus would already have rejected. */
@@ -113,7 +89,7 @@ const getPropertyValue = (state: State, name: string): Pointer | null => {
     case 'Title':
       return g.g_variant_new_string(cstr(state.title));
     case 'Status':
-      return g.g_variant_new_string(cstr(state.status));
+      return g.g_variant_new_string(cstr('Active'));
     case 'IconName':
       return g.g_variant_new_string(cstr(''));
     case 'IconPixmap':
@@ -121,7 +97,7 @@ const getPropertyValue = (state: State, name: string): Pointer | null => {
     case 'ToolTip':
       return buildToolTip(state.title, state.toolTip);
     case 'Menu':
-      return g.g_variant_new_object_path(cstr('/NO_DBUSMENU'));
+      return g.g_variant_new_object_path(cstr(MENU_PATH));
     case 'ItemIsMenu':
       return g.g_variant_new_boolean(0);
     default:
@@ -129,141 +105,48 @@ const getPropertyValue = (state: State, name: string): Pointer | null => {
   }
 };
 
-let trayCount = 0;
-let trayPopupHost: Pointer | null = null;
-
-const popupTrayMenu = (menu: { realize(): bigint }): void => {
-  const entry = rewireForWindow(menu.realize(), () => undefined);
-  if (entry === undefined) {
-    return;
-  }
-  const gtk = loadGtkFFI().symbols;
-  trayPopupHost ??= gtk.gtk_window_new();
-  if (trayPopupHost === null) {
-    return;
-  }
-  gtk.gtk_window_set_default_size(trayPopupHost, 1, 1);
-  gtk.gtk_widget_set_visible(trayPopupHost, 1);
-  const menuFfi = loadGtkMenuFFI().symbols;
-  const popover = menuFfi.gtk_popover_menu_new_from_model(
-    Number(entry.model) as unknown as Pointer,
+/** Fire and forget: no watcher means no icon, never a wait. */
+const registerWithWatcher = (conn: Pointer): void => {
+  callNoReply(
+    conn,
+    WATCHER_NAME,
+    WATCHER_PATH,
+    WATCHER_NAME,
+    'RegisterStatusNotifierItem',
+    stringTuple(ITEM_PATH),
   );
-  if (popover === null) {
-    return;
-  }
-  menuFfi.gtk_widget_set_parent(popover, trayPopupHost);
-  menuFfi.gtk_widget_insert_action_group(
-    popover,
-    cstr(ACTION_GROUP_PREFIX),
-    Number(entry.group) as unknown as Pointer,
-  );
-  menuFfi.gtk_popover_popup(popover);
 };
 
-/** Null on any failure. */
+/** Null when an export failed; `conn` is then still the caller's to close. */
 const createLive = (conn: Pointer, initialImage: string, appName: string): TrayInstance | null => {
-  const gdbus = loadGDBusFFI();
-  // One object path per tray: a second registration at a shared path fails on one connection.
-  const objectPath = `${OBJECT_PATH_PREFIX}/${trayCount++}`;
-  const node = nodeInfoNewForXml(SNI_XML);
-  if (node === null) {
-    return null; // malformed XML
-  }
-  const iface = nodeInfoLookupInterface(node, SNI_IFACE);
-  if (iface === null) {
-    return null;
-  }
-
   const state: State = {
     id: appName,
-    status: 'Active',
     title: appName,
     toolTip: '',
     icon: decodeIcon(initialImage),
     click: null,
-    menu: null,
   };
-
-  // Both handlers catch: a throw must not unwind into the GDBus dispatch.
-  const getProp = new JSCallback((_c, _s, _p, _i, propName, error, _u): Pointer | null => {
-    let value: Pointer | null = null;
-    try {
-      value = getPropertyValue(state, readBorrowedString(propName));
-    } catch (error) {
-      reportCallbackError(error);
-      value = null;
-    }
-    if (value === null) {
-      setGError(error, 'StatusNotifierItem property unavailable');
-    }
-    return value;
-  }, DBUS_GET_PROPERTY_CB_DEF);
-
-  const methodCall = new JSCallback((_c, _s, _p, _i, method, _params, invocation, _u): void => {
-    try {
-      const name = readBorrowedString(method);
-      if (name === 'Activate') {
-        state.click?.();
-      } else if (name === 'ContextMenu' || name === 'SecondaryActivate') {
-        if (state.menu !== null) {
-          popupTrayMenu(state.menu);
-        }
+  const clicked = reportingThrows(() => state.click?.());
+  // Activate is a left click; ContextMenu and the rest answer empty: hosts draw the dbusmenu.
+  const item = exportObject(
+    conn,
+    ITEM_PATH,
+    SNI_XML,
+    SNI_IFACE,
+    (name) => getPropertyValue(state, name),
+    (method) => {
+      if (method === 'Activate') {
+        clicked();
       }
-    } catch (error) {
-      // A throwing click handler must not skip the reply below.
-      reportCallbackError(error);
-    }
-    // Complete every method with an empty reply so the host is never left hanging.
-    gdbus.symbols.g_dbus_method_invocation_return_value(invocation, null);
-  }, DBUS_METHOD_CALL_CB_DEF);
-
-  // Never registered, so native code holds neither: safe to close on the failure paths.
-  const closeCallbacks = (): null => {
-    methodCall.close();
-    getProp.close();
+      return null;
+    },
+  );
+  const menu = item === 0 ? null : exportDbusMenu(conn, MENU_PATH);
+  if (menu === null) {
     return null;
-  };
-  const mcPtr = methodCall.ptr;
-  const gpPtr = getProp.ptr;
-  if (mcPtr === null || gpPtr === null) {
-    return closeCallbacks();
   }
-
-  // [method_call, get_property, set_property = NULL, padding x8]: every property is read-only,
-  // so GDBus rejects a Set before it would dispatch one.
-  const vtable = new BigUint64Array(VTABLE_SLOTS);
-  vtable[0] = BigInt(mcPtr);
-  vtable[1] = BigInt(gpPtr);
-
-  const regId = registerObject(conn, objectPath, iface, ptr(vtable));
-  if (regId === 0) {
-    return closeCallbacks();
-  }
-  retained.callbacks.push(methodCall, getProp); // load-bearing: the vtable copy points here.
-  retained.misc.push(node, vtable);
-
   let destroyed = false;
-  // Registered by object path: the watcher pairs it with our sender's unique name (the
-  // libappindicator form). Absent watcher => fast null => the icon simply doesn't appear.
-  const registerWithWatcher = (): void => {
-    const args = stringTuple(objectPath);
-    if (args === null) {
-      return;
-    }
-    const reply = callMethodSync(
-      conn,
-      WATCHER_NAME,
-      WATCHER_PATH,
-      WATCHER_NAME,
-      'RegisterStatusNotifierItem',
-      args,
-    );
-    if (reply !== null) {
-      loadGlibFFI().symbols.g_variant_unref(reply);
-    }
-  };
-  registerWithWatcher();
-  // A watcher that starts or restarts after us has no record of this item.
+  // Subscribed first: a watcher that starts or restarts after us has no record of this item.
   subscribeSignal(
     conn,
     {
@@ -275,26 +158,35 @@ const createLive = (conn: Pointer, initialImage: string, appName: string): TrayI
     },
     () => {
       if (!destroyed) {
-        registerWithWatcher();
+        registerWithWatcher(conn);
       }
     },
   );
+  registerWithWatcher(conn);
+  const changed = (signal: string): void => {
+    if (!destroyed) {
+      emitSignal(conn, ITEM_PATH, SNI_IFACE, signal, null); // argument-less; hosts re-fetch.
+    }
+  };
 
   return {
     setToolTip: (toolTip) => {
       state.toolTip = toolTip;
-      emitSignal(conn, objectPath, SNI_IFACE, 'NewToolTip', null);
+      changed('NewToolTip');
     },
     setTitle: (title) => {
       state.title = title;
-      emitSignal(conn, objectPath, SNI_IFACE, 'NewTitle', null);
+      changed('NewTitle');
     },
     setImage: (image) => {
       state.icon = decodeIcon(image);
-      emitSignal(conn, objectPath, SNI_IFACE, 'NewIcon', null); // argument-less; host re-fetches.
+      changed('NewIcon');
     },
-    setContextMenu: (menu) => {
-      state.menu = menu;
+    // One realization per call: the specs are kept and the GMenu copy released at once.
+    setContextMenu: (contextMenu) => {
+      if (!destroyed) {
+        menu.setItems(contextMenu === null ? [] : (takeMenuSpecs(contextMenu.realize()) ?? []));
+      }
     },
     onClick: (callback) => {
       state.click = callback;
@@ -304,27 +196,32 @@ const createLive = (conn: Pointer, initialImage: string, appName: string): TrayI
         return;
       }
       destroyed = true;
-      // Hosts keep an item until our connection closes; Passive hides it (as libappindicator does).
-      state.status = 'Passive';
-      const passive = stringTuple('Passive');
-      if (passive !== null) {
-        emitSignal(conn, objectPath, SNI_IFACE, 'NewStatus', passive);
-      }
-      unregisterObject(conn, regId); // do NOT close the callbacks (retained forever).
+      // Every host drops an item whose connection is gone; a Passive item stays in KDE's list.
+      closeBusConnection(conn);
     },
     isDestroyed: () => destroyed,
   };
 };
 
+/** The live tray on the session bus, or on the bus at `address` (an integration test's own). */
+export const createLinuxTray = (image: string, appName: string, address?: string): TrayInstance => {
+  const conn = openBusConnection(address);
+  if (conn === null) {
+    return inertInstance();
+  }
+  let live: TrayInstance | null = null;
+  try {
+    live = createLive(conn, image, appName);
+  } catch {
+    // A missing gdk-pixbuf leaves the tray inert, as a missing bus does.
+  }
+  if (live === null) {
+    closeBusConnection(conn);
+  }
+  return live ?? inertInstance();
+};
+
 export const linuxTrayBackend: TrayBackend = {
-  create: (image, _options, appName = 'Bunmaska') => {
-    if (!liveTrayEnabled()) {
-      return inertInstance();
-    }
-    const conn = probeSessionBusUnchecked();
-    if (conn === null) {
-      return inertInstance();
-    }
-    return createLive(conn, image, appName) ?? inertInstance();
-  },
+  create: (image, _options, appName = 'Bunmaska') =>
+    liveTrayEnabled() ? createLinuxTray(image, appName) : inertInstance(),
 };

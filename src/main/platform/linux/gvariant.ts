@@ -30,6 +30,20 @@ export const tuple = (...children: ReadonlyArray<Pointer | null>): Pointer | nul
   );
 };
 
+/** A floating array of `type` (`'as'`, `'a{sv}'`...) that sinks its floating `values`. */
+export const arrayOf = (type: string, values: ReadonlyArray<Pointer | null>): Pointer | null => {
+  const g = loadGlibFFI().symbols;
+  const builder = g.g_variant_builder_new(variantType(type));
+  for (const value of values) {
+    if (value !== null) {
+      g.g_variant_builder_add_value(builder, value);
+    }
+  }
+  const built = g.g_variant_builder_end(builder);
+  g.g_variant_builder_unref(builder);
+  return built;
+};
+
 /**
  * Child `index` of the borrowed `container`, passed to `read` only when its type string is
  * `type`: `g_variant_get_child_value` past the end and a getter on the wrong type ABORT the
@@ -54,6 +68,19 @@ export const readChild = <T>(
   } finally {
     glib.g_variant_unref(child);
   }
+};
+
+/** Every child of the borrowed `array` that has `type`, read by `read`. */
+export const readArray = <T>(array: Pointer, type: string, read: (child: Pointer) => T): T[] => {
+  const values: T[] = [];
+  const count = Number(loadGlibFFI().symbols.g_variant_n_children(array));
+  for (let i = 0; i < count; i += 1) {
+    const value = readChild(array, i, type, read);
+    if (value !== null) {
+      values.push(value);
+    }
+  }
+  return values;
 };
 
 /** The borrowed `a{sv}` `dict`'s value under `key` when it has `type`, else null. */
@@ -81,6 +108,9 @@ export const readBoolean = (value: Pointer): boolean =>
 
 export const readUint32 = (value: Pointer): number =>
   loadGlibFFI().symbols.g_variant_get_uint32(value);
+
+export const readInt32 = (value: Pointer): number =>
+  loadGlibFFI().symbols.g_variant_get_int32(value);
 
 /** An `s`, `o` or `g` value. */
 export const readString = (value: Pointer): string =>

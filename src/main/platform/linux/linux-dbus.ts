@@ -8,11 +8,13 @@ import {
   G_BUS_TYPE_SESSION,
   G_BUS_TYPE_SYSTEM,
   G_DBUS_CALL_FLAGS_NONE,
+  G_DBUS_CONNECTION_FLAGS_BUS_CLIENT,
   G_DBUS_SIGNAL_FLAGS_NONE,
   loadGDBusFFI,
 } from './gdbus-ffi';
 import { loadGlibFFI, readBorrowedString } from './glib-ffi';
-import { readBoolean, readChild, tuple } from './gvariant';
+import { loadGObjectFFI } from './gobject-ffi';
+import { readArray, readBoolean, readChild, readString, tuple } from './gvariant';
 
 /**
  * GDBus primitives (D037, D038). Never block the pumped thread on a reply only our GMainContext
@@ -204,21 +206,6 @@ export const replyChild = <T>(
   }
 };
 
-const hasString = (strings: Pointer, wanted: string): boolean => {
-  const glib = loadGlibFFI().symbols;
-  for (let i = 0n; i < glib.g_variant_n_children(strings); i += 1n) {
-    const entry = glib.g_variant_get_child_value(strings, i);
-    const text = entry === null ? undefined : glib.g_variant_get_string(entry, null)?.toString();
-    if (entry !== null) {
-      glib.g_variant_unref(entry);
-    }
-    if (text === wanted) {
-      return true;
-    }
-  }
-  return false;
-};
-
 /** Whether `name` is owned now or startable by D-Bus activation: two bounded daemon calls. */
 export const busNameAvailable = (conn: Pointer, name: string): boolean => {
   const glib = loadGlibFFI().symbols;
@@ -229,57 +216,68 @@ export const busNameAvailable = (conn: Pointer, name: string): boolean => {
     return true;
   }
   return (
-    replyChild(call('ListActivatableNames', null), 'as', (list) => hasString(list, name)) === true
+    replyChild(call('ListActivatableNames', null), 'as', (list) =>
+      readArray(list, 's', readString).includes(name),
+    ) === true
   );
 };
-
-/** Transfer-full; keep it alive for as long as an object is registered with it. */
-export const nodeInfoNewForXml = (xml: string): Pointer | null =>
-  loadGDBusFFI().symbols.g_dbus_node_info_new_for_xml(cstr(xml), null);
-
-/** BORROWED from `node`. */
-export const nodeInfoLookupInterface = (node: Pointer, name: string): Pointer | null =>
-  loadGDBusFFI().symbols.g_dbus_node_info_lookup_interface(node, cstr(name));
 
 /**
- * Returns the registration id (0 on failure). GDBus copies the vtable, but the copy holds the
- * JSCallbacks' raw function pointers: the caller must retain those callbacks forever.
+ * A private bus connection to `address` (default: the session bus), or null without one. Unlike
+ * g_bus_get_sync's shared connection, closing it makes the bus drop every name, object and match
+ * it held, and losing the bus does not exit the process.
  */
-export const registerObject = (
-  conn: Pointer,
-  objectPath: string,
-  interfaceInfo: Pointer,
-  vtablePtr: Pointer,
-): number =>
-  loadGDBusFFI().symbols.g_dbus_connection_register_object(
-    conn,
-    cstr(objectPath),
-    interfaceInfo,
-    vtablePtr,
-    null,
-    null,
-    null,
-  );
-
-export const unregisterObject = (conn: Pointer, registrationId: number): void => {
-  loadGDBusFFI().symbols.g_dbus_connection_unregister_object(conn, registrationId);
+export const openBusConnection = (address?: string): Pointer | null => {
+  const gdbus = loadGDBusFFI().symbols;
+  try {
+    let target = address;
+    if (target === undefined) {
+      const found = gdbus.g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, null, null);
+      if (found === null) {
+        return null;
+      }
+      target = readBorrowedString(found);
+      loadGlibFFI().symbols.g_free(found);
+    }
+    return gdbus.g_dbus_connection_new_for_address_sync(
+      cstr(target),
+      G_DBUS_CONNECTION_FLAGS_BUS_CLIENT,
+      null,
+      null,
+      null,
+    );
+  } catch {
+    return null;
+  }
 };
 
-/** Broadcast. `parameters` (floating, or null for no arguments) is CONSUMED. */
-export const emitSignal = (
+/** Closes and releases a connection from {@link openBusConnection}. */
+export const closeBusConnection = (conn: Pointer): void => {
+  loadGDBusFFI().symbols.g_dbus_connection_close(conn, null, null, null);
+  loadGObjectFFI().symbols.g_object_unref(conn); // the close keeps its own ref until it is done
+};
+
+/** Sent with NO_REPLY_EXPECTED, so nothing waits. `parameters` (floating, or null) is CONSUMED. */
+export const callNoReply = (
   conn: Pointer,
+  busName: string,
   objectPath: string,
   iface: string,
-  signalName: string,
+  method: string,
   parameters: Pointer | null,
 ): void => {
-  loadGDBusFFI().symbols.g_dbus_connection_emit_signal(
+  loadGDBusFFI().symbols.g_dbus_connection_call(
     conn,
-    null, // no destination
+    cstr(busName),
     cstr(objectPath),
     cstr(iface),
-    cstr(signalName),
+    cstr(method),
     parameters,
+    null,
+    G_DBUS_CALL_FLAGS_NONE,
+    DBUS_CALL_TIMEOUT_MS,
+    null,
+    null,
     null,
   );
 };

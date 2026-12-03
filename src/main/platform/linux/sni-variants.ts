@@ -101,17 +101,6 @@ export const buildToolTip = (title: string, text: string): Pointer | null => {
   return value;
 };
 
-/** Fill a getter's `GError**`: GDBus g_asserts (aborts) on a NULL Get value without one. */
-export const setGError = (out: Pointer | null, message: string): void => {
-  if (out === null) {
-    return; // GetAll passes NULL and skips the property.
-  }
-  const g = loadGlibFFI().symbols;
-  const domain = g.g_quark_from_string(cstr('bunmaska-tray'));
-  const gerror = g.g_error_new_literal(domain, 0, cstr(message));
-  new BigUint64Array(toArrayBuffer(out, 0, 8))[0] = BigInt(gerror ?? 0);
-};
-
 /** A floating one-string tuple `(s)`, or null. */
 export const stringTuple = (value: string): Pointer | null =>
   tuple(loadGlibFFI().symbols.g_variant_new_string(cstr(value)));

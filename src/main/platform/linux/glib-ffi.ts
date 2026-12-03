@@ -130,6 +130,11 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.u32,
   },
+  // (value /*GVariant* 'i'*/) -> gint32; the same guard.
+  g_variant_get_int32: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
   // (dictionary /*a{s*}*/, key, expected_type /*GVariantType*; unboxes an a{sv} 'v'*/) ->
   //  GVariant* (transfer-full), or NULL when the key is absent or holds another type.
   g_variant_lookup_value: {
@@ -170,6 +175,16 @@ export const GLIB_FFI_SYMBOLS = {
   // (object_path) -> GVariant* 'o' (FLOATING).
   g_variant_new_object_path: {
     args: [FFIType.cstring],
+    returns: FFIType.pointer,
+  },
+  // (value) -> GVariant* 'v' boxing `value` (FLOATING; SINKS a floating `value`).
+  g_variant_new_variant: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (key, value) -> GVariant* '{kv}' (FLOATING; SINKS both).
+  g_variant_new_dict_entry: {
+    args: [FFIType.pointer, FFIType.pointer],
     returns: FFIType.pointer,
   },
   // (type_string) -> GVariantType* (transfer-full). Builders BORROW it.
