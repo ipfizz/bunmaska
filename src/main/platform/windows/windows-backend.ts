@@ -118,6 +118,8 @@ class WindowsWindow implements NativeWindow {
         this.#closedListeners.emit();
       }
     });
+    // Electron's default placement; CW_USEDEFAULT cascades, and the api moves it to x/y after.
+    this.center();
     if (options.fullscreen === true) {
       this.setFullScreen(true);
     }
