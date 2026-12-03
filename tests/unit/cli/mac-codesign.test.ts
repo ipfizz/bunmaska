@@ -40,10 +40,12 @@ describe('buildCodesignArgs', () => {
 });
 
 describe('codesignEntitlements', () => {
-  test('grants allow-jit, without which bun:ffi refuses to load under the hardened runtime', () => {
-    expect(codesignEntitlements()).toContain(
-      '<key>com.apple.security.cs.allow-jit</key>\n  <true/>',
-    );
+  test('grants only allow-jit, all bun:ffi and the system WebKit need under the hardened runtime', () => {
+    const plist = codesignEntitlements();
+    expect([...plist.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1])).toEqual([
+      'com.apple.security.cs.allow-jit',
+    ]);
+    expect(plist).toContain('<key>com.apple.security.cs.allow-jit</key>\n  <true/>');
   });
 });
 

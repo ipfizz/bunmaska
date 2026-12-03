@@ -1,28 +1,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { plistDocument, plistEntry } from './mac-plist';
 import { runTool } from './run-tool';
 
 /**
- * `allow-jit` is mandatory: without it a hardened app throws "bun:ffi requires the JIT"
- * (Bun 1.4.2); the system WebKit/AppKit load with it alone. `disable-library-validation`
- * lets the app dlopen dylibs its team did not sign (user native modules).
- * ponytail: the two extra grants ship by default; make them config opt-ins
+ * `allow-jit` alone: without it a hardened app throws "bun:ffi requires the JIT" (Bun 1.4.2), and
+ * the system WebKit and AppKit need nothing more. Never library validation off by default: it lets
+ * any dylib the app is tricked into loading run with the app's keychain items and permissions.
  */
 export const codesignEntitlements = (): string =>
-  `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.cs.allow-jit</key>
-  <true/>
-  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-  <true/>
-  <key>com.apple.security.cs.disable-library-validation</key>
-  <true/>
-</dict>
-</plist>
-`;
+  plistDocument([plistEntry('com.apple.security.cs.allow-jit', true)]);
 
 /**
  * `--options runtime` (the hardened runtime) is required for notarization; `-` signs ad hoc.
