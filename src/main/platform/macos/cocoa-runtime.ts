@@ -1,12 +1,11 @@
 import { cstr } from '../cstr';
-import { ClassCache } from './cocoa-class-cache';
 import { loadCocoaFFI } from './cocoa-ffi';
-import { SelectorCache } from './cocoa-selector-cache';
+import { NameCache, throwOnMissingClass } from './cocoa-name-cache';
 import type { Handle } from './objc';
 
 export type CocoaRuntime = {
-  readonly selectors: SelectorCache;
-  readonly classes: ClassCache;
+  readonly selectors: NameCache;
+  readonly classes: NameCache;
   readonly msgSend: (receiver: Handle, selector: Handle) => Handle;
 };
 
@@ -21,8 +20,8 @@ export const cocoa = (): CocoaRuntime => {
   const ffi = loadCocoaFFI();
 
   cached = {
-    selectors: new SelectorCache((name) => ffi.symbols.sel_registerName(cstr(name))),
-    classes: new ClassCache((name) => ffi.symbols.objc_getClass(cstr(name))),
+    selectors: new NameCache((name) => ffi.symbols.sel_registerName(cstr(name))),
+    classes: new NameCache(throwOnMissingClass((name) => ffi.symbols.objc_getClass(cstr(name)))),
     msgSend: (receiver, selector) => ffi.symbols.objc_msgSend(receiver, selector),
   };
   return cached;
