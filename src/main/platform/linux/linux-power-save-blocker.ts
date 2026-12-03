@@ -1,8 +1,8 @@
-import { type Pointer, ptr } from 'bun:ffi';
 import type { NativeBlocker, PowerSaveBlockerBackend, PowerSaveBlockerType } from '../services';
 import { cstr } from '../cstr';
 import { loadGlibFFI } from './glib-ffi';
-import { callMethodSync, getSessionBus } from './linux-dbus';
+import { readUint32, tuple } from './gvariant';
+import { callMethodSync, getSessionBus, replyChild } from './linux-dbus';
 
 // D038: both types map to ScreenSaver idle inhibition on the gated session bus.
 // ponytail: 'prevent-app-suspension' does not block lid or explicit sleep; logind Inhibit('sleep') is the upgrade.
@@ -16,65 +16,22 @@ const UNINHIBIT = 'UnInhibit';
 const reasonFor = (type: PowerSaveBlockerType): string =>
   type === 'prevent-display-sleep' ? 'Preventing display sleep' : 'Preventing app suspension';
 
-const inhibitArgs = (app: string, reason: string): Pointer | null => {
-  const glib = loadGlibFFI();
-  const a = glib.symbols.g_variant_new_string(cstr(app));
-  const r = glib.symbols.g_variant_new_string(cstr(reason));
-  if (a === null || r === null) {
-    return null;
-  }
-  const children = new BigUint64Array([BigInt(a), BigInt(r)]);
-  return glib.symbols.g_variant_new_tuple(ptr(children), 2n); // sinks a, r
-};
-
-const uninhibitArgs = (cookie: number): Pointer | null => {
-  const glib = loadGlibFFI();
-  const c = glib.symbols.g_variant_new_uint32(cookie);
-  if (c === null) {
-    return null;
-  }
-  const children = new BigUint64Array([BigInt(c)]);
-  return glib.symbols.g_variant_new_tuple(ptr(children), 1n);
-};
-
-/** Type-guarded: `g_variant_get_uint32` on a non-`u` child ABORTS. */
-const readCookie = (reply: Pointer): number | null => {
-  const glib = loadGlibFFI();
-  if (glib.symbols.g_variant_n_children(reply) < 1n) {
-    return null;
-  }
-  const child = glib.symbols.g_variant_get_child_value(reply, 0n);
-  if (child === null) {
-    return null;
-  }
-  try {
-    if (glib.symbols.g_variant_get_type_string(child)?.toString() !== 'u') {
-      return null;
-    }
-    return glib.symbols.g_variant_get_uint32(child);
-  } finally {
-    glib.symbols.g_variant_unref(child);
-  }
-};
+const string = (value: string) => loadGlibFFI().symbols.g_variant_new_string(cstr(value));
 
 const acquire = (type: PowerSaveBlockerType, appName = 'Bunmaska'): NativeBlocker | null => {
   const bus = getSessionBus();
   if (bus === null) {
     return null;
   }
-  const args = inhibitArgs(appName, reasonFor(type));
+  const args = tuple(string(appName), string(reasonFor(type)));
   if (args === null) {
     return null;
   }
-  const reply = callMethodSync(bus, SS_NAME, SS_PATH, SS_IFACE, INHIBIT, args);
-  if (reply === null) {
-    return null;
-  }
-  try {
-    return readCookie(reply);
-  } finally {
-    loadGlibFFI().symbols.g_variant_unref(reply); // call_sync reply is transfer-full.
-  }
+  return replyChild(
+    callMethodSync(bus, SS_NAME, SS_PATH, SS_IFACE, INHIBIT, args),
+    'u',
+    readUint32,
+  );
 };
 
 const release = (handle: NativeBlocker): void => {
@@ -82,7 +39,7 @@ const release = (handle: NativeBlocker): void => {
   if (bus === null) {
     return;
   }
-  const args = uninhibitArgs(handle as number);
+  const args = tuple(loadGlibFFI().symbols.g_variant_new_uint32(handle as number));
   if (args === null) {
     return;
   }

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Pointer } from 'bun:ffi';
 import { idleStateFrom } from '../idle-state';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
-import { loadGlibFFI } from './glib-ffi';
+import { readBoolean, readChild } from './gvariant';
 import { getSystemBus, type SignalEvent, type SignalMatch, subscribeSignal } from './linux-dbus';
 
 // logind on the system bus (D037). Lock/Unlock are a Bunmaska extension (Electron has none on Linux) and
@@ -26,28 +26,8 @@ export const decodePrepareForSleep = (start: boolean, handlers: PowerEventHandle
   }
 };
 
-/**
- * `g_variant_get_child_value` (bad index) and `g_variant_get_boolean` (non-`b`) ABORT, which no
- * try/catch can stop: check the count and type first. The tuple is borrowed; the child is transfer-full.
- */
-const readSleepBoolean = (parameters: Pointer): boolean => {
-  const glib = loadGlibFFI();
-  if (glib.symbols.g_variant_n_children(parameters) < 1n) {
-    return false;
-  }
-  const child = glib.symbols.g_variant_get_child_value(parameters, 0n);
-  if (child === null) {
-    return false;
-  }
-  try {
-    if (glib.symbols.g_variant_get_type_string(child)?.toString() !== 'b') {
-      return false;
-    }
-    return glib.symbols.g_variant_get_boolean(child) !== 0;
-  } finally {
-    glib.symbols.g_variant_unref(child);
-  }
-};
+const readSleepBoolean = (parameters: Pointer): boolean =>
+  readChild(parameters, 0, 'b', readBoolean) === true;
 
 export type PowerDbusDeps = {
   getSystemBus: () => Pointer | null;

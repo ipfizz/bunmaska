@@ -1,26 +1,11 @@
 import { type Pointer, ptr, toArrayBuffer } from 'bun:ffi';
-import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { loadGdkPixbufFFI } from './gdk-pixbuf-ffi';
 import { loadGlibFFI } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
+import { tuple, variantType } from './gvariant';
 
 // The StatusNotifierItem wire values: GVariant builders and the IconPixmap pixel encoding.
-
-/** One `GVariantType*` per type string, never freed. */
-const variantTypes = new Map<string, Pointer>();
-const variantType = (typeString: string): Pointer => {
-  const cached = variantTypes.get(typeString);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const t = loadGlibFFI().symbols.g_variant_type_new(cstr(typeString));
-  if (t === null) {
-    throw new FFIError(`g_variant_type_new('${typeString}') returned null`);
-  }
-  variantTypes.set(typeString, t);
-  return t;
-};
 
 /**
  * GdkPixbuf rows (RGB or RGBA, rowstride-padded) to packed ARGB32 in NETWORK byte order, the
@@ -128,8 +113,5 @@ export const setGError = (out: Pointer | null, message: string): void => {
 };
 
 /** A floating one-string tuple `(s)`, or null. */
-export const stringTuple = (value: string): Pointer | null => {
-  const g = loadGlibFFI().symbols;
-  const child = g.g_variant_new_string(cstr(value));
-  return child === null ? null : g.g_variant_new_tuple(new BigUint64Array([BigInt(child)]), 1n);
-};
+export const stringTuple = (value: string): Pointer | null =>
+  tuple(loadGlibFFI().symbols.g_variant_new_string(cstr(value)));
