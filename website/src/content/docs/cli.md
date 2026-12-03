@@ -9,12 +9,13 @@ Installing the package gives you the `bunmaska` command - your **developer tool*
 
 ## `bunmaska init [dir]`
 
-Scaffolds a runnable starter from an embedded template: `src/main.ts`, `src/preload.js`, a renderer page (`src/index.html`), a `bunmaska.config.ts`, a `package.json` wired to depend on `bunmaska` (with `@types/bun` and a `build` script that writes into `out/`), a `tsconfig.json` so it type-checks out of the box, plus a `.gitignore` and a `README.md`. The app is named after the directory unless you name it yourself. Like an Electron starter, it quits when its last window closes, except on macOS, where clicking the Dock icon reopens a window.
+Scaffolds a runnable starter from an embedded template: `src/main.ts`, `src/preload.js`, a renderer page (`src/index.html`), a `bunmaska.config.ts`, a `package.json` wired to depend on `bunmaska` (with `@types/bun` and a `build` script that writes into `out/`), a `tsconfig.json` so it type-checks out of the box, plus a `.gitignore` and a `README.md`. The app is named after the directory unless you name it yourself, and its package name and bundle id (`com.example.<name>`) follow from that name; `--id <bundle.id>` sets the bundle id. A name with no Latin letter or digit, such as `日記`, takes them from the folder name instead, or asks for `--id` when that has none either. Like an Electron starter, it quits when its last window closes, except on macOS, where clicking the Dock icon reopens a window.
 
 ```sh
 bunmaska init my-app        # creates ./my-app, named my-app
 bunmaska init .             # scaffolds into the current directory, named after it
 bunmaska init my-app .      # scaffolds into the current directory, named my-app
+bunmaska init 日記 diary --id com.example.diary
 ```
 
 It refuses to overwrite: if any file it would write already exists, nothing is written.

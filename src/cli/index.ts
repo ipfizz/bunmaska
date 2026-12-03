@@ -21,7 +21,10 @@ import { USAGE } from './usage';
 export type { DispatchDeps } from './build-command';
 
 const runInitCommand = (command: Extract<Command, { kind: 'init' }>): number => {
-  const result = runInit(command.dir, command.name);
+  const result = runInit(command.dir, {
+    ...(command.name !== undefined ? { name: command.name } : {}),
+    ...(command.id !== undefined ? { id: command.id } : {}),
+  });
   out(`Scaffolded ${result.name} in ${result.dir}`);
   for (const path of result.written) {
     out(`  create ${path}`);

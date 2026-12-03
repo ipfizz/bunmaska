@@ -14,7 +14,7 @@ export type EngineSubcommand =
 export type Command =
   | { readonly kind: 'help' }
   | { readonly kind: 'version' }
-  | { readonly kind: 'init'; readonly dir: string; readonly name?: string }
+  | { readonly kind: 'init'; readonly dir: string; readonly name?: string; readonly id?: string }
   | { readonly kind: 'dev'; readonly entry?: string }
   | { readonly kind: 'run'; readonly entry: string; readonly args: readonly string[] }
   | { readonly kind: 'build'; readonly entry?: string; readonly options: BuildOptions }
@@ -32,16 +32,25 @@ const unexpected = (command: string, args: readonly string[], max: number): Comm
 };
 
 /** `init [dir]` scaffolds into dir; `init <name> <dir>` also names the app. */
-const parseInit = (rest: readonly string[]): Command => {
+const parseInit = (args: readonly string[]): Command => {
+  const at = args.indexOf('--id');
+  const id = at === -1 ? undefined : args[at + 1];
+  if (at !== -1 && id === undefined) {
+    return { kind: 'error', message: 'bunmaska init: --id requires a bundle id' };
+  }
+  const rest = at === -1 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
   const error = unexpected('init', rest, 2);
   if (error !== undefined) {
     return error;
   }
   const [first, second] = rest;
-  if (first !== undefined && second !== undefined) {
-    return { kind: 'init', dir: second, name: first };
-  }
-  return { kind: 'init', dir: first ?? '.' };
+  const named = first !== undefined && second !== undefined;
+  return {
+    kind: 'init',
+    dir: (named ? second : first) ?? '.',
+    ...(named ? { name: first } : {}),
+    ...(id !== undefined ? { id } : {}),
+  };
 };
 
 const parseDev = (rest: readonly string[]): Command => {

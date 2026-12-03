@@ -5,6 +5,8 @@ export const USAGE = `bunmaska ${BUNMASKA_VERSION}
 Usage:
   bunmaska init [dir]                    Scaffold a new Bunmaska project (default: .)
   bunmaska init <name> <dir>             ...named <name>, e.g. init my-app .
+                [--id <bundle.id>]       ...with this bundle id (default:
+                                         com.example.<name>)
   bunmaska dev [entry.ts]                Run the app, restarting on file changes
   bunmaska run <entry|dir> [args...]     Launch a Bunmaska app (bun run <entry>); a
                                          directory runs its package.json "main"
