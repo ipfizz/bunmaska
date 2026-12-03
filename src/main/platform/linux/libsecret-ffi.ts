@@ -1,4 +1,5 @@
 import { FFIType, type Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
@@ -100,7 +101,7 @@ export const secretSchema = (kind: SchemaKind): Pointer => {
     null,
   );
   if (schema === null) {
-    throw new Error('safeStorage: secret_schema_new() returned null');
+    throw new FFIError('safeStorage: secret_schema_new() returned null');
   }
   schemas.set(kind, schema);
   return schema;

@@ -1,4 +1,5 @@
 import { CString, JSCallback, type Pointer, ptr } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { cstr } from '../cstr';
 import type { BuiltProtocolResponse, NativeProtocol } from '../native';
@@ -129,7 +130,7 @@ export const registerUriScheme = (
   const callback = makeUriSchemeCallback(dispatch);
   if (callback.ptr === null) {
     callback.close();
-    throw new Error(`failed to allocate a URI-scheme callback thunk for '${scheme}'`);
+    throw new FFIError(`failed to allocate a URI-scheme callback thunk for '${scheme}'`);
   }
   retainedCallbacks.add(callback);
   webkit.symbols.webkit_web_context_register_uri_scheme(

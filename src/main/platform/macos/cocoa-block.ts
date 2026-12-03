@@ -1,4 +1,5 @@
 import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { callFromNative, dataSymbolAddress, type Handle } from './objc';
 
 /**
@@ -69,7 +70,7 @@ export const makeOneShotBlock = (
   const invokePtr = cb.ptr;
   if (invokePtr === null) {
     cb.close();
-    throw new Error('cocoa-block: failed to allocate the block JSCallback');
+    throw new FFIError('cocoa-block: failed to allocate the block JSCallback');
   }
 
   const literal = new Uint8Array(BLOCK_LITERAL_SIZE);

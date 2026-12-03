@@ -1,5 +1,5 @@
 import { CString, type Pointer, read } from 'bun:ffi';
-import { InvalidArgumentError } from '../../../common/errors';
+import { FFIError, InvalidArgumentError } from '../../../common/errors';
 import {
   type Cookie,
   type CookieFilter,
@@ -23,11 +23,11 @@ const cookieManager = (): Pointer => {
   const wk = loadWebKitGtkFFI().symbols;
   const session = wk.webkit_network_session_get_default();
   if (session === null) {
-    throw new Error('webkit_network_session_get_default returned null');
+    throw new FFIError('webkit_network_session_get_default returned null');
   }
   const manager = wk.webkit_network_session_get_cookie_manager(session);
   if (manager === null) {
-    throw new Error('webkit_network_session_get_cookie_manager returned null');
+    throw new FFIError('webkit_network_session_get_cookie_manager returned null');
   }
   return manager;
 };

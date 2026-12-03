@@ -1,4 +1,5 @@
 import type { Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import {
@@ -36,7 +37,7 @@ export type WebViewIpcOptions = {
 
 const requirePointer = (ptr: Pointer | null, what: string): Pointer => {
   if (ptr === null) {
-    throw new Error(`WebKitGTK returned a NULL pointer for ${what}`);
+    throw new FFIError(`WebKitGTK returned a NULL pointer for ${what}`);
   }
   return ptr;
 };

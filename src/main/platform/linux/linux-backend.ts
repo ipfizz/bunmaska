@@ -1,6 +1,6 @@
 import type { Pointer } from 'bun:ffi';
 import { isDevRestart } from '../../dev-reload';
-import { UnsupportedPlatformError } from '../../../common/errors';
+import { FFIError, UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { CooperativePump } from '../../run-loop';
 import { cstr } from '../cstr';
@@ -276,7 +276,7 @@ class LinuxWindow implements NativeWindow {
     this.#defaultHeight = options.height;
     const window = gtk.symbols.gtk_window_new();
     if (window === null) {
-      throw new Error('gtk_window_new() returned NULL');
+      throw new FFIError('gtk_window_new() returned NULL');
     }
     this.#window = window;
     gtk.symbols.gtk_window_set_title(this.#window, cstr(options.title));
@@ -300,7 +300,7 @@ class LinuxWindow implements NativeWindow {
     const menu = loadGtkMenuFFI().symbols;
     const box = menu.gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     if (box === null) {
-      throw new Error('gtk_box_new() returned NULL');
+      throw new FFIError('gtk_box_new() returned NULL');
     }
     this.#box = box;
     // A vertical box gives a non-expanding child its natural height, which is 0 for a webview.
@@ -689,7 +689,7 @@ export class LinuxApplication implements NativeApplication {
     }
     const gtk = loadGtkFFI();
     if (gtk.symbols.gtk_init_check() === 0) {
-      throw new Error('gtk_init_check() failed: no display available for the Linux backend');
+      throw new FFIError('gtk_init_check() failed: no display available for the Linux backend');
     }
     this.#started = true;
     // Pump first: a throwing 'ready' listener must not leave GTK unpumped.

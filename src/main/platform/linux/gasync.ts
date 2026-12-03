@@ -1,4 +1,5 @@
 import { JSCallback, type Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 
 /** ABI shape for `GAsyncReadyCallback`: `(source, result, user_data) -> void`. */
 export const GASYNC_READY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
@@ -33,7 +34,7 @@ export const runAsyncReady = <T>(
     const cbPtr = callback.ptr;
     if (cbPtr === null) {
       inFlight.delete(callback);
-      throw new Error('Failed to allocate a GAsyncReadyCallback thunk');
+      throw new FFIError('Failed to allocate a GAsyncReadyCallback thunk');
     }
     start(cbPtr);
   });

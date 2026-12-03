@@ -1,6 +1,7 @@
 import { CString, type Pointer, ptr } from 'bun:ffi';
 import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { FFIError } from '../../../common/errors';
 import type { DialogBackend, MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
 import { cstr } from '../cstr';
 import { runAsyncReady } from './gasync';
@@ -100,7 +101,7 @@ const showMessageBox = (spec: MessageBoxSpec): Promise<number> => {
     null,
   );
   if (dialog === null) {
-    throw new Error('g_object_new(GtkAlertDialog) returned null');
+    throw new FFIError('g_object_new(GtkAlertDialog) returned null');
   }
   gtk.symbols.gtk_alert_dialog_set_message(dialog, cstr(spec.message));
   gtk.symbols.gtk_alert_dialog_set_detail(dialog, cstr(spec.detail));
@@ -199,7 +200,7 @@ const showOpenDialog = (spec: OpenDialogSpec): Promise<string[]> => {
   const gtk = loadGtkDialogFFI();
   const fileDialog = gtk.symbols.gtk_file_dialog_new();
   if (fileDialog === null) {
-    throw new Error('gtk_file_dialog_new() returned null');
+    throw new FFIError('gtk_file_dialog_new() returned null');
   }
   const method = openDialogMethod(spec);
   gtk.symbols.gtk_file_dialog_set_title(fileDialog, cstr('Open'));
@@ -234,7 +235,7 @@ const showSaveDialog = (spec: SaveDialogSpec): Promise<string> => {
   const gtk = loadGtkDialogFFI();
   const fileDialog = gtk.symbols.gtk_file_dialog_new();
   if (fileDialog === null) {
-    throw new Error('gtk_file_dialog_new() returned null');
+    throw new FFIError('gtk_file_dialog_new() returned null');
   }
   gtk.symbols.gtk_file_dialog_set_title(fileDialog, cstr('Save'));
   gtk.symbols.gtk_file_dialog_set_modal(fileDialog, 1);

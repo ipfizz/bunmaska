@@ -1,4 +1,5 @@
 import { JSCallback } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import type { NotificationBackend, NotificationHandle, NotificationSpec } from '../services';
 import { cstr } from '../cstr';
 import { loadGlibFFI } from './glib-ffi';
@@ -39,7 +40,7 @@ const present = (spec: NotificationSpec): NotificationHandle => {
     null,
   );
   if (notification === null) {
-    throw new Error('notify_notification_new() returned null');
+    throw new FFIError('notify_notification_new() returned null');
   }
   if (spec.appName !== undefined) {
     notify.symbols.notify_notification_set_app_name(notification, cstr(spec.appName));

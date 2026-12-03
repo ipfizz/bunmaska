@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { JSCallback, type Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import { bounded } from '../deadline';
 import { loadGObjectFFI } from './gobject-ffi';
@@ -23,13 +24,13 @@ export const linuxPrintToPDF = (view: Pointer): Promise<Uint8Array> => {
   const operation = wk.webkit_print_operation_new(view);
   if (operation === null) {
     rmSync(dir, { recursive: true, force: true });
-    return Promise.reject(new Error('webkit_print_operation_new returned null'));
+    return Promise.reject(new FFIError('webkit_print_operation_new returned null'));
   }
   const settings = gtk.gtk_print_settings_new();
   if (settings === null) {
     loadGObjectFFI().symbols.g_object_unref(operation);
     rmSync(dir, { recursive: true, force: true });
-    return Promise.reject(new Error('gtk_print_settings_new returned null'));
+    return Promise.reject(new FFIError('gtk_print_settings_new returned null'));
   }
   gtk.gtk_print_settings_set(settings, cstr('printer'), cstr('Print to File'));
   gtk.gtk_print_settings_set(settings, cstr('output-file-format'), cstr('pdf'));

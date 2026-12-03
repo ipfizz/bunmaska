@@ -1,4 +1,5 @@
 import { CString, JSCallback, type Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { cstr } from '../cstr';
 import {
@@ -99,7 +100,7 @@ export const subscribeSignal = (
   );
   const cbPtr = callback.ptr;
   if (cbPtr === null) {
-    throw new Error('Failed to allocate a GDBusSignalCallback thunk');
+    throw new FFIError('Failed to allocate a GDBusSignalCallback thunk');
   }
   retainedSubscriptionCallbacks.push(callback);
   return gdbus.symbols.g_dbus_connection_signal_subscribe(

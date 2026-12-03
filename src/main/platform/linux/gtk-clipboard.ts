@@ -1,4 +1,5 @@
 import { CString, JSCallback, type Pointer, ptr, toArrayBuffer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import type { ClipboardBackend } from '../services';
 import { cstr } from '../cstr';
 import { GASYNC_READY_CB_DEF } from './gasync';
@@ -32,11 +33,13 @@ const getClipboard = (): Pointer => {
   const gdk = loadGdkFFI();
   const display = gdk.symbols.gdk_display_get_default();
   if (display === null) {
-    throw new Error('gdk_display_get_default() returned null (no display / GTK not initialised)');
+    throw new FFIError(
+      'gdk_display_get_default() returned null (no display / GTK not initialised)',
+    );
   }
   const clipboard = gdk.symbols.gdk_display_get_clipboard(display);
   if (clipboard === null) {
-    throw new Error('gdk_display_get_clipboard() returned null');
+    throw new FFIError('gdk_display_get_clipboard() returned null');
   }
   return clipboard;
 };
@@ -199,7 +202,7 @@ const readText = (): Promise<string> =>
     const cbPtr = callback.ptr;
     if (cbPtr === null) {
       inFlight.delete(callback);
-      throw new Error('Failed to allocate a GAsyncReadyCallback thunk for the clipboard read');
+      throw new FFIError('Failed to allocate a GAsyncReadyCallback thunk for the clipboard read');
     }
     gdk.symbols.gdk_clipboard_read_text_async(clipboard, null, cbPtr, null);
   });
@@ -212,13 +215,13 @@ const writeBytes = (mime: string, bytes: Uint8Array): void => {
   // `g_bytes_new` copies, so `bytes` need only outlive that call.
   const gbytes = glib.symbols.g_bytes_new(bytes.length === 0 ? null : ptr(bytes), bytes.length);
   if (gbytes === null) {
-    throw new Error('g_bytes_new() returned null');
+    throw new FFIError('g_bytes_new() returned null');
   }
   const provider = gdk.symbols.gdk_content_provider_new_for_bytes(cstr(mime), gbytes);
   // The provider took its own ref on the GBytes.
   glib.symbols.g_bytes_unref(gbytes);
   if (provider === null) {
-    throw new Error('gdk_content_provider_new_for_bytes() returned null');
+    throw new FFIError('gdk_content_provider_new_for_bytes() returned null');
   }
   // set_content takes its own ref; drop ours or every write leaks the provider and its payload.
   gdk.symbols.gdk_clipboard_set_content(clipboard, provider);
@@ -261,7 +264,9 @@ const readHTML = (): Promise<string> =>
     if (cbPtr === null) {
       inFlight.delete(callback);
       retainedReadBuffers.delete(callback);
-      throw new Error('Failed to allocate a GAsyncReadyCallback thunk for the clipboard HTML read');
+      throw new FFIError(
+        'Failed to allocate a GAsyncReadyCallback thunk for the clipboard HTML read',
+      );
     }
     gdk.symbols.gdk_clipboard_read_async(clipboard, ptr(mimeArray), 0, null, cbPtr, null);
   });
@@ -292,7 +297,7 @@ const readImage = (): Promise<Uint8Array> =>
     if (cbPtr === null) {
       inFlight.delete(callback);
       retainedReadBuffers.delete(callback);
-      throw new Error(
+      throw new FFIError(
         'Failed to allocate a GAsyncReadyCallback thunk for the clipboard image read',
       );
     }

@@ -1,5 +1,6 @@
 import type { Pointer } from 'bun:ffi';
 import { toArrayBuffer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { loadGdkFFI } from './gdk-ffi';
 import { loadGlibFFI } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
@@ -42,7 +43,7 @@ export const capturePage = (view: Pointer): Promise<Uint8Array> => {
         try {
           const bytes = loadGdkFFI().symbols.gdk_texture_save_to_png_bytes(texture);
           if (bytes === null) {
-            throw new Error('capturePage failed (gdk_texture_save_to_png_bytes returned NULL)');
+            throw new FFIError('capturePage failed (gdk_texture_save_to_png_bytes returned NULL)');
           }
           const glib = loadGlibFFI().symbols;
           try {

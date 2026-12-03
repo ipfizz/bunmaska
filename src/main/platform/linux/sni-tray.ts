@@ -1,4 +1,5 @@
 import { CString, JSCallback, type Pointer, ptr, toArrayBuffer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import type { TrayBackend, TrayInstance } from '../services';
 import { cstr } from '../cstr';
@@ -78,7 +79,7 @@ const variantType = (typeString: string): Pointer => {
   }
   const t = loadGlibFFI().symbols.g_variant_type_new(cstr(typeString));
   if (t === null) {
-    throw new Error(`g_variant_type_new('${typeString}') returned null`);
+    throw new FFIError(`g_variant_type_new('${typeString}') returned null`);
   }
   variantTypes.set(typeString, t);
   return t;

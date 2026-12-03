@@ -1,3 +1,4 @@
+import { FFIError } from '../../../common/errors';
 import { withDeadline } from '../deadline';
 import { runAsyncReady } from './gasync';
 import { loadWebKitGtkFFI } from './webkitgtk-ffi';
@@ -11,12 +12,12 @@ export const linuxClearStorageData = (): Promise<void> => {
   const wk = loadWebKitGtkFFI().symbols;
   const session = wk.webkit_network_session_get_default();
   if (session === null) {
-    return Promise.reject(new Error('webkit_network_session_get_default returned null'));
+    return Promise.reject(new FFIError('webkit_network_session_get_default returned null'));
   }
   const manager = wk.webkit_network_session_get_website_data_manager(session);
   if (manager === null) {
     return Promise.reject(
-      new Error('webkit_network_session_get_website_data_manager returned null'),
+      new FFIError('webkit_network_session_get_website_data_manager returned null'),
     );
   }
   return withDeadline(
