@@ -7,6 +7,7 @@ import { framelessWindowClass } from '../../../src/main/platform/macos/cocoa-fra
 import {
   msgSendPtrI64,
   msgSendReturnsI64,
+  msgSendReturnsU8,
   msgSendU8,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
@@ -81,6 +82,14 @@ describe.skipIf(currentPlatform() !== 'macos')('a frameless window', () => {
         // A CI runner's app is not active by default: a posted press reaches only the key window.
         msgSendU8(nsApp, sel('activateIgnoringOtherApps:'), 1);
         rt.msgSend(window, sel('makeKeyAndOrderFront:'));
+        // A posted press reaches only the key window, and a runner can take a moment to grant it.
+        for (let waited = 0; waited < 5000; waited += 50) {
+          if (msgSendReturnsU8(window, sel('isKeyWindow')) !== 0) {
+            break;
+          }
+          await Bun.sleep(50);
+        }
+        expect(msgSendReturnsU8(window, sel('isKeyWindow'))).toBe(1);
         const windowNumber = msgSendReturnsI64(window, sel('windowNumber'));
         /** Presses at (x, y) from the window's top-left; the drag decision is the page's, so wait. */
         const press = async (x: number, y: number, expectDrag = false): Promise<bigint[]> => {
@@ -114,7 +123,12 @@ describe.skipIf(currentPlatform() !== 'macos')('a frameless window', () => {
           }
           return [...drags];
         };
-        expect(await press(20, 30, true)).toEqual([NS_LEFT_MOUSE_DOWN]);
+        // The first press can land before the page's handler is wired; it gets three tries.
+        let first: bigint[] = [];
+        for (let attempt = 0; attempt < 3 && first.length === 0; attempt += 1) {
+          first = await press(20, 30, true);
+        }
+        expect(first).toEqual([NS_LEFT_MOUSE_DOWN]);
         expect(await press(300, 30)).toEqual([]);
         expect(await press(20, 150)).toEqual([]);
         win.destroy();
