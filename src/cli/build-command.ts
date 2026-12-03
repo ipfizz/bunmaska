@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, extname } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join } from 'node:path';
 import { type BunmaskaConfig, configChannel } from '../common/config-schema';
 import { parseEngineId } from '../common/engine-id';
 import { assertSafeBundleName } from '../common/manifest';
@@ -236,19 +237,29 @@ export const runBuild = async (
     return 1;
   }
 
-  // A configured renderer builds first and ships as `renderer/` with the app's files;
-  // nothing else in the build copies it (assets come from the entry's folder).
-  let rendererDir: string | undefined;
-  if (config.renderer !== undefined) {
-    const rendererResult = await buildRenderer(process.cwd(), config.renderer, 'production');
-    rendererDir = rendererResult.outDir;
-    out(`renderer built (${rendererResult.written.join(', ')})`);
+  // A configured renderer ships as `renderer/` with the app's files. It builds into a fresh
+  // folder, so a dev session's leftovers in its outDir never ship.
+  const renderer = config.renderer;
+  const staging =
+    renderer === undefined ? undefined : mkdtempSync(join(tmpdir(), 'bunmaska-renderer-'));
+  let bundle: string;
+  try {
+    if (renderer !== undefined && staging !== undefined) {
+      const built = await buildRenderer(process.cwd(), renderer, 'production', {
+        outDir: staging,
+      });
+      out(`renderer built (${built.written.join(', ')})`);
+    }
+    bundle = await build.run({
+      ...(staging !== undefined ? { rendererDir: staging } : {}),
+      ...(config.preload !== undefined ? { preloads: config.preload } : {}),
+      ...(config.assets !== undefined ? { assets: config.assets } : {}),
+    });
+  } finally {
+    if (staging !== undefined) {
+      rmSync(staging, { recursive: true, force: true });
+    }
   }
-  const bundle = await build.run({
-    ...(rendererDir !== undefined ? { rendererDir } : {}),
-    ...(config.preload !== undefined ? { preloads: config.preload } : {}),
-    ...(config.assets !== undefined ? { assets: config.assets } : {}),
-  });
   await maybeEmitUpdate(feed, bundle, request.name, target);
   return 0;
 };

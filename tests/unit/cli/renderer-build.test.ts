@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rendererOutDir } from '../../../src/common/config-schema';
-import { buildRenderer } from '../../../src/cli/renderer-build';
+import { buildRenderer, devRendererBuild } from '../../../src/cli/renderer-build';
+import { tempProject } from '../../helpers/temp-project';
 
 const makeProject = (): string => {
   const dir = mkdtempSync(join(tmpdir(), 'bunmaska-renderer-'));
@@ -66,5 +67,23 @@ describe('buildRenderer', () => {
     await expect(buildRenderer(dir, { entry: 'src/renderer/main.ts' })).rejects.toThrow(
       /renderer build failed for .*main\.ts:\nUnexpected ;/,
     );
+  });
+});
+
+describe('devRendererBuild', () => {
+  test('removes what an earlier rebuild wrote and this one did not, and nothing else', async () => {
+    using p = tempProject({
+      'src/renderer/main.ts': "document.title = 'x';\n",
+      'assets/a.png': 'a',
+      'assets/b.png': 'b',
+      'dist/renderer/mine.txt': 'the developer put this here',
+    });
+    const rebuild = devRendererBuild(p.dir, { entry: 'src/renderer/main.ts', copy: ['assets'] });
+    await rebuild();
+    rmSync(join(p.dir, 'assets', 'b.png'));
+    await rebuild();
+    expect(existsSync(join(p.dir, 'dist/renderer/assets/a.png'))).toBe(true);
+    expect(existsSync(join(p.dir, 'dist/renderer/assets/b.png'))).toBe(false);
+    expect(existsSync(join(p.dir, 'dist/renderer/mine.txt'))).toBe(true);
   });
 });

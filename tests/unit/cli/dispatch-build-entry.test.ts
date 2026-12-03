@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BuildLinuxAppOptions } from '../../../src/cli/build-linux';
 import { dispatch } from '../../../src/cli/index';
 import { currentPlatform } from '../../../src/common/platform';
+import { captureStdio } from '../../helpers/capture-stdio';
 
 describe('dispatch resolves the build entry from bunmaska.config.ts', () => {
   const originalCwd = process.cwd();
@@ -179,5 +180,48 @@ describe("dispatch hands every builder the app's own version", () => {
 
   test.skipIf(currentPlatform() !== 'macos')('macos', async () => {
     expect(await versionFor('macos')).toBe('4.5.6');
+  });
+});
+
+describe('dispatch builds the renderer apart from its dev output', () => {
+  const originalCwd = process.cwd();
+  let dir: string | undefined;
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    if (dir !== undefined) {
+      rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  test("a dev session's leftovers in the outDir never reach the app", async () => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-build-renderer-'));
+    mkdirSync(join(dir, 'src', 'renderer'), { recursive: true });
+    mkdirSync(join(dir, 'dist', 'renderer'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'renderer', 'main.ts'), "document.title = 'built';\n");
+    writeFileSync(join(dir, 'dist', 'renderer', 'logo-1a2b3c.png'), 'stale');
+    writeFileSync(
+      join(dir, 'bunmaska.config.ts'),
+      "export default { renderer: { entry: 'src/renderer/main.ts' } };\n",
+    );
+    process.chdir(dir);
+    let shipped: string[] = [];
+    let rendererDir = '';
+    await captureStdio(async () => {
+      await dispatch(
+        { kind: 'build', entry: 'app.ts', options: { target: 'linux', name: 'Demo' } },
+        {
+          buildLinux: async (opts) => {
+            rendererDir = opts.rendererDir ?? '';
+            shipped = readdirSync(rendererDir);
+            return { appDir: '', tarball: '', deb: '' };
+          },
+        },
+      );
+    });
+    expect(shipped).toEqual(['main.js']);
+    expect(existsSync(rendererDir)).toBe(false);
+    expect(existsSync(join(dir, 'dist', 'renderer', 'logo-1a2b3c.png'))).toBe(true);
   });
 });

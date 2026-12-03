@@ -8,7 +8,7 @@ import { watchTree, type WatchTreeOptions } from './dev-watch-tree';
 import { err, out } from './io';
 import { launchEngineEnv } from './launch';
 import type { Command } from './parse-args';
-import { buildRenderer } from './renderer-build';
+import { devRendererBuild } from './renderer-build';
 
 const defaultTimers: DevTimers = {
   set: (fn, ms) => setTimeout(fn, ms),
@@ -99,10 +99,11 @@ export const runDevCommand = async (
   };
   const renderer = config.renderer;
   if (renderer !== undefined) {
+    const build = devRendererBuild(dir, renderer);
     const rebuild = async (): Promise<void> => {
       // A broken renderer edit must never take the dev loop down with it.
       try {
-        const result = await buildRenderer(dir, renderer, 'development');
+        const result = await build();
         log(`renderer rebuilt (${result.written.join(', ')})`);
       } catch (error) {
         warn(error instanceof Error ? error.message : String(error));
