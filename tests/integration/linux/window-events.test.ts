@@ -3,6 +3,7 @@ import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow, WindowEventType } from '../../../src/main/platform/native';
 import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { gtkProbe, requireGtkWindow } from '../../helpers/gtk-window';
 
 // Real GTK 4 under Xvfb, which has no window manager to grant focus or honour maximize.
 // Every close here is programmatic; the title-bar close-request path is not driven (ponytail:
@@ -82,6 +83,31 @@ describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
 
     expect(closed).toBe(1);
     await expect(window.webContents.executeJavaScript('1')).rejects.toThrow('destroyed');
+    app.quit();
+  });
+
+  test('focus() leaves a hidden window hidden, as Electron does', async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({
+      width: 200,
+      height: 120,
+      title: 'Focus Hidden',
+      show: false,
+    });
+    let shown = 0;
+    window.onWindowEvent('show', () => {
+      shown += 1;
+    });
+
+    window.focus();
+    await pump(50);
+
+    expect(gtkProbe().gtk_widget_get_visible(requireGtkWindow('Focus Hidden'))).toBe(0);
+    expect(window.isVisible()).toBe(false);
+    expect(shown).toBe(0);
+    window.close();
     app.quit();
   });
 

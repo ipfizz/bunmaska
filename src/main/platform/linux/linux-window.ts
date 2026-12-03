@@ -202,8 +202,11 @@ export class LinuxWindow implements NativeWindow {
     return this.#visible;
   }
 
+  /** Electron: a no-op while hidden, where GTK's present would show the window. */
   focus(): void {
-    this.#gtk()?.gtk_window_present(this.#window);
+    if (this.#visible) {
+      this.#gtk()?.gtk_window_present(this.#window);
+    }
   }
 
   minimize(): void {
