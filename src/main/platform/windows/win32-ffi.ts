@@ -179,6 +179,8 @@ const USER32_SYMBOLS = {
   },
   // (HMENU) -> BOOL - destroy a menu and its submenus.
   DestroyMenu: { args: [FFIType.u64], returns: FFIType.i32 },
+  // (HMENU, UINT id, UINT MF_BYCOMMAND | MF_CHECKED/UNCHECKED) -> DWORD; finds id in submenus too.
+  CheckMenuItem: { args: [FFIType.u64, FFIType.u32, FFIType.u32], returns: FFIType.u32 },
   // (HMENU) -> int - number of items (for tests).
   GetMenuItemCount: { args: [FFIType.u64], returns: FFIType.i32 },
   // (HWND) -> HMENU - the window's current menu bar (0 if none).

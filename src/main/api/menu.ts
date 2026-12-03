@@ -109,7 +109,6 @@ const activate = (item: MenuItem, siblings: readonly MenuItem[]): void => {
       other.checked = other === item;
     }
   }
-  // ponytail: Windows menu bars show the old check mark until the next setApplicationMenu; sync them from isChecked
   item.click?.(item, currentWindowResolver()?.focusedWindow(), {});
 };
 

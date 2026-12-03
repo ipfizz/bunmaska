@@ -1,4 +1,3 @@
-import { ptr } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import type { MenuRealizer, MenuWindowAction, NativeMenuItemSpec } from '../services';
 import { wstr } from './win32';
@@ -12,6 +11,7 @@ const MF_STRING = 0x0;
 const MF_SEPARATOR = 0x800;
 const MF_POPUP = 0x10;
 const MF_CHECKED = 0x8;
+const MF_UNCHECKED = 0x0; // with MF_BYCOMMAND (0): CheckMenuItem finds the id in any submenu
 const MF_GRAYED = 0x1;
 
 /** `WM_COMMAND` carries the id in LOWORD(wParam), so ids live in 1..0xFFFF. */
@@ -32,7 +32,7 @@ export const menuItemFlags = (enabled: boolean, checked: boolean): number => {
 /** The user32 calls the realizer makes. */
 type MenuApi = Pick<
   ReturnType<typeof loadUser32>['symbols'],
-  'CreateMenu' | 'CreatePopupMenu' | 'AppendMenuW' | 'DestroyMenu'
+  'CreateMenu' | 'CreatePopupMenu' | 'AppendMenuW' | 'DestroyMenu' | 'CheckMenuItem'
 >;
 
 /** A window that can carry the application menu bar (its native `setMenuBar`). */
@@ -55,6 +55,16 @@ export type WindowsMenuRealizer = MenuRealizer & {
 
 type Command = (window: AppMenuWindow) => void;
 
+/** The live check mark: Electron flips `checked` in JS on a click, so `checked` is only the first. */
+const isChecked = (item: NativeMenuItemSpec): boolean =>
+  item.isChecked?.() ?? item.checked ?? false;
+
+/** A checkable item on an installed bar, by its command id. */
+type CheckMark = { readonly id: number; readonly item: NativeMenuItemSpec };
+
+/** One window's installed bar: its HMENU (0 for none), command ids and checkable items. */
+type Bar = { readonly handle: bigint; readonly ids: number[]; readonly marks: CheckMark[] };
+
 /** A window role acts natively (D035); other items run their onClick, a role's JS action or the click. */
 const commandFor = ({ onClick, windowAction }: NativeMenuItemSpec): Command | undefined =>
   // ponytail: editing roles get no native command; WinCairo's C API has no editing-command call
@@ -66,7 +76,7 @@ export const createWindowsMenuRealizer = (
   // Every id on a menu that may still be shown, with what it runs (undefined for an inert role).
   const commands = new Map<number, Command | undefined>();
   let lastCommandId = 0;
-  const barIds = new Map<AppMenuWindow, number[]>();
+  const bars = new Map<AppMenuWindow, Bar>();
   let appMenuItems: ReadonlyArray<NativeMenuItemSpec> | null = null;
   // menu.ts consumes each realize() result before the next one (a popup is destroyed
   // once TrackPopupMenu returns; setApplicationMenu reads it at once), so one slot
@@ -92,8 +102,13 @@ export const createWindowsMenuRealizer = (
     }
   };
 
-  /** Build a menu bar (`CreateMenu`, no separators) or a popup; `ids` collects its command ids. */
-  const build = (items: ReadonlyArray<NativeMenuItemSpec>, bar: boolean, ids: number[]): bigint => {
+  /** Build a menu bar (`CreateMenu`, no separators) or a popup; `ids` and `marks` collect its items. */
+  const build = (
+    items: ReadonlyArray<NativeMenuItemSpec>,
+    bar: boolean,
+    ids: number[],
+    marks: CheckMark[] = [],
+  ): bigint => {
     const api = user32();
     const hmenu = bar ? api.CreateMenu() : api.CreatePopupMenu();
     for (const item of items) {
@@ -109,26 +124,36 @@ export const createWindowsMenuRealizer = (
       const labelBuffer = wstr(item.label); // AppendMenuW copies the label
       if (item.type === 'submenu' && item.submenu !== undefined) {
         const flags = MF_POPUP | MF_STRING | (item.enabled ? 0 : MF_GRAYED);
-        api.AppendMenuW(hmenu, flags, build(item.submenu, false, ids), ptr(labelBuffer));
+        api.AppendMenuW(hmenu, flags, build(item.submenu, false, ids, marks), labelBuffer);
         continue;
       }
       const id = allocateId(commandFor(item));
       ids.push(id);
-      api.AppendMenuW(
-        hmenu,
-        menuItemFlags(item.enabled, item.checked ?? false),
-        BigInt(id),
-        ptr(labelBuffer),
-      );
+      if (item.isChecked !== undefined) {
+        marks.push({ id, item });
+      }
+      api.AppendMenuW(hmenu, menuItemFlags(item.enabled, isChecked(item)), BigInt(id), labelBuffer);
     }
     return hmenu;
   };
 
   const installBar = (window: AppMenuWindow): void => {
-    release(barIds.get(window) ?? []);
+    release(bars.get(window)?.ids ?? []);
     const ids: number[] = [];
-    barIds.set(window, ids);
-    window.setMenuBar(appMenuItems === null ? null : build(appMenuItems, true, ids));
+    const marks: CheckMark[] = [];
+    const handle = appMenuItems === null ? 0n : build(appMenuItems, true, ids, marks);
+    bars.set(window, { handle, ids, marks });
+    window.setMenuBar(appMenuItems === null ? null : handle);
+  };
+
+  /** A click flips checkboxes and radio groups in JS; every installed bar's marks follow them. */
+  const syncCheckMarks = (): void => {
+    const api = user32();
+    for (const { handle, marks } of bars.values()) {
+      for (const { id, item } of marks) {
+        api.CheckMenuItem(handle, id, isChecked(item) ? MF_CHECKED : MF_UNCHECKED);
+      }
+    }
   };
 
   return {
@@ -149,25 +174,29 @@ export const createWindowsMenuRealizer = (
         user32().DestroyMenu(menu);
         lastRealized = undefined;
       }
-      for (const window of barIds.keys()) {
+      for (const window of bars.keys()) {
         installBar(window);
       }
     },
 
     registerAppMenuWindow(window: AppMenuWindow): void {
-      barIds.set(window, []);
+      bars.set(window, { handle: 0n, ids: [], marks: [] });
       if (appMenuItems !== null) {
         installBar(window);
       }
     },
 
     unregisterAppMenuWindow(window: AppMenuWindow): void {
-      release(barIds.get(window) ?? []);
-      barIds.delete(window);
+      release(bars.get(window)?.ids ?? []);
+      bars.delete(window);
     },
 
     dispatchMenuCommand(commandId: number, window: AppMenuWindow): void {
-      commands.get(commandId)?.(window);
+      try {
+        commands.get(commandId)?.(window);
+      } finally {
+        syncCheckMarks();
+      }
     },
   };
 };
