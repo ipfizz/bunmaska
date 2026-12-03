@@ -669,6 +669,32 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     }
   });
 
+  test('page scripts cannot reach the dom-ready handler', async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({ width: 320, height: 240, title: 't', show: true });
+      let domReady = 0;
+      win.webContents.onNavigation((event) => {
+        if (event.type === 'dom-ready') {
+          domReady += 1;
+        }
+      });
+      await loadPage(
+        win,
+        `<script>
+          window.reachable = typeof (window.webkit && webkit.messageHandlers.bunmaskaDomReady);
+          try { webkit.messageHandlers.bunmaskaDomReady.postMessage(''); } catch (e) {}
+        </script>`,
+      );
+      expect(await win.webContents.executeJavaScript('window.reachable')).toBe('undefined');
+      expect(domReady).toBe(1);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
   test('only a frameless window mirrors --app-region, as Electron ignores it when framed', () => {
     const app = createMacOSApplication();
     app.start();

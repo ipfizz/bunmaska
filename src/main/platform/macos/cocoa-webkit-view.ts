@@ -24,15 +24,14 @@ const WK_INJECTION_TIME_AT_DOCUMENT_START = 0n;
 /** Electron runs preloads in the main frame only; an iframe must never get the bridge. */
 const FOR_MAIN_FRAME_ONLY = 1;
 
-/** A script message handler; `world` is read at each use (the page world is autoreleased). */
-type MessageRoute = {
-  readonly name: string;
-  readonly world: () => Handle;
-  readonly onMessage: (body: string) => void;
-};
+type MessageRoute = { readonly name: string; readonly onMessage: (body: string) => void };
 
-/** Adds a handler per route to `controller`; the returned function removes and frees them. */
-const addMessageHandlers = (controller: Handle, routes: readonly MessageRoute[]): (() => void) => {
+/** Adds a handler per route in `world`; the returned function removes and frees them. */
+const addMessageHandlers = (
+  controller: Handle,
+  world: Handle,
+  routes: readonly MessageRoute[],
+): (() => void) => {
   const rt = cocoa();
   const added = routes.map((route) => {
     const handler = createScriptMessageHandler(route.onMessage);
@@ -40,18 +39,18 @@ const addMessageHandlers = (controller: Handle, routes: readonly MessageRoute[])
       controller,
       rt.selectors.get('addScriptMessageHandler:contentWorld:name:'),
       handler.handle,
-      route.world(),
+      world,
       nsString(route.name),
     );
-    return { route, handler };
+    return { name: route.name, handler };
   });
   return () => {
-    for (const { route, handler } of added) {
+    for (const { name, handler } of added) {
       msgSendPtrPtr(
         controller,
         rt.selectors.get('removeScriptMessageHandlerForName:contentWorld:'),
-        nsString(route.name),
-        route.world(),
+        nsString(name),
+        world,
       );
       handler.dispose();
     }
@@ -101,19 +100,15 @@ export const attachWebKitView = (
     rt.selectors.get('userContentController'),
   );
 
-  // The bridge and preload run in an isolated world, invisible to page scripts.
+  // The bridge, the preload and every handler live in an isolated world, out of page scripts' reach.
   const isolatedWorld = getContentWorld(PRELOAD_WORLD_NAME);
-  const removeHandlers = addMessageHandlers(userContentController, [
-    // Only the isolated world can reach the bridge's handler.
+  const removeHandlers = addMessageHandlers(userContentController, isolatedWorld, [
     {
       name: IPC_HANDLER_NAME,
-      world: () => isolatedWorld,
       onMessage: (envelopeJson) => contents?.deliverRendererEnvelope(envelopeJson),
     },
-    // The page world's DOMContentLoaded surfaces Electron's dom-ready.
     {
       name: DOM_READY_HANDLER_NAME,
-      world: pageWorld,
       onMessage: () => contents?.deliverNavigation({ type: 'dom-ready' }),
     },
   ]);
@@ -122,7 +117,7 @@ export const attachWebKitView = (
     injectedScripts({
       preloadScript: options.preloadScript,
       frame: options.frame,
-      domReadyWorld: 'page',
+      domReadyWorld: 'isolated',
     }),
     isolatedWorld,
   );
