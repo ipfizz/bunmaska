@@ -130,6 +130,11 @@ const WEBKIT2_SYMBOLS = {
   WKRelease: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
+const OPTIONAL_WEBKIT2_SYMBOLS = {
+  // (page, const WKPageStateClientBase*); NULL clears it.
+  WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+} as const;
+
 /** `_WKUserScriptInjectionTime`: inject before the page's own scripts run. */
 export const WK_INJECT_AT_DOCUMENT_START = 0;
 
@@ -165,4 +170,18 @@ export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
   }
   loadKernel32().symbols.SetDllDirectoryW(wstr(dir));
   return dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
+});
+
+/**
+ * Symbols a WinCairo build may not export, bound apart: in {@link loadWebKit2}'s table a missing
+ * symbol fails the whole engine, here only its feature (`null`). Unverified on Windows.
+ */
+export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional)', () => {
+  loadWebKit2();
+  try {
+    // The engine dir is on the DLL search path now, and WebKit2.dll is loaded from it.
+    return dlopen('WebKit2.dll', OPTIONAL_WEBKIT2_SYMBOLS).symbols;
+  } catch {
+    return null;
+  }
 });

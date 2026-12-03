@@ -3,6 +3,7 @@ import { currentPlatform } from '../../common/platform';
 import { unsupportedMember } from '../member-shims';
 import type { NativeWindowOptions } from '../platform/native';
 import type { Point } from '../platform/services';
+import { app } from './app';
 import type { BrowserWindow } from './browser-window';
 import type { NativeImage } from './native-image';
 import { loadPreloadScript } from './preload';
@@ -130,14 +131,14 @@ type IgnoredWindowOptions = {
 
 const log = createLogger('browser-window');
 
-/** The seam's options: Electron's size and title defaults, the bundled preload, the served schemes. */
+/** The seam's options: Electron's size and title (the app's name) defaults, the preload, the schemes. */
 export const nativeWindowOptions = (options: BrowserWindowOptions): NativeWindowOptions => {
   const preloadScript = loadPreloadScript(options.webPreferences?.preload);
   const schemes = protocol.getRegisteredSchemes();
   return {
     width: options.width ?? 800,
     height: options.height ?? 600,
-    title: options.title ?? 'Bunmaska',
+    title: options.title ?? app.getName(),
     // Shown once its events are wired, so the first `show` and `focus` reach them.
     show: false,
     ...(preloadScript !== undefined ? { preloadScript } : {}),

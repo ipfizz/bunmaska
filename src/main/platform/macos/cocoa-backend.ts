@@ -31,6 +31,7 @@ import { makeOneShotBlock } from './cocoa-block';
 import { getContentWorld, pageWorld } from './cocoa-content-world';
 import { callAsyncJavaScript, evaluateProgram } from './cocoa-evaluate';
 import { nsString, nsStringToString } from './cocoa-foundation';
+import { observeKeyPath } from './cocoa-key-value-observer';
 import { cancelMenuTracking, popUpMenu } from './cocoa-menu';
 import {
   msgSendF64,
@@ -883,6 +884,9 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
     contents?.deliverNavigation(event),
   );
   msgSendPtr(webview, rt.selectors.get('setNavigationDelegate:'), navigationDelegate.handle);
+  const titleObservation = observeKeyPath(webview, 'title', () =>
+    contents?.deliverNavigation({ type: 'page-title-updated', title: contents.getTitle() }),
+  );
 
   // window.open and target=_blank go to the JS handler; nil means no child view.
   const uiDelegate = createUIDelegate({
@@ -911,6 +915,7 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
       pageWorld(),
     );
     domReadyHandler.dispose();
+    titleObservation.dispose();
     contents?.markClosed();
   };
 

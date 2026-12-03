@@ -41,7 +41,7 @@ export type NativeWindowOptions = {
   readonly protocol?: NativeProtocol;
 };
 
-/** Maps 1:1 to the Electron `webContents` event of the main frame; only `did-fail-load` carries detail. */
+/** Maps 1:1 to the Electron `webContents` event of the main frame. */
 export type NativeNavigationEvent =
   | { readonly type: 'did-start-loading' }
   | { readonly type: 'did-stop-loading' }
@@ -55,7 +55,9 @@ export type NativeNavigationEvent =
       readonly errorDescription: string;
       /** The URL that failed to load; `''` when the engine does not say. */
       readonly url: string;
-    };
+    }
+  /** The page's `<title>` or `document.title` changed; `''` when it has none. */
+  | { readonly type: 'page-title-updated'; readonly title: string };
 
 /** A page asking for something the engine gates, in Electron's permission names. */
 export type NativePermissionRequest = {

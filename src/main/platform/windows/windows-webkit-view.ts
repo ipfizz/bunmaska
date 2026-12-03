@@ -7,6 +7,7 @@ import { loadKernel32, loadUser32 } from './win32-ffi';
 import { heldButtonsAfter, postWindowsInputEvent } from './windows-input';
 import { createNativeChildHost, ensureOleInitialized } from './windows-native-window';
 import { netErrorOf } from '../webkit-net-errors';
+import { clearTitleClient, copyPageTitle, setupTitleClient } from './windows-page-state';
 
 // D043: the view's host must be a native-WndProc child; WebKit's re-entrant message flood
 // kills a JSCallback WndProc. The C API has no named content world, so every injected script
@@ -307,6 +308,11 @@ export class WindowsWebView {
 
     if (options.onNavigationEvent !== undefined) {
       callbacks.push(...setupNavigationClient(page, (event) => sinks.navigation?.(event)));
+      callbacks.push(
+        ...setupTitleClient(page, (title) =>
+          sinks.navigation?.({ type: 'page-title-updated', title }),
+        ),
+      );
     }
 
     return new WindowsWebView(view, page, hostWindow, controller, callbacks, sinks);
@@ -349,13 +355,7 @@ export class WindowsWebView {
 
   /** The current page title, or `''` if none. */
   getTitle(): string {
-    const titleRef = loadWebKit2().symbols.WKPageCopyTitle(this.#page);
-    if (titleRef === null) {
-      return '';
-    }
-    const title = wkStringToJs(titleRef);
-    wkRelease(titleRef);
-    return title;
+    return copyPageTitle(this.#page);
   }
 
   reload(): void {
@@ -428,6 +428,7 @@ export class WindowsWebView {
     // Clear WebKit's clients FIRST: any earlier WebKit call (even stop-loading) re-fires a
     // nav callback into a trampoline mid-teardown and crashes bun:ffi.
     wk.WKPageSetPageNavigationClient(this.#page, null);
+    clearTitleClient(this.#page);
     wk.WKUserContentControllerRemoveAllUserMessageHandlers(this.#retainedController);
     // So the blank page runs no preload.
     wk.WKUserContentControllerRemoveAllUserScripts(this.#retainedController);

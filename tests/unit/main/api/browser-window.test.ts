@@ -407,9 +407,10 @@ describe('BrowserWindow construction', () => {
     expect(() => new BrowserWindow({ webPreferences: { partition: '' } })).not.toThrow();
   });
 
-  test('applies default options when none are given', () => {
+  test("applies Electron's defaults when no options are given, titled with the app's name", () => {
+    app.setName('Notes');
     const win = new BrowserWindow();
-    expect(created[0]).toEqual({ width: 800, height: 600, title: 'Bunmaska', show: false });
+    expect(created[0]).toEqual({ width: 800, height: 600, title: 'Notes', show: false });
     expect(win.isVisible()).toBe(true);
   });
 
@@ -821,6 +822,40 @@ describe('BrowserWindow lifecycle events', () => {
     windows[0]?.fireCloseRequest();
     windows[0]?.fireCloseRequest();
     expect(windows[0]?.teardownCount()).toBe(1);
+  });
+});
+
+describe('BrowserWindow page title', () => {
+  const retitle = (title: string): void => {
+    windows[0]?.fireNavigation({ type: 'page-title-updated', title });
+  };
+
+  test("the window takes the page's title, after its page-title-updated", () => {
+    const win = new BrowserWindow({ title: 'Initial' });
+    const seen: unknown[] = [];
+    win.on('page-title-updated', (_event: unknown, title: string, explicitSet: boolean) => {
+      seen.push([title, explicitSet, win.getTitle()]);
+    });
+    retitle('Inbox (3)');
+    expect(seen).toEqual([['Inbox (3)', true, 'Initial']]);
+    expect(win.getTitle()).toBe('Inbox (3)');
+  });
+
+  test("preventDefault keeps the window's own title", () => {
+    const win = new BrowserWindow({ title: 'Mine' });
+    win.on('page-title-updated', (event: { preventDefault(): void }) => event.preventDefault());
+    retitle('Theirs');
+    expect(win.getTitle()).toBe('Mine');
+  });
+
+  test('a page without a title leaves the window title as it was', () => {
+    const win = new BrowserWindow({ title: 'Mine' });
+    let fired = 0;
+    win.on('page-title-updated', () => {
+      fired += 1;
+    });
+    retitle('');
+    expect([fired, win.getTitle()]).toEqual([0, 'Mine']);
   });
 });
 

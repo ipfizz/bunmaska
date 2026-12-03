@@ -7,13 +7,20 @@ const bridge = () => {
   return { bridge: new RendererBridge((json) => delivered.push(json)), delivered };
 };
 
+const eventOf = (type: NativeNavigationEvent['type']): NativeNavigationEvent => {
+  switch (type) {
+    case 'did-fail-load':
+      return { type, errorCode: -105, errorDescription: 'host not found', url: '' };
+    case 'page-title-updated':
+      return { type, title: 'Title' };
+    default:
+      return { type };
+  }
+};
+
 const observeAll = (target: RendererBridge, types: NativeNavigationEvent['type'][]): void => {
   for (const type of types) {
-    target.observe(
-      type === 'did-fail-load'
-        ? { type, errorCode: -105, errorDescription: 'host not found', url: '' }
-        : { type },
-    );
+    target.observe(eventOf(type));
   }
 };
 

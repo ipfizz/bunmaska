@@ -102,6 +102,13 @@ class LinuxWebContents implements NativeWebContents {
       'create',
       makeCreateCallback((url) => this.#windowOpenCallback?.(url)),
     );
+    this.#registry.connect(
+      this.#view,
+      'notify::title',
+      makeNotifyCallback(() =>
+        this.#dispatchNavigation({ type: 'page-title-updated', title: this.getTitle() }),
+      ),
+    );
   }
 
   #dispatchNavigation(event: NativeNavigationEvent): void {

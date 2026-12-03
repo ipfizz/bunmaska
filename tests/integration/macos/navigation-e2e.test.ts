@@ -118,5 +118,28 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
         win.close();
       }
     }, 20000);
+
+    test("the window takes the page's title unless a listener prevents it", async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false, title: 'Own' });
+      try {
+        const titled = next(win, 'page-title-updated');
+        await win.loadFile(page('a.html'));
+        expect((await titled).slice(1)).toEqual(['A', true]);
+        expect(win.getTitle()).toBe('A');
+        win.once('page-title-updated', (event: { preventDefault(): void }) =>
+          event.preventDefault(),
+        );
+        const kept = next(win.webContents, 'page-title-updated');
+        await win.webContents.executeJavaScript("document.title = 'B'");
+        expect((await kept)[1]).toBe('B');
+        expect(win.getTitle()).toBe('A');
+        const changed = next(win, 'page-title-updated');
+        await win.webContents.executeJavaScript("document.title = 'C'");
+        await changed;
+        expect(win.getTitle()).toBe('C');
+      } finally {
+        win.close();
+      }
+    }, 20000);
   });
 }

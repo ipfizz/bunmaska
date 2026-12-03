@@ -94,13 +94,23 @@ const isFirstRender = (event: NativeNavigationEvent): boolean =>
   event.type === 'did-finish-load' ||
   (event.type === 'did-fail-load' && event.errorCode !== ERR_ABORTED);
 
-/** Emits the window's events that follow its page: `ready-to-show`, once. */
+/** Emits the window's events that follow its page: `ready-to-show` once, and the page's title. */
 export const forwardPageEvents = (native: NativeWindow, window: BrowserWindow): void => {
   let readyToShow = false;
   native.webContents.onNavigation((event) => {
-    if (!readyToShow && !window.isDestroyed() && isFirstRender(event)) {
+    if (window.isDestroyed()) {
+      return;
+    }
+    if (!readyToShow && isFirstRender(event)) {
       readyToShow = true;
       window.emit('ready-to-show');
+    }
+    if (event.type === 'page-title-updated' && event.title !== '') {
+      const titled = makeCancelableEvent();
+      window.emit('page-title-updated', titled, event.title, true);
+      if (!titled.defaultPrevented && !window.isDestroyed()) {
+        window.setTitle(event.title);
+      }
     }
   });
 };

@@ -605,6 +605,18 @@ describe('WebContents navigation events', () => {
     expect(fired).toBe(1);
   });
 
+  test("page-title-updated carries the page's title, set by the page", () => {
+    const { native, fireNavigation } = makeFakeNative();
+    const wc = new WebContents(native);
+    const seen: unknown[] = [];
+    wc.on('page-title-updated', (_event: unknown, title: string, explicitSet: boolean) => {
+      seen.push([title, explicitSet]);
+    });
+    fireNavigation({ type: 'page-title-updated', title: 'Docs' });
+    fireNavigation({ type: 'page-title-updated', title: '' });
+    expect(seen).toEqual([['Docs', true]]);
+  });
+
   test("did-fail-load passes Electron's arguments: the URL that failed, main frame, ids", () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);

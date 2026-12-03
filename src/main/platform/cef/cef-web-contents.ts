@@ -113,6 +113,7 @@ export class CefWebContents implements NativeWebContents {
       },
       onTitleChange: (title) => {
         this.#title = title;
+        this.#emit({ type: 'page-title-updated', title });
       },
       onBeforePopup: (url) => this.#onWindowOpen?.(url),
       onDevToolsMessage: (text) => this.#session.receive(text),
