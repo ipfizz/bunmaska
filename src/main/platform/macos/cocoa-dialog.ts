@@ -13,7 +13,7 @@ import { cocoa } from './cocoa-runtime';
 import type { MessageBoxSpec, MessageBoxType, OpenDialogSpec, SaveDialogSpec } from '../services';
 import type { Handle } from './objc';
 
-// The build* steps are apart from the runners, which block in modal loops CI cannot dismiss.
+// Building is apart from running (cocoa-dialog-run.ts), so a test can check a dialog it never shows.
 
 const NS_CONTROL_STATE_VALUE_ON = 1n;
 
