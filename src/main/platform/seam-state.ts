@@ -100,12 +100,24 @@ const canonicalUrl = (url: string): string => (URL.canParse(url) ? new URL(url).
  */
 export class AppNavigations {
   readonly #urls: string[] = [];
+  #started = 0;
+
+  /** How many navigations the app started, history steps included (a listener may start one). */
+  get started(): number {
+    return this.#started;
+  }
 
   expect(url: string): void {
+    this.#started += 1;
     this.#urls.push(canonicalUrl(url));
     if (this.#urls.length > MAX_APP_NAVIGATIONS) {
       this.#urls.shift();
     }
+  }
+
+  /** A history step the app started; its URL is not known before it starts. */
+  noteHistoryStep(): void {
+    this.#started += 1;
   }
 
   /** Whether the navigation to `url` is one the app started; a match is used up. */

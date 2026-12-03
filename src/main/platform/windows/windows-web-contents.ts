@@ -89,9 +89,12 @@ export class WindowsWebContents implements NativeWebContents {
   #dispatchNavigation(event: NativeNavigationEvent): void {
     if (event.type === 'did-start-loading') {
       const url = this.#webView.activeURL();
+      const started = this.#appNavigations.started;
       // As on Linux: asked as the load starts (unverified on Windows); stopped, it never commits.
       if (!this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
-        this.#webView.stop();
+        if (this.#appNavigations.started === started) {
+          this.#webView.stop();
+        }
         return;
       }
       this.#emitNavigation({ type: 'did-start-navigation', url });
@@ -157,10 +160,12 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   goBack(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#webView.goBack();
   }
 
   goForward(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#webView.goForward();
   }
 

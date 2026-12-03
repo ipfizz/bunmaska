@@ -122,9 +122,13 @@ class LinuxWebContents implements NativeWebContents {
     this.#committedUri.observe(event);
     if (event.type === 'did-start-loading') {
       const url = this.#activeUri();
+      const started = this.#appNavigations.started;
       // WebKitGTK names no frame before a load starts; stopped now, the page never commits.
       if (!this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
-        this.#live()?.webkit_web_view_stop_loading(this.#view);
+        // A listener that loaded another page has replaced this one already.
+        if (this.#appNavigations.started === started) {
+          this.#live()?.webkit_web_view_stop_loading(this.#view);
+        }
         return;
       }
       this.#emitNavigation({ type: 'did-start-navigation', url });
@@ -208,10 +212,12 @@ class LinuxWebContents implements NativeWebContents {
   }
 
   goBack(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#live()?.webkit_web_view_go_back(this.#view);
   }
 
   goForward(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#live()?.webkit_web_view_go_forward(this.#view);
   }
 
