@@ -131,7 +131,10 @@ const readTrimmed = (path: string): string | undefined => {
   }
 };
 
-/** True when sysfs shows a battery discharging and no AC adapter online; `dir` is a test seam. */
+/**
+ * True when sysfs shows no AC adapter online and a system battery discharging; `dir` is a test
+ * seam. A mouse or game pad battery has scope Device and never counts, as in UPower.
+ */
 export const readSysfsOnBattery = (dir: string = POWER_SUPPLY_DIR): boolean => {
   let names: string[];
   try {
@@ -147,7 +150,11 @@ export const readSysfsOnBattery = (dir: string = POWER_SUPPLY_DIR): boolean => {
       if (readTrimmed(join(dir, name, 'online')) === '1') {
         sawAcOnline = true;
       }
-    } else if (type === 'Battery' && readTrimmed(join(dir, name, 'status')) === 'Discharging') {
+    } else if (
+      type === 'Battery' &&
+      readTrimmed(join(dir, name, 'scope')) !== 'Device' &&
+      readTrimmed(join(dir, name, 'status')) === 'Discharging'
+    ) {
       sawBatteryDischarging = true;
     }
   }

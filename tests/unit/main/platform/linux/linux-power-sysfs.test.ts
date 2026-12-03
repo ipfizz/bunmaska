@@ -31,6 +31,12 @@ describe('readSysfsOnBattery', () => {
     expect(readSysfsOnBattery(dir)).toBe(true);
   });
 
+  test('false on a desktop whose only discharging battery is a wireless mouse', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bunmaska-ps-'));
+    supply(dir, 'hidpp_battery_0', { type: 'Battery', scope: 'Device', status: 'Discharging' });
+    expect(readSysfsOnBattery(dir)).toBe(false);
+  });
+
   test('false when the directory is missing', () => {
     expect(readSysfsOnBattery(join(tmpdir(), 'bunmaska-no-such-ps'))).toBe(false);
   });
