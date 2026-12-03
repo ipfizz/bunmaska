@@ -23,8 +23,10 @@ export type MessageInspector = (hwnd: bigint, message: number, wParam: bigint) =
 export const createWindowsDrain = (inspect?: MessageInspector): (() => void) => {
   const user32 = loadUser32();
   const msg = new Uint8Array(MSG_SIZE);
-  const msgPtr = ptr(msg);
   return () => {
+    // Take the pointer each tick: ptr() pins nothing, so a closure holding only the number
+    // would let the GC free msg while PeekMessageW keeps writing into it.
+    const msgPtr = ptr(msg);
     let budget = DRAIN_BUDGET;
     while (budget > 0 && user32.symbols.PeekMessageW(msgPtr, 0n, 0, 0, PM_REMOVE) !== 0) {
       budget -= 1;
