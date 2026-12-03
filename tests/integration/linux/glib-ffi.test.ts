@@ -13,6 +13,7 @@ import { loadJscFFI } from '../../../src/main/platform/linux/jsc-ffi';
 import { loadLibnotifyFFI } from '../../../src/main/platform/linux/libnotify-ffi';
 import { loadLibsecretFFI } from '../../../src/main/platform/linux/libsecret-ffi';
 import { loadSoupFFI } from '../../../src/main/platform/linux/soup-ffi';
+import { loadWebKitSessionFFI } from '../../../src/main/platform/linux/webkit-session-ffi';
 import { loadWebKitGtkFFI } from '../../../src/main/platform/linux/webkitgtk-ffi';
 import { loadX11FFI } from '../../../src/main/platform/linux/x11-ffi';
 
@@ -32,6 +33,7 @@ const LOADERS: ReadonlyArray<readonly [string, () => unknown]> = [
   ['loadLibsecretFFI', loadLibsecretFFI],
   ['loadSoupFFI', loadSoupFFI],
   ['loadWebKitGtkFFI', loadWebKitGtkFFI],
+  ['loadWebKitSessionFFI', loadWebKitSessionFFI],
   ['loadX11FFI', loadX11FFI],
 ];
 

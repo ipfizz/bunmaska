@@ -9,7 +9,7 @@ import { bounded } from '../deadline';
 import { loadGObjectFFI } from './gobject-ffi';
 import { loadGtkFFI } from './gtk-ffi';
 import { connectSignal, deferCallbackClose } from './gtk-signals';
-import { loadWebKitGtkFFI } from './webkitgtk-ffi';
+import { loadWebKitSessionFFI } from './webkit-session-ffi';
 
 const PRINT_TIMEOUT_MS = 30_000;
 const FINISHED_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
@@ -19,7 +19,7 @@ export const linuxPrintToPDF = (view: Pointer): Promise<Uint8Array> => {
   const dir = mkdtempSync(join(tmpdir(), 'bunmaska-pdf-'));
   const path = join(dir, 'page.pdf');
   const uri = pathToFileURL(path).href;
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const gtk = loadGtkFFI().symbols;
   const operation = wk.webkit_print_operation_new(view);
   if (operation === null) {

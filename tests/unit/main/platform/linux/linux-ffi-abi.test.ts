@@ -30,6 +30,10 @@ import {
 import { loadLibsecretFFI } from '../../../../../src/main/platform/linux/libsecret-ffi';
 import { loadSoupFFI, SOUP_FFI_SYMBOLS } from '../../../../../src/main/platform/linux/soup-ffi';
 import {
+  loadWebKitSessionFFI,
+  WEBKIT_SESSION_FFI_SYMBOLS,
+} from '../../../../../src/main/platform/linux/webkit-session-ffi';
+import {
   loadWebKitUriSchemeFFI,
   WEBKIT_URI_SCHEME_FFI_SYMBOLS,
 } from '../../../../../src/main/platform/linux/webkit-uri-scheme-ffi';
@@ -74,11 +78,11 @@ const GBOOLEAN_RETURNS: ReadonlyArray<readonly [string, Sym]> = [
   ['soup_message_headers_iter_next', SOUP_FFI_SYMBOLS.soup_message_headers_iter_next],
   [
     'webkit_cookie_manager_add_cookie_finish',
-    WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_add_cookie_finish,
+    WEBKIT_SESSION_FFI_SYMBOLS.webkit_cookie_manager_add_cookie_finish,
   ],
   [
     'webkit_cookie_manager_delete_cookie_finish',
-    WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_delete_cookie_finish,
+    WEBKIT_SESSION_FFI_SYMBOLS.webkit_cookie_manager_delete_cookie_finish,
   ],
   ['jsc_value_is_undefined', JSC_FFI_SYMBOLS.jsc_value_is_undefined],
 ];
@@ -210,6 +214,7 @@ const LOADERS: ReadonlyArray<readonly [string, () => unknown]> = [
   ['loadLibnotifyFFI', loadLibnotifyFFI],
   ['loadLibsecretFFI', loadLibsecretFFI],
   ['loadWebKitGtkFFI', loadWebKitGtkFFI],
+  ['loadWebKitSessionFFI', loadWebKitSessionFFI],
   ['loadWebKitUriSchemeFFI', loadWebKitUriSchemeFFI],
   ['loadSoupFFI', loadSoupFFI],
   ['loadX11FFI', loadX11FFI],

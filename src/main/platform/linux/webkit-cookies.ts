@@ -11,7 +11,7 @@ import { withDeadline } from '../deadline';
 import { runAsyncReady } from './gasync';
 import { loadGlibFFI } from './glib-ffi';
 import { loadSoupFFI } from './soup-ffi';
-import { loadWebKitGtkFFI } from './webkitgtk-ffi';
+import { loadWebKitSessionFFI } from './webkit-session-ffi';
 
 // Async settles follow the gasync.ts callback rules.
 
@@ -20,7 +20,7 @@ const COOKIE_TIMEOUT_MS = 15_000;
 const asPointer = (value: number): Pointer => value as Pointer;
 
 const cookieManager = (): Pointer => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const session = wk.webkit_network_session_get_default();
   if (session === null) {
     throw new FFIError('webkit_network_session_get_default returned null');
@@ -71,7 +71,7 @@ const drainCookieList = (list: Pointer | null): Cookie[] => {
 };
 
 const allCookies = (): Promise<Cookie[]> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const manager = cookieManager();
   return runAsyncReady(
     (cb) => wk.webkit_cookie_manager_get_all_cookies(manager, null, cb, null),
@@ -114,7 +114,7 @@ const buildSoupCookie = (cookie: Cookie): Pointer => {
 };
 
 export const setCookie = (cookie: Cookie): Promise<void> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const soup = loadSoupFFI().symbols;
   const manager = cookieManager();
   const soupCookie = buildSoupCookie(cookie);
@@ -137,7 +137,7 @@ export const setCookie = (cookie: Cookie): Promise<void> => {
 
 /** soup_cookie_equal compares the VALUE too: rebuild the cookie verbatim, or the delete is a silent no-op. */
 const deleteOne = (target: Cookie): Promise<void> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const soup = loadSoupFFI().symbols;
   const manager = cookieManager();
   const soupCookie = buildSoupCookie(target);
