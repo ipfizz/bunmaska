@@ -89,6 +89,19 @@ describe('Listeners', () => {
     listeners.emit('x');
     expect(seen).toEqual(['first x', 'second x']);
   });
+
+  test('a throwing listener is reported and the later ones still run', () => {
+    const reported: unknown[] = [];
+    const listeners = new Listeners<string>((error) => reported.push(error));
+    const seen: string[] = [];
+    listeners.add(() => {
+      throw new Error('ready-to-show bug');
+    });
+    listeners.add((value) => seen.push(value));
+    listeners.emit('did-finish-load');
+    expect(seen).toEqual(['did-finish-load']);
+    expect(reported.map((error) => (error as Error).message)).toEqual(['ready-to-show bug']);
+  });
 });
 
 describe('ReadyLatch', () => {

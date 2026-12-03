@@ -1,3 +1,4 @@
+import { reportCallbackError } from '../../common/report-error';
 import type {
   NativeNavigationEvent,
   NativeWindow,
@@ -7,9 +8,17 @@ import type {
 
 // State every backend's side of the seam (native.ts) shares, kept once so the backends cannot drift.
 
-/** An `on*` registration: adding never replaces an earlier listener. */
+/**
+ * An `on*` registration: adding never replaces an earlier listener. Each listener is a separate
+ * native emit in Electron, so one that throws is reported and never stops the ones after it.
+ */
 export class Listeners<T> {
   readonly #callbacks: Array<(value: T) => void> = [];
+  readonly #report: (error: unknown) => void;
+
+  constructor(report: (error: unknown) => void = reportCallbackError) {
+    this.#report = report;
+  }
 
   add(callback: (value: T) => void): void {
     this.#callbacks.push(callback);
@@ -17,7 +26,11 @@ export class Listeners<T> {
 
   emit(value: T): void {
     for (const callback of this.#callbacks) {
-      callback(value);
+      try {
+        callback(value);
+      } catch (error) {
+        this.#report(error);
+      }
     }
   }
 }
