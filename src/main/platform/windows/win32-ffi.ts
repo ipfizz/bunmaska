@@ -98,6 +98,10 @@ const USER32_SYMBOLS = {
   SetForegroundWindow: { args: [FFIType.u64], returns: FFIType.i32 },
   // () -> HWND - the window the user is currently working with.
   GetForegroundWindow: { args: [], returns: FFIType.u64 },
+  // (HWND) -> HWND previous - give a window of this thread the keyboard focus.
+  SetFocus: { args: [FFIType.u64], returns: FFIType.u64 },
+  // () -> HWND - this thread's keyboard focus window (0 if none).
+  GetFocus: { args: [], returns: FFIType.u64 },
   // (HWND, int nIndex) -> LONG_PTR - read a window style word (GWL_STYLE/EXSTYLE).
   GetWindowLongPtrW: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i64 },
   // (HWND, int nIndex, LONG_PTR) -> LONG_PTR - write a window style word.

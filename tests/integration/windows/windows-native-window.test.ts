@@ -4,6 +4,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { wstr } from '../../../src/main/platform/windows/win32';
 import { loadUser32 } from '../../../src/main/platform/windows/win32-ffi';
 import {
+  createNativeChildHost,
   NativeWin32Window,
   pollWindows,
 } from '../../../src/main/platform/windows/windows-native-window';
@@ -29,6 +30,7 @@ const WS_CAPTION = 0x00c00000n;
 const WS_THICKFRAME = 0x00040000n;
 const WS_MAXIMIZEBOX = 0x00010000n;
 const WM_SYSCOMMAND = 0x0112;
+const WM_SETFOCUS = 0x0007;
 const SC_CLOSE = 0xf060;
 
 describe.skipIf(!isWindows)('NativeWin32Window on Windows', () => {
@@ -405,6 +407,18 @@ describe.skipIf(!isWindows)('NativeWin32Window on Windows', () => {
       win.hide();
       expect(shows).toBe(1);
       expect(hides).toBe(1);
+    } finally {
+      win.destroy();
+    }
+  });
+
+  test('the frame hands the keyboard focus it gets to its focus target, the web view', () => {
+    const win = new NativeWin32Window({ title: 'Focus', width: 320, height: 240, show: true });
+    const view = createNativeChildHost(win.hwnd(), 100, 100);
+    win.setFocusTarget(() => view);
+    try {
+      loadUser32().symbols.SendMessageW(win.hwnd(), WM_SETFOCUS, 0n, 0n);
+      expect(loadUser32().symbols.GetFocus()).toBe(view);
     } finally {
       win.destroy();
     }

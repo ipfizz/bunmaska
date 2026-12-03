@@ -24,6 +24,7 @@ const RC_NORMAL_POSITION_OFFSET = 28;
 const IDC_ARROW = 32512;
 const WM_COMMAND = 0x0111;
 const WM_CLOSE = 0x0010;
+const WM_SETFOCUS = 0x0007;
 const WM_GETMINMAXINFO = 0x0024;
 /** `MINMAXINFO` is five POINTs; ptMinTrackSize is the fourth (x@24, y@28). */
 const MINMAXINFO_SIZE = 40;
@@ -163,6 +164,8 @@ interface NativeWindowHandlers {
   minHeight: number;
   /** Menu-bar command sink: fired by the frame proc with the chosen `WM_COMMAND` id. */
   menuCommand?: (commandId: number) => void;
+  /** The child that takes the frame's keyboard focus (the WKView's HWND); 0 for none. */
+  focusTarget?: () => bigint;
   /** The current menu-bar HMENU (owned by this window; destroyed when replaced/closed). */
   menuBar?: bigint;
   /** Whether the committed close destroys the window (false = hide; see commitClose). */
@@ -208,6 +211,15 @@ const handleFrameMessage = (
       requestClose(hwnd, handlers);
     }
     return true;
+  }
+  // DefWindowProc gives an activated frame the focus itself, and a frame's keystrokes are lost.
+  if (message === WM_SETFOCUS && handlers?.focusTarget !== undefined) {
+    const target = handlers.focusTarget();
+    if (target !== 0n) {
+      loadUser32().symbols.SetFocus(target);
+      return true;
+    }
+    return false;
   }
   if (message === WM_GETMINMAXINFO && handlers !== undefined) {
     const info = new Int32Array(toArrayBuffer(Number(lParam) as Pointer, 0, MINMAXINFO_SIZE));
@@ -429,6 +441,22 @@ export class NativeWin32Window {
   /** Register the handler the frame proc fires for a menu-bar `WM_COMMAND`. */
   onMenuCommand(handler: (commandId: number) => void): void {
     this.#handlers.menuCommand = handler;
+  }
+
+  /** The child that takes the keyboard focus whenever the frame gets it. */
+  setFocusTarget(target: () => bigint): void {
+    this.#handlers.focusTarget = target;
+  }
+
+  /** Activate the window and put the keyboard focus in its focus target. */
+  focus(): void {
+    const user32 = loadUser32().symbols;
+    user32.SetForegroundWindow(this.#hwnd);
+    // An already active frame gets no WM_SETFOCUS from that.
+    const target = this.#handlers.focusTarget?.() ?? 0n;
+    if (target !== 0n && user32.GetForegroundWindow() === this.#hwnd) {
+      user32.SetFocus(target);
+    }
   }
 
   /** Hand a frameless title-bar drag to the system move loop (D045); the view holds the capture. */

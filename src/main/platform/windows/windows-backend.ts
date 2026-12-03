@@ -85,6 +85,7 @@ class WindowsWindow implements NativeWindow {
       popupConfiguration,
     );
     this.#native.setResizeHook((width, height) => this.#webContents.resize(width, height));
+    this.#native.setFocusTarget(() => this.#webContents.viewWindow());
     this.#webContents.setPopupWindowFactory((popupOptions, configuration) => {
       const popup = new WindowsWindow(popupOptions, configuration);
       return { window: popup, contents: popup.#webContents };
@@ -229,7 +230,7 @@ class WindowsWindow implements NativeWindow {
   }
 
   focus(): void {
-    loadUser32().symbols.SetForegroundWindow(this.#hwnd());
+    this.#native.focus();
   }
 
   isFocused(): boolean {

@@ -260,6 +260,11 @@ export class WindowsWebContents implements NativeWebContents {
     this.#webView.sendInputEvent(event);
   }
 
+  /** @internal The WKView's own HWND, which takes the keyboard focus; 0 once disposed. */
+  viewWindow(): bigint {
+    return this.#webView.viewWindow();
+  }
+
   /** @internal Resize the hosted view to fill the window's new client area. */
   resize(width: number, height: number): void {
     this.#webView.resize(width, height);

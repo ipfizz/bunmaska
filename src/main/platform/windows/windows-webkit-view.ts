@@ -409,6 +409,11 @@ export class WindowsWebView {
     return loadWebKit2().symbols.WKPageCanGoForward(this.#page);
   }
 
+  /** The WKView's own HWND (it handles input and focus); 0 once disposed. */
+  viewWindow(): bigint {
+    return this.#disposed ? 0n : loadWebKit2().symbols.WKViewGetWindow(this.#view);
+  }
+
   /** Resize the host child + the WKView to fill `width` x `height` physical px. */
   resize(width: number, height: number): void {
     const user32 = loadUser32().symbols;
