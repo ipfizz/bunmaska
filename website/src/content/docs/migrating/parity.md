@@ -229,7 +229,7 @@ Reads (`readText`, `readHTML`, `readImage`) return a `Promise` on every OS, wher
   - `click` fires when the desktop activates the icon. `setContextMenu` opens a GTK popover on `ContextMenu` / `SecondaryActivate`. The popover is parented to a hidden 1×1 window, so on Wayland it may not sit next to the panel icon. Hosts that only speak dbusmenu will not embed the menu in the panel.
 - **Windows:** icon, tooltip, left-click `click` and a right-click context menu (`TrackPopupMenu`) work. `setTitle` does nothing, because Windows tray icons have no text. Double-click is not reported as its own event.
 
-`click` passes Electron's `(event, bounds)`, with `bounds` from `getBounds()`: the icon's screen rectangle on macOS and Windows, all zeros on Linux, as in Electron. The `event` carries no modifier keys, and there is no `position` argument.
+`click` passes Electron's `(event, bounds, position)`, with `bounds` from `getBounds()`: the icon's screen rectangle on macOS and Windows, all zeros on Linux, as in Electron. `position` is the pointer's screen position (`{ x: 0, y: 0 }` on Linux). The `event` carries no modifier keys.
 
 ### `Notification`
 

@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import { Menu, setMenuRealizerForTesting } from '../../../../src/main/api/menu';
+import { setScreenBackendForTesting } from '../../../../src/main/api/screen';
 import { setTrayBackendForTesting, Tray, type TrayImage } from '../../../../src/main/api/tray';
 import type {
   TrayBackend,
@@ -73,10 +74,15 @@ beforeEach(() => {
     },
   };
   setTrayBackendForTesting(fake);
+  setScreenBackendForTesting({
+    getDisplays: () => [],
+    getCursorScreenPoint: () => ({ x: 910, y: 12 }),
+  });
 });
 
 afterEach(() => {
   setTrayBackendForTesting(undefined);
+  setScreenBackendForTesting(undefined);
 });
 
 describe('Tray construction', () => {
@@ -208,14 +214,14 @@ describe('Tray click event', () => {
     expect(fired).toBe(1);
   });
 
-  test("click carries an event and the icon's bounds, for positioning a menubar window", () => {
+  test("click carries an event, the icon's bounds and the click's position, as Electron's does", () => {
     const tray = new Tray('/tmp/icon.png');
     const instance = created[0] as FakeInstance;
     instance.getBounds = () => ({ x: 900, y: 0, width: 22, height: 24 });
     const seen: unknown[][] = [];
     tray.on('click', (...args: unknown[]) => seen.push(args));
     instance.click?.();
-    expect(seen).toEqual([[{}, { x: 900, y: 0, width: 22, height: 24 }]]);
+    expect(seen).toEqual([[{}, { x: 900, y: 0, width: 22, height: 24 }, { x: 910, y: 12 }]]);
   });
 });
 

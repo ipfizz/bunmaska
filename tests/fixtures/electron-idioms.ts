@@ -10,6 +10,7 @@ import electron, {
   Menu,
   type MenuItemConstructorOptions,
   type OpenDialogReturnValue,
+  type Point,
   protocol,
   type Rectangle,
   session,
@@ -136,7 +137,9 @@ export const confirmQuit = async (win: BrowserWindow): Promise<boolean> => {
 };
 
 export const placeUnder = (tray: Tray, win: BrowserWindow): void => {
-  tray.on('click', (_event, bounds: Rectangle) => win.setPosition(bounds.x, bounds.y));
+  tray.on('click', (_event, bounds: Rectangle, position: Point) =>
+    win.setPosition(Math.min(bounds.x, position.x), bounds.y + bounds.height),
+  );
 };
 
 // The preload side.

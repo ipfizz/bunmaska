@@ -119,7 +119,7 @@ if (!tray.isDestroyed()) {
 
 ### Event: 'click'
 
-Emitted when the tray icon is activated, with Electron's `(event, bounds)`: `bounds` is what [`getBounds()`](#traygetbounds) returns. The `event` is an empty object (no modifier keys), and there is no third `position` argument.
+Emitted when the tray icon is activated, with Electron's `(event, bounds, position)`: `bounds` is what [`getBounds()`](#traygetbounds) returns, and `position` is the pointer's screen position, from [`screen.getCursorScreenPoint()`](/docs/api/screen) (`{ x: 0, y: 0 }` on Linux). The `event` is an empty object (no modifier keys).
 
 Platform nuance: on **macOS**, when a context menu is set, AppKit consumes the click to present the menu, so `click` fires only when no menu is set. On **Linux**, the host's `Activate` action drives `click` (and only when the live tray is enabled). On **Windows**, a left-click on the tray icon drives `click` (right-click and double-click are not surfaced).
 
@@ -134,7 +134,7 @@ tray.on('click', (_event, bounds) => {
 Compared with Electron's `Tray`, the following are not implemented:
 
 - **`guid` constructor parameter** - no UUID-based icon identity / position persistence.
-- **`click` event details** - the `event` carries no modifier keys and there is no `position` argument.
+- **`click` event details** - the `event` carries no modifier keys.
 - **`right-click` / `double-click` / `middle-click` events** - deferred until a real event source is wired.
 - **All mouse and drag events** - `mouse-up`, `mouse-down`, `mouse-enter`, `mouse-leave`, `mouse-move`, `drop`, `drop-files`, `drop-text`, `drag-enter`, `drag-leave`, `drag-end` are not emitted.
 - **`setPressedImage(image)`** _(macOS)_ - no pressed-state icon.

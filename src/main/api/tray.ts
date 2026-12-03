@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { app } from './app';
 import { type Menu, realizeMenu } from './menu';
 import { isTemplateFilename, type NativeImage } from './native-image';
+import { screen } from './screen';
 import type { Rect } from '../platform/native';
 import type { TrayImageOptions, TrayInstance } from '../platform/services';
 
@@ -39,9 +40,9 @@ export class Tray extends EventEmitter {
       imageOptions(image),
       app.getName(),
     );
-    // Electron's (event, bounds): menubar apps place their window under the icon. No modifier keys.
+    // Electron's (event, bounds, position): menubar apps place their window under the icon. No modifier keys.
     this.#instance.onClick(() => {
-      this.emit('click', {}, this.getBounds());
+      this.emit('click', {}, this.getBounds(), screen.getCursorScreenPoint());
     });
   }
 
