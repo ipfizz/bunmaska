@@ -18,7 +18,7 @@ import { type buildWindowsApp, windowsBuild } from './build-windows';
 import { loadConfig } from './config';
 import { err, out } from './io';
 import { type BuildTarget, type Command, resolveTarget } from './parse-args';
-import { readAppPackage, readAppVersion } from './project';
+import { readAppPackage, readAppVersion, resolveEntry } from './project';
 import { buildRenderer } from './renderer-build';
 import type { runApp } from './run';
 import { emitUpdateArtifact } from './update-artifact';
@@ -154,7 +154,7 @@ const buildRequest = (
   configPath: string | undefined,
 ): { request: BuildRequest; feed: UpdateFeed | undefined } | { problem: string } => {
   const { options } = command;
-  const entry = command.entry ?? config.entry;
+  const entry = resolveEntry(command.entry, config)?.entry;
   if (entry === undefined) {
     return {
       problem:

@@ -1,26 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import {
-  DEV_DEFAULT_ENTRY,
-  type DevDeps,
-  DevSupervisor,
-  resolveDevEntry,
-} from '../../../src/cli/dev';
+import { type DevDeps, DevSupervisor } from '../../../src/cli/dev';
 import { defaultDevDeps } from '../../../src/cli/dev-command';
 import type { ChangeAction } from '../../../src/cli/dev-classify';
 import { tempProject } from '../../helpers/temp-project';
-
-describe('resolveDevEntry', () => {
-  test('prefers the explicit entry', () => {
-    expect(resolveDevEntry({ entry: 'a.ts' }, 'b.ts')).toBe('b.ts');
-  });
-
-  test('falls back to the config entry, then the default', () => {
-    expect(resolveDevEntry({ entry: 'a.ts' })).toBe('a.ts');
-    expect(resolveDevEntry({})).toBe(DEV_DEFAULT_ENTRY);
-  });
-});
 
 type HarnessOptions = {
   readonly classify?: (relPath: string) => ChangeAction;

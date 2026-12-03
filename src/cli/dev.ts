@@ -1,7 +1,6 @@
 /** `bunmaska dev`: runs the app and restarts, rebuilds or reloads it as files change. */
 
 import { resolve } from 'node:path';
-import type { BunmaskaConfig } from '../common/config-schema';
 import { InvalidArgumentError } from '../common/errors';
 import { type ChangeAction, devClassifier } from './dev-classify';
 
@@ -24,10 +23,6 @@ const settlesWithin = (promise: Promise<unknown> | undefined, ms: number): Promi
       resolvePromise(true);
     });
   });
-
-/** The explicit entry, then the config's `entry`, then {@link DEV_DEFAULT_ENTRY}. */
-export const resolveDevEntry = (config: BunmaskaConfig, explicit?: string): string =>
-  explicit ?? config.entry ?? DEV_DEFAULT_ENTRY;
 
 /** Debounce-window precedence: a restart (which rebuilds first) beats a rebuild beats a reload. */
 const ACTION_RANK: Record<Exclude<ChangeAction, 'ignore'>, number> = {

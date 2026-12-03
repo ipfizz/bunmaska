@@ -184,3 +184,28 @@ describe('dispatch build on macOS', () => {
     },
   );
 });
+
+describe('dispatch run resolves its entry as electron does', () => {
+  const inProject = (files: Record<string, string>): void => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-dispatch-entry-'));
+    for (const [name, contents] of Object.entries(files)) {
+      writeFileSync(join(dir, name), contents);
+    }
+    process.chdir(dir);
+  };
+
+  test("bunmaska . runs the folder's package.json main, as electron . does", async () => {
+    inProject({ 'package.json': '{ "main": "main.js" }', 'main.js': '' });
+    let ran: string | undefined;
+    await dispatch(
+      { kind: 'run', entry: '.', args: [] },
+      {
+        runApp: async (entry) => {
+          ran = entry;
+          return 0;
+        },
+      },
+    );
+    expect(ran).toBe('main.js');
+  });
+});

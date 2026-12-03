@@ -162,6 +162,9 @@ const parseEngine = (rest: readonly string[]): Command => {
   }
 };
 
+/** `bunmaska .` or `bunmaska main.js`, as `electron .`: a path where a command goes runs it. */
+const isPathLike = (arg: string): boolean => /^\.\.?$|[\\/]|\.[cm]?[jt]sx?$/i.test(arg);
+
 /** Parse the argv tail (no bun/script prefix) into a {@link Command}. Never throws. */
 export const parseArgs = (argv: readonly string[]): Command => {
   const [head, ...rest] = argv;
@@ -173,7 +176,7 @@ export const parseArgs = (argv: readonly string[]): Command => {
   }
   // `bunmaska build --help` prints the usage instead of "unknown flag"; the
   // arguments after a run entry belong to the app.
-  const own = head === 'run' ? rest.slice(0, 1) : rest;
+  const own = head === 'run' ? rest.slice(0, 1) : isPathLike(head) ? [] : rest;
   if (own.includes('--help') || own.includes('-h')) {
     return { kind: 'help' };
   }
@@ -201,6 +204,9 @@ export const parseArgs = (argv: readonly string[]): Command => {
       unexpected('doctor', rest, 1) ??
       (target === undefined ? { kind: 'doctor' } : { kind: 'doctor', target })
     );
+  }
+  if (isPathLike(head)) {
+    return { kind: 'run', entry: head, args: rest };
   }
   return { kind: 'error', message: `bunmaska: unknown command '${head}'` };
 };

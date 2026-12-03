@@ -40,10 +40,11 @@ bunmaska dev
 
 ## `bunmaska run <entry> [args...]`
 
-Runs an entry file once, no watching. Equivalent to `bun run <entry>` with Bunmaska's runtime wiring; trailing arguments are forwarded to the app (`--help` included), and so are Ctrl+C and `SIGTERM`, so the app gets its chance to quit cleanly.
+Runs an entry file once, no watching. Equivalent to `bun run <entry>` with Bunmaska's runtime wiring; trailing arguments are forwarded to the app (`--help` included), and so are Ctrl+C and `SIGTERM`, so the app gets its chance to quit cleanly. A directory runs its `package.json` `main` (else its `index.js`), and a path where the command would go means `run`, so an Electron start script's `electron .` becomes `bunmaska .`.
 
 ```sh
 bunmaska run src/main.ts --verbose
+bunmaska .
 ```
 
 ## `bunmaska build`
@@ -60,7 +61,7 @@ Compiles your app with `bun build --compile`, bundles it next to the Bun runtime
 bunmaska build
 ```
 
-The entry defaults to the `entry` in your `bunmaska.config.ts` (the `init` scaffold sets it); pass it explicitly (`bunmaska build src/main.ts`) to override. `name`, `id` and `icon` are read from the same config when the flags are not given - flag beats config, config beats the fallback derived from the entry file name. One config serves every target, so a config `icon` the target cannot use (a `.icns` on a Linux build, say) is skipped with a warning; an explicit `--icon` of the wrong type is still an error.
+The entry defaults to the `entry` in your `bunmaska.config.ts` (the `init` scaffold sets it), then to `package.json`'s `main`; pass it explicitly (`bunmaska build src/main.ts`) to override. `bunmaska dev` resolves its entry the same way, falling back to `src/main.ts`. `name`, `id` and `icon` are read from the same config when the flags are not given - flag beats config, config beats the fallback derived from the entry file name. One config serves every target, so a config `icon` the target cannot use (a `.icns` on a Linux build, say) is skipped with a warning; an explicit `--icon` of the wrong type is still an error.
 
 ## `bunmaska build --update`
 

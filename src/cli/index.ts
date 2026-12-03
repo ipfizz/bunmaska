@@ -14,7 +14,7 @@ import { err, out } from './io';
 import { runKeygen } from './keygen';
 import { launchEngineEnv } from './launch';
 import { type Command, parseArgs } from './parse-args';
-import { readAppPackage } from './project';
+import { entryOf, readAppPackage } from './project';
 import { runApp } from './run';
 import { USAGE } from './usage';
 
@@ -57,8 +57,9 @@ const runCommand = async (command: Command, deps: DispatchDeps): Promise<number>
       return await runDevCommand(command);
     case 'run': {
       const { config } = await loadConfig(process.cwd());
+      const entry = entryOf(command.entry);
       const extraEnv = launchEngineEnv(config, 'run');
-      return await (deps.runApp ?? runApp)(command.entry, command.args, { extraEnv });
+      return await (deps.runApp ?? runApp)(entry, command.args, { extraEnv });
     }
     case 'build':
       return await runBuild(command, deps);

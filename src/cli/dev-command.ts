@@ -1,13 +1,14 @@
 import { resolve } from 'node:path';
 import { DEV_RELOAD_COMMAND } from '../main/dev-reload';
 import { loadConfig } from './config';
-import { type DevDeps, type DevTimers, resolveDevEntry, runDev } from './dev';
+import { DEV_DEFAULT_ENTRY, type DevDeps, type DevTimers, runDev } from './dev';
 import { devClassifier, devProject } from './dev-classify';
 import { DEV_STATE_FILE } from './dev-watch';
 import { watchTree, type WatchTreeOptions } from './dev-watch-tree';
 import { err, out } from './io';
 import { launchEngineEnv } from './launch';
 import type { Command } from './parse-args';
+import { resolveEntry } from './project';
 import { devRendererBuild } from './renderer-build';
 
 const defaultTimers: DevTimers = {
@@ -75,7 +76,11 @@ export const runDevCommand = async (
 ): Promise<number> => {
   const dir = process.cwd();
   const { config } = await loadConfig(dir);
-  const entry = resolveDevEntry(config, command.entry);
+  const resolved = resolveEntry(command.entry, config, DEV_DEFAULT_ENTRY, dir) ?? {
+    entry: DEV_DEFAULT_ENTRY,
+    source: 'default',
+  };
+  const { entry } = resolved;
   const log = (message: string): void => out(`bunmaska dev: ${message}`);
   const warn = (message: string): void => err(`bunmaska dev: ${message}`);
   const project = devProject(dir, config, entry, log, warn);

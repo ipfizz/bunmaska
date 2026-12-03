@@ -6,9 +6,12 @@ Usage:
   bunmaska init [dir]                    Scaffold a new Bunmaska project (default: .)
   bunmaska init <name> <dir>             ...named <name>, e.g. init my-app .
   bunmaska dev [entry.ts]                Run the app, restarting on file changes
-  bunmaska run <entry.ts> [args...]      Launch a Bunmaska app (bun run <entry>)
+  bunmaska run <entry|dir> [args...]     Launch a Bunmaska app (bun run <entry>); a
+                                         directory runs its package.json "main"
+  bunmaska <entry|dir> [args...]         The same as run: bunmaska . as electron .
   bunmaska build [entry.ts] [options]    Bundle a distributable app (entry defaults
-                                         to the config's "entry")
+                                         to the config's "entry", then package.json
+                                         "main")
   bunmaska engine <subcommand>           Manage the store of pinned web engines
   bunmaska keygen [--out <dir>]          Generate the Ed25519 update-signing key
                                          pair: the public .pem here, the private
