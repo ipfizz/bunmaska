@@ -14,8 +14,11 @@ const SHELL32_SYMBOLS = {
   Shell_NotifyIconW: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
   // (LPBROWSEINFOW) -> PIDLIST_ABSOLUTE: the legacy folder picker, free of COM vtables
   SHBrowseForFolderW: { args: [FFIType.ptr], returns: FFIType.u64 },
-  // (PCIDLIST_ABSOLUTE pidl, LPWSTR path) -> BOOL
-  SHGetPathFromIDListW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+  // (PCIDLIST_ABSOLUTE pidl, PWSTR path, DWORD pathWchars, GPFIDL_FLAGS) -> BOOL; past MAX_PATH
+  SHGetPathFromIDListEx: {
+    args: [FFIType.u64, FFIType.ptr, FFIType.u32, FFIType.u32],
+    returns: FFIType.i32,
+  },
   // (const NOTIFYICONIDENTIFIER*, RECT* out) -> HRESULT; the icon's rect in screen pixels
   Shell_NotifyIconGetRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   // (PCWSTR appId) -> HRESULT; E_INVALIDARG past 128 characters or with spaces

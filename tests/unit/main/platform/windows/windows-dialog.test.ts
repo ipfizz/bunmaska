@@ -3,6 +3,7 @@ import { type Pointer, read } from 'bun:ffi';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FFIError } from '../../../../../src/common/errors';
 import {
   buildFileFilter,
   type FileDialogRequest,
@@ -10,6 +11,7 @@ import {
   openFileName,
   parseSelectedPaths,
   readFileDialogResult,
+  runFileDialog,
 } from '../../../../../src/main/platform/windows/windows-dialog';
 
 /** A UTF-16LE `lpstrFile` buffer holding `text`, zero-padded to `wchars`. */
@@ -118,5 +120,41 @@ describe('openFileName', () => {
   test('puts the owner window at hwndOwner (offset 8), which the dialog disables while open', () => {
     const { ofn } = openFileName(request);
     expect(new DataView(ofn.buffer).getBigUint64(8, true)).toBe(0x1234n);
+  });
+
+  test('gives a multi-select dialog room for thousands of names, not 32K characters', () => {
+    const { ofn } = openFileName({ ...request, flags: 0x200 }); // OFN_ALLOWMULTISELECT
+    expect(new DataView(ofn.buffer).getUint32(56, true)).toBeGreaterThanOrEqual(1 << 20);
+  });
+});
+
+describe('runFileDialog', () => {
+  const request: FileDialogRequest = {
+    owner: 0n,
+    flags: 0,
+    extensions: [],
+    defaultName: '',
+    initialDir: '',
+  };
+
+  test('a FALSE return is a cancel only when CommDlgExtendedError reports no error', () => {
+    expect(
+      runFileDialog(
+        () => 0,
+        request,
+        () => 0,
+      ),
+    ).toEqual([]);
+  });
+
+  test('a FALSE return with an error code (a too-small buffer) throws instead of a cancel', () => {
+    const FNERR_BUFFERTOOSMALL = 0x3003;
+    expect(() =>
+      runFileDialog(
+        () => 0,
+        request,
+        () => FNERR_BUFFERTOOSMALL,
+      ),
+    ).toThrow(FFIError);
   });
 });

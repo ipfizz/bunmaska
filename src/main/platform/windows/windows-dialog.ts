@@ -1,5 +1,6 @@
 import { ptr } from 'bun:ffi';
 import { statSync } from 'node:fs';
+import { FFIError } from '../../../common/errors';
 import { dirname, join } from 'node:path';
 import type { DialogBackend, OpenDialogSpec, SaveDialogSpec } from '../services';
 import { fromWide, wstr } from './win32';
@@ -41,8 +42,9 @@ const BI_DISPLAY_NAME_OFFSET = 16; // pszDisplayName
 const BI_TITLE_OFFSET = 24; // lpszTitle
 const BI_FLAGS_OFFSET = 32; // ulFlags
 
-/** In WCHARs: room for a multi-select result list. */
+/** In WCHARs: one long path, and a multi-select list of thousands of names. */
 const FILE_BUFFER_WCHARS = 32768;
+const MULTI_FILE_BUFFER_WCHARS = 1 << 20;
 const MAX_PATH_WCHARS = 260;
 
 /**
@@ -112,7 +114,9 @@ export type OpenFileName = {
 };
 
 export const openFileName = (request: FileDialogRequest): OpenFileName => {
-  const file = new Uint8Array(FILE_BUFFER_WCHARS * 2);
+  const multi = (request.flags & OFN_ALLOWMULTISELECT) !== 0;
+  const fileWchars = multi ? MULTI_FILE_BUFFER_WCHARS : FILE_BUFFER_WCHARS;
+  const file = new Uint8Array(fileWchars * 2);
   file.set(wstr(request.defaultName).subarray(0, file.length - 2));
   const ofn = new Uint8Array(OFN_SIZE);
   const view = new DataView(ofn.buffer);
@@ -126,7 +130,7 @@ export const openFileName = (request: FileDialogRequest): OpenFileName => {
   pointTo(OFN_FILTER_OFFSET, wstr(buildFileFilter(request.extensions)));
   view.setUint32(OFN_FILTER_INDEX_OFFSET, 1, true);
   pointTo(OFN_FILE_OFFSET, file);
-  view.setUint32(OFN_MAX_FILE_OFFSET, FILE_BUFFER_WCHARS, true);
+  view.setUint32(OFN_MAX_FILE_OFFSET, fileWchars, true);
   if (request.initialDir.length > 0) {
     pointTo(OFN_INITIAL_DIR_OFFSET, wstr(request.initialDir));
   }
@@ -144,13 +148,24 @@ export const openFileName = (request: FileDialogRequest): OpenFileName => {
  */
 const runningDialogBuffers = new Set<readonly Uint8Array[]>();
 
-/** Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s). */
-const runFileDialog = (call: (ofn: Uint8Array) => number, request: FileDialogRequest): string[] => {
+/**
+ * Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s), `[]` when
+ * the user cancelled. A failure throws: reported as a cancel, it would drop the user's choice.
+ */
+export const runFileDialog = (
+  call: (ofn: Uint8Array) => number,
+  request: FileDialogRequest,
+  extendedError: () => number = () => loadComdlg32().symbols.CommDlgExtendedError(),
+): string[] => {
   const { ofn, file, keepAlive } = openFileName(request);
   runningDialogBuffers.add(keepAlive);
   try {
     if (call(ofn) === 0) {
-      return []; // the user cancelled
+      const error = extendedError();
+      if (error !== 0) {
+        throw new FFIError(`the file dialog failed: CommDlgExtendedError 0x${error.toString(16)}`);
+      }
+      return [];
     }
   } finally {
     runningDialogBuffers.delete(keepAlive);
@@ -183,10 +198,13 @@ const runFolderDialog = (owner: bigint): string[] => {
   if (pidl === 0n) {
     return [];
   }
-  const pathBuffer = new Uint8Array(MAX_PATH_WCHARS * 2);
-  const ok = shell32.SHGetPathFromIDListW(pidl, pathBuffer);
+  const pathBuffer = new Uint8Array(FILE_BUFFER_WCHARS * 2);
+  const ok = shell32.SHGetPathFromIDListEx(pidl, pathBuffer, FILE_BUFFER_WCHARS, 0);
   loadOle32().symbols.CoTaskMemFree(pidl); // the shell allocated the PIDL
-  return ok === 0 ? [] : [fromWide(pathBuffer)];
+  if (ok === 0) {
+    throw new FFIError('the folder dialog returned a folder with no file system path');
+  }
+  return [fromWide(pathBuffer)];
 };
 
 const showOpenDialog = (spec: OpenDialogSpec): string[] => {

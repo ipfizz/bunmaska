@@ -16,7 +16,7 @@ Whether the main process keeps running while a dialog is up follows Electron on 
 
 - A Promise form with a window shows a sheet, and an open or save panel without one is a separate, modeless panel. Your timers, I/O and IPC keep running until the user answers.
 - A message box without a window, `showErrorBox` and every `*Sync` form run AppKit's modal loop, so the main process waits until the box closes, as in Electron. A window that is hidden or minimized gets an app-modal box instead of a sheet nobody could answer.
-- On Windows every dialog blocks the main process until it closes. Without a window it is modal to the app's active window (a message box with none disables all of them), so a click in the page can't open a second dialog inside the first.
+- On Windows every dialog blocks the main process until it closes. A file dialog that fails, rather than being cancelled, rejects with an `FFIError` (the `*Sync` form throws) instead of answering `canceled`. Without a window it is modal to the app's active window (a message box with none disables all of them), so a click in the page can't open a second dialog inside the first.
 
 ```ts
 import { dialog } from 'bunmaska';

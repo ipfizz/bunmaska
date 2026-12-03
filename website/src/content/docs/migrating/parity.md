@@ -200,7 +200,7 @@ Open, save, message and error dialogs work on all three, in both Electron forms:
   - Two show OK/Cancel when Esc has a target (your `cancelId` is the second button, or a button is labeled "Cancel" or "No"), otherwise Yes/No, where Esc does nothing.
   - Three or more show Yes/No/Cancel. A fourth button onward can't be reached.
   - The result is still your button's index. Cancel and Esc return your `cancelId` (Electron's default: your "Cancel" or "No" button, else `0`). Yes/OK and No return your other buttons, in order, and Return picks your `defaultId` (the first button when unset). For example, `['Save', "Don't Save", 'Cancel']` shows Yes/No/Cancel and returns `0`, `1` and `2`.
-- **Windows:** the folder picker ignores `defaultPath`. A save dialog's `defaultPath` can be a file name or a full file path, but not a bare folder.
+- **Windows:** the folder picker ignores `defaultPath`. A save dialog's `defaultPath` can be a file name or a full file path, but not a bare folder. A file dialog that fails, rather than being cancelled, rejects with an `FFIError` (the `*Sync` form throws) instead of answering `canceled`, so a selection is never lost silently.
 - **Linux and Windows:** one dialog can't pick both files and folders, so `openDirectory` wins over `openFile`, as in Electron.
 
 ### `clipboard`
