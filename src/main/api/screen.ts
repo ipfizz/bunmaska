@@ -93,10 +93,7 @@ const getDisplayNearestPoint = (point: Point): Display => toDisplay(nearestRaw(p
 /** Best-effort; may be `{0, 0}`. */
 const getCursorScreenPoint = (): Point => getBackend().getCursorScreenPoint();
 
-/**
- * The display with the largest overlap with `rect`; ties and zero-overlap rects
- * fall back to the display nearest the rect's center.
- */
+/** The display with the largest overlap with `rect` (the first on a tie); with none, the one nearest its center. */
 const getDisplayMatching = (rect: Rect): Display => {
   const displays = rawDisplays();
   if (displays.length === 0) {

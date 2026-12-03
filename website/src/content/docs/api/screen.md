@@ -67,7 +67,7 @@ Multi-monitor origins are real on all three platforms, so this is exact across m
 
 * `rect` `Rectangle`
 
-Returns `Display` - the display with the largest area of overlap with `rect`. Ties and zero-overlap rects fall back to the display nearest the rect's center.
+Returns `Display` - the display with the largest area of overlap with `rect`; on a tie, the first one listed. A rect that overlaps no display falls back to the display nearest its center.
 
 ```ts
 import { screen } from 'bunmaska';
