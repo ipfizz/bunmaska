@@ -4,7 +4,7 @@ import { ensureNativeStarted } from '../bootstrap';
 import { warnInert } from '../member-shims';
 import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
-import { installDevReload, placeDevWindow, restoredDevBounds } from './browser-window-dev';
+import { devPlacementFor, installDevReload, placeDevWindow } from './browser-window-dev';
 import {
   applyCreationOptions,
   type BrowserWindowOptions,
@@ -64,10 +64,9 @@ export class BrowserWindow extends EventEmitter {
     nextId += 1;
 
     this.#resizable = options.resizable ?? true;
-    const devBounds = restoredDevBounds(this.id);
-    const size =
-      devBounds === undefined ? {} : { width: devBounds.width, height: devBounds.height };
-    this.#window = createNativeWindow(this, nativeWindowOptions({ ...options, ...size }));
+    const nativeOptions = nativeWindowOptions(options);
+    const dev = devPlacementFor(this.id, nativeOptions, this.#resizable);
+    this.#window = createNativeWindow(this, nativeOptions);
     this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
     // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
     forwardPageEvents(this.#window, this);
@@ -90,7 +89,7 @@ export class BrowserWindow extends EventEmitter {
     );
     forwardWindowEvents(this.#native, this);
     applyCreationOptions(this, options);
-    placeDevWindow(this, devBounds);
+    placeDevWindow(this, dev);
     registry.set(this.id, this);
     app.emit('browser-window-created', makeCancelableEvent(), this);
     // Shown last so the initial `show`/`focus` reach the handlers wired above.

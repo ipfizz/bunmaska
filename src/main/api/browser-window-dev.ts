@@ -1,6 +1,11 @@
 import { isSupervisedDevChild, startDevReload } from '../dev-reload';
-import { makeDevWindowStateWriter, restoreDevBounds } from '../dev-window-state';
-import type { Rect } from '../platform/native';
+import {
+  type DevPlacement,
+  devPlacement,
+  makeDevWindowStateWriter,
+  readDevState,
+  type Size,
+} from '../dev-window-state';
 import { app } from './app';
 import type { BrowserWindow } from './browser-window';
 import { screen } from './screen';
@@ -8,6 +13,11 @@ import { screen } from './screen';
 // What `bunmaska dev` adds to windows; all of it is inert without the dev runner's env vars.
 
 let devReloadInstalled = false;
+
+const devStatePath = (): string | undefined => {
+  const statePath = process.env['BUNMASKA_DEV_STATE'];
+  return statePath === undefined || statePath === '' ? undefined : statePath;
+};
 
 /** Once, in dev, so a renderer change live-reloads every window instead of restarting. */
 export const installDevReload = (windows: () => readonly BrowserWindow[]): void => {
@@ -26,27 +36,42 @@ export const installDevReload = (windows: () => readonly BrowserWindow[]): void 
   );
 };
 
-/** A supervisor restart is a fresh process, so window 1 reopens at its last bounds. */
-export const restoredDevBounds = (windowId: number): Rect | undefined =>
-  windowId === 1
-    ? restoreDevBounds(process.env['BUNMASKA_DEV_STATE'], () =>
-        screen.getAllDisplays().map((d) => d.workArea),
-      )
-    : undefined;
+/** Window 1's size as the code asks for it, and where it reopens after a supervisor restart. */
+export type DevWindow = { readonly requested: Size; readonly placement?: DevPlacement };
+
+export const devPlacementFor = (
+  windowId: number,
+  requested: Size,
+  resizable: boolean,
+): DevWindow => {
+  const size = { width: requested.width, height: requested.height };
+  const placement =
+    windowId === 1
+      ? devPlacement(readDevState(devStatePath()), size, resizable, () =>
+          screen.getAllDisplays().map((d) => d.workArea),
+        )
+      : undefined;
+  return placement === undefined ? { requested: size } : { requested: size, placement };
+};
 
 /**
- * Moves window 1 to its {@link restoredDevBounds} and saves its bounds after every move and
- * resize, for the next restart.
+ * Moves window 1 to its {@link devPlacementFor} and saves its bounds after every move and resize,
+ * for the next restart. Bounds go through setBounds: getBounds is the frame, not the content.
  */
-export const placeDevWindow = (window: BrowserWindow, restored: Rect | undefined): void => {
-  if (restored !== undefined) {
-    window.setPosition(restored.x, restored.y);
+export const placeDevWindow = (
+  window: BrowserWindow,
+  { requested, placement }: DevWindow,
+): void => {
+  if (placement !== undefined && 'bounds' in placement) {
+    window.setBounds(placement.bounds);
+  } else if (placement !== undefined) {
+    window.setPosition(placement.position.x, placement.position.y);
   }
-  const statePath = process.env['BUNMASKA_DEV_STATE'];
-  if (statePath === undefined || statePath === '' || window.id !== 1) {
+  const statePath = devStatePath();
+  if (statePath === undefined || window.id !== 1) {
     return;
   }
-  const write = makeDevWindowStateWriter(statePath, () => window.getBounds());
+  const write = makeDevWindowStateWriter(statePath, () => window.getBounds(), requested);
   window.on('move', write);
   window.on('resize', write);
 };
