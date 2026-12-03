@@ -7,6 +7,8 @@ order: 6
 Create a safe bridge from an isolated preload world into the page's main world. In Bunmaska the preload (and this `contextBridge`) run in a dedicated isolated JS world - `WKContentWorld 'BunmaskaPreload'` on macOS, the `BunmaskaPreload` named world on Linux - in each window's top frame only, so the page cannot see preload globals directly. `exposeInMainWorld` bridges across that boundary using a shared-`document` `CustomEvent` channel, materialising `window[apiKey]` in the page.
 > **Windows caveat:** on Windows (WinCairo) there is no isolated-world API yet, so the bridge runs in the **page world** - the isolation guarantee is weaker than on macOS/Linux. Don't rely on world isolation as a security boundary on Windows; see the [parity page](/docs/migrating/parity).
 
+As in Electron, the preload runs again in every page the window navigates to, and what it exposes goes with it. A window that may follow a link to content you do not control should refuse foreign pages with [`will-navigate`](/docs/api/web-contents#event-will-navigate).
+
 Process: Renderer (preload)
 
 The bridge follows Electron's rules: calls are synchronous, functions are proxied in both directions, and everything else is copied. The transport is a DOM event channel rather than Electron's V8 boundary, so a few values that Electron can pass cannot cross here; the method below lists them.

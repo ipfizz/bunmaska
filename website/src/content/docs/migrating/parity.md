@@ -105,6 +105,8 @@ Native parent, child and modal windows (`parent` / `modal` constructor options) 
 
 Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do, with one gap: on Windows a script of several statements still needs `'unsafe-eval'` (one expression never does).
 
+`will-navigate` fires for a main-frame navigation the page starts and `event.preventDefault()` keeps the page, on every OS, so Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation) works. macOS and Blink ask before the request goes out; Linux and Windows as the load starts, stopping a refused page before it runs, and they also ask about history steps. `did-start-navigation`, `page-title-updated` and `destroyed` fire as in Electron, `did-fail-load` passes the URL that failed and Chromium's error codes, and `getURL()` is the committed URL, never one still loading. The page's `window.close()` closes its window on macOS and Linux (a `close` listener can veto it), not yet on Windows.
+
 On macOS and Linux, `setWindowOpenHandler` is called for `window.open` and `target="_blank"`. Returning `{ action: 'allow' }` opens a new `BrowserWindow` (a sibling, not a native child view) and loads the URL. You can pass `overrideBrowserWindowOptions`. There is no `did-create-window` event. To send the URL to the browser instead, call `shell.openExternal(url)` and return `{ action: 'deny' }`.
 
 - **macOS:** `openDevTools()` opens the Web Inspector through a private WebKit API. If that API is missing, it logs a warning instead of throwing. `alert()`, `confirm()` and file inputs open native sheets. `prompt()` returns `null`, as in Electron.
@@ -154,7 +156,9 @@ Differences on every OS:
 Who can reach your handlers:
 
 - **macOS and Linux:** a page script can't reach `ipcRenderer` at all. It gets a `BunmaskaError` pointing at `contextBridge`.
-- **Windows:** the preload is not isolated (see [`contextBridge`](#contextbridge)), so any script on the page, third-party ones included, can call your handlers. If a window may load content you don't control, check `event.sender.getURL()` in the handlers that matter.
+- **Windows:** the preload is not isolated (see [`contextBridge`](#contextbridge)), so any script on the page, third-party ones included, can call your handlers and write its own `event.senderFrame`. If a window may load content you don't control, keep foreign pages out with `will-navigate`.
+
+`event.senderFrame` names the sending page (`url`, `origin`), read from its `location` as it sent, so Electron's `validateSender(event.senderFrame)` check works. It is a snapshot, not a live `WebFrameMain`.
 
 `MessagePort` and `postMessage` are not implemented.
 
@@ -435,7 +439,7 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 
 **Windows**
 
-- The `setWindowOpenHandler` callback.
+- The `setWindowOpenHandler` callback, and the page's `window.close()` (both need WebKit's UI client).
 - DevTools (engine-blocked: no verified WinCairo inspector symbol).
 - Live dark-mode changes in `nativeTheme`.
 - Menu keyboard shortcuts.
@@ -468,6 +472,10 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`autoUpdater` doesn't download on its own.** You call `downloadUpdate()`, and `before-quit-for-update` is not emitted.
 - **`MenuItem` properties are read-only** after construction, except `checked`.
 - **`setWindowOpenHandler` `{ action: 'allow' }` opens a sibling `BrowserWindow`**, not a native child view, and only on macOS and Linux.
+- **A cancelled load still emits `did-fail-load` with `-3`**, where Electron emits only `did-fail-provisional-load`. There is no `will-redirect`.
+- **`ready-to-show` fires when the first page's document is ready**, not at its first paint, which a hidden WebKit page never does.
+- **A page's `window.close()` asks the window's `close` listeners first**; Electron closes without asking.
+- **A page without a `<title>` leaves the window's title as it was**; Electron names a `file:` page after its file.
 
 ## Accepted but ignored, or refused
 

@@ -44,7 +44,9 @@ const path = await window.api.openDialog();
 On macOS and Linux the page can reach `window.api`, but it cannot reach the bridge internals, Bun, or the main process directly. The *shape* is Electron's `contextIsolation: true`; the *guarantee* is weaker, and we'd rather you know exactly how:
 
 - On **macOS and Linux** the preload really does run in a separate JS world (`WKContentWorld` / a WebKitGTK named world), so the page cannot see preload globals. But the transport between the worlds is a shared-DOM `CustomEvent` channel, not Electron's V8-level boundary - a hostile page can observe those events and forge requests to the API you exposed. Treat the bridge as a way to keep your API surface small and deliberate, not as a wall a malicious page cannot see through.
-- On **Windows** (WinCairo) there is no isolated-world API at all yet, so the preload runs in the **page world** - the page shares a global scope with it, `__bunmaska` included, so any page script can `invoke` any `ipcMain` handler. Don't rely on world isolation as a security boundary there, and check `event.sender.getURL()` in handlers that matter.
+- On **Windows** (WinCairo) there is no isolated-world API at all yet, so the preload runs in the **page world** - the page shares a global scope with it, `__bunmaska` included, so any page script can `invoke` any `ipcMain` handler. Don't rely on world isolation as a security boundary there: the page can also forge `event.senderFrame`, so keep foreign pages out with `will-navigate`.
+
+On every platform the preload runs again in each page the window navigates to, as in Electron, so the API you expose goes with it. If a window may reach content you do not control, refuse foreign pages with [`will-navigate`](/docs/api/web-contents#event-will-navigate) and check [`event.senderFrame.origin`](/docs/api/ipc-main#properties) in the handlers that matter.
 
 What crosses the bridge, on every platform:
 

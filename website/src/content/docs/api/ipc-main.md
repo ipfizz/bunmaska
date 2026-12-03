@@ -152,21 +152,34 @@ ipcMain.removeHandler('fs:read-config');
 
 `ipcMain` has no properties beyond the `EventEmitter` ones.
 
-The `event` argument passed to your listeners and handlers carries:
+The `event` argument passed to your listeners and handlers carries, on both `IpcMainEvent` and `IpcMainInvokeEvent`:
 
-* `event.sender` - the `WebContents` that sent the message, on both `IpcMainEvent` and `IpcMainInvokeEvent`. `BrowserWindow.fromWebContents(event.sender)` finds its window.
+* `event.sender` - the `WebContents` that sent the message. `BrowserWindow.fromWebContents(event.sender)` finds its window.
+* `event.senderFrame` - the frame that sent it, as it was when it sent: `url` and `origin` (`'null'` for an opaque one), plus `name`, `top` (itself), `parent` (`null`), `processId` and `routingId`. It is read from the sending page's `location` by the preload's bridge, so it names the page that really sent the message, even mid-navigation. It is a snapshot, not a live `WebFrameMain`: it has no methods and does not follow later navigations. `null` for a message that named no frame.
+* `event.type` (`'frame'`), `event.processId` (the web contents' `id`) and `event.frameId` (always `1`: only the main frame runs the preload).
 * `event.reply(channel, ...args)` - on `IpcMainEvent` only (the `on`/`once` event), as in Electron: sends back to the renderer the message came from, the same as `event.sender.send(...)`.
 
-The richer Electron event shape is not present (see below).
+Electron's sender check works unchanged:
+
+```ts
+const validateSender = (frame) => frame !== null && frame.origin === 'https://app.example';
+
+ipcMain.handle('get-secrets', (event) => {
+  if (!validateSender(event.senderFrame)) return null;
+  return getSecrets();
+});
+```
+
+Check `senderFrame`, not `event.sender.getURL()`: the window may have moved to another page since the message was sent.
 
 ## Not in Bunmaska (yet)
 
 The router covers the everyday `on`/`once`/`handle` flow, but several Electron members are absent:
 
 * **Synchronous IPC (`event.returnValue`)** - there is no synchronous `ipcRenderer.sendSync` path, so listeners cannot set `event.returnValue` to reply inline. Use `handle`/`invoke` for request/response instead.
-* **`event.frameId` / `event.processId` / `event.senderFrame`** - frame and process routing metadata is not exposed; `event.sender` is all you get, and iframe-level addressing is not modeled.
+* **A live `WebFrameMain`** - `event.senderFrame` is a read-only snapshot without `send`, `executeJavaScript` or `frames`, and iframe-level addressing is not modeled.
 * **`event.ports` and `MessagePort` transfer** - `MessagePortMain` / `postMessage` channels are not implemented. Values are copied, never transferred, and a circular structure is refused rather than rebuilt.
 
 Everything in the [Methods](#methods) section above is genuinely wired and exercised without FFI. The router is platform-neutral and the renderer-to-main transport (the WebKit script-message channel) works on all three platforms - macOS, Linux, and Windows.
 
-One security note for Windows: there is no isolated world there yet, so the bridge lives in the page world and **any page script can invoke any handler**. If a window may load content you do not control, check `event.sender.getURL()` in the handlers that matter.
+One security note for Windows: there is no isolated world there yet, so the bridge lives in the page world and **any page script can invoke any handler**, with a `senderFrame` it wrote itself. If a window may load content you do not control, refuse foreign pages with [`will-navigate`](/docs/api/web-contents#event-will-navigate) rather than trusting `senderFrame` there.

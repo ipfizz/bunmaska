@@ -79,7 +79,7 @@ A UNC path (`\\server\share\…`) logs a warning: the WebKit file loader ignores
 
 ### `contents.getURL()`
 
-Returns `string` - the current page URL, or `''` before the first navigation.
+Returns `string` - the URL of the page shown, or `''` before the first page commits. As in Electron, it is the committed URL: while the next page is still loading it stays the old page's, and it follows `history.pushState` and fragment changes.
 
 ```ts
 console.log(win.webContents.getURL());
@@ -370,7 +370,44 @@ const info = window.updates.latest(); // synchronous, as in Electron
 
 ## Events
 
-`webContents` extends `EventEmitter`. Bunmaska emits a deliberately small, navigation-focused subset, driven by the native load callbacks on all three platforms - the navigation delegate on macOS, WebKitGTK load signals on Linux, the WebKit2 C API loader client on Windows.
+`webContents` extends `EventEmitter`. Bunmaska emits a navigation-focused subset, driven by the native load callbacks on all three platforms - the navigation delegate on macOS, WebKitGTK load signals on Linux, the WebKit2 C API navigation client on Windows. Every event describes the main frame: iframes emit none.
+
+### Event: 'will-navigate'
+
+Returns:
+
+* `details` Event - with `url`, `isSameDocument` (always `false`), `isMainFrame` (always `true`), `frame` (`null`: there is no `WebFrameMain`) and `initiator` (`null`).
+* `url` string
+* `isInPlace` boolean - always `false`.
+* `isMainFrame` boolean - always `true`.
+* `frameProcessId` Integer - the web contents' `id`.
+* `frameRoutingId` Integer - always `1`, the main frame.
+
+Emitted when the page or the user starts a main-frame navigation: a link, a form, `location`, a meta refresh. Calling `event.preventDefault()` cancels it and the page stays. As in Electron it is not emitted for your own `loadURL`, `loadFile` and `reload`, for server redirects, for fragment-only changes, or for iframes. A listener that throws lets the navigation go ahead and the error is reported.
+
+This is Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation): the preload, and whatever it exposes with `contextBridge`, runs in every page the window reaches, so a window that shows content you do not control should refuse foreign pages.
+
+```ts
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event, url) => {
+    if (new URL(url).origin !== 'https://app.example') {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
+});
+```
+
+Where it is asked differs by engine:
+
+- **macOS** and **Blink** ask before the request goes out.
+- **Linux** and **Windows** ask as the load starts: the engine names no frame any earlier, so the request is already on its way, but a refused page is stopped before it commits and never runs. They also ask about history steps (`history.back()`, and your own `goBack()` / `goForward()`). Windows is not yet verified on a real machine.
+
+### Event: 'did-start-navigation'
+
+Returns the same arguments as `will-navigate`; `preventDefault()` does nothing.
+
+Emitted when a main-frame navigation starts, your own loads included. Fragment-only and `pushState` changes do not emit it.
 
 ### Event: 'did-start-loading'
 
@@ -426,19 +463,40 @@ win.webContents.on('did-navigate', (_event, url) => {
 Returns:
 
 * `event` Event - an empty object placeholder.
-* `errorCode` number
-* `errorDescription` string
-* `validatedURL` string - the current URL at the time of failure.
+* `errorCode` Integer - a Chromium net error where Bunmaska knows the engine's error, see below.
+* `errorDescription` string - the engine's own description.
+* `validatedURL` string - the URL that failed to load.
+* `isMainFrame` boolean - always `true`: iframes report no failures.
+* `frameProcessId` Integer - the web contents' `id`.
+* `frameRoutingId` Integer - always `1`.
 
-Emitted when a load fails. Error codes differ from Chromium's, so branch on them with care:
-
-- **macOS** maps the common `NSURLErrorDomain` codes to the Chromium net errors Electron reports - cancelled (`-999`) to `-3`, timed out (`-1001`) to `-7`, host not found (`-1003`) to `-105`, offline (`-1009`) to `-106` - and passes every other code through unchanged.
-- **Linux** reports WebKitGTK's own `GError` code and message.
-- **Windows** reports WebKit's own error code and description.
+Emitted when a load fails. Each engine's error is read in its own domain and mapped to the Chromium code Electron reports: a cancelled or superseded load is `-3` (`ERR_ABORTED`) everywhere, host not found `-105`, connection refused `-102` (a dev server not up yet), timed out `-7`, offline `-106` (macOS), file not found `-6`. A code Bunmaska does not know passes through unchanged, so it can be one of the engine's own. Unlike Electron, a cancelled navigation still emits `did-fail-load` with `-3`, so skip that code.
 
 ```ts
-win.webContents.on('did-fail-load', (_event, code, description, url) => {
+win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+  if (code === -3 || !isMainFrame) return;
   console.error(`load failed (${code}): ${description} @ ${url}`);
+});
+```
+
+### Event: 'page-title-updated'
+
+Returns:
+
+* `event` Event
+* `title` string
+* `explicitSet` boolean - always `true`.
+
+Emitted when the page's `<title>` or `document.title` changes. A page without a title emits nothing, where Electron names a `file:` page after its file. The window takes the title too; see [`BrowserWindow`'s event](/docs/api/browser-window#event-page-title-updated).
+
+### Event: 'destroyed'
+
+Emitted once the owning window has closed, right after its `closed` event. By then `isDestroyed()` is `true`, so this is where per-window subscriptions end:
+
+```ts
+ipcMain.on('subscribe', (event) => {
+  const unsubscribe = store.subscribe((state) => event.sender.send('state', state));
+  event.sender.once('destroyed', unsubscribe);
 });
 ```
 
@@ -457,9 +515,9 @@ console.log(win.webContents.id);
 Electron's `webContents` is huge; Bunmaska implements the navigation + scripting + IPC core and leaves the rest out. Notable gaps:
 
 - **Module-level statics** - `webContents.fromFrame()` and `fromDevToolsTargetId()`.
-- **The frame model** - `mainFrame`, `opener`, `frames`, and every multi-frame event (`will-frame-navigate`, `did-frame-navigate`, `did-frame-finish-load`, `did-start-navigation`, `did-navigate-in-page`). One view, one frame, no `WebFrameMain`.
-- **Cancellable navigation** - there is no `will-navigate` / `will-redirect`, and the `event` objects passed to the events that do fire have no `preventDefault()`.
-- **Process / lifecycle events** - `render-process-gone`, `unresponsive` / `responsive`, `crashed`, `destroyed`, `will-prevent-unload`. There's no separate renderer process to go gone.
+- **The frame model** - `mainFrame`, `opener`, `frames`, and every multi-frame event (`will-frame-navigate`, `did-frame-navigate`, `did-frame-finish-load`, `did-navigate-in-page`). One view, one frame, no `WebFrameMain`.
+- **`will-redirect` and `did-redirect-navigation`** - a server redirect is followed without asking; `will-navigate` is the only veto.
+- **Process / lifecycle events** - `render-process-gone`, `unresponsive` / `responsive`, `crashed`, `will-prevent-unload`. There's no separate renderer process to go gone.
 - **DevTools protocol** - no `debugger` (CDP), no `inspectElement`, no `setDevToolsWebContents`. DevTools is open/close/toggle only.
 - **Input & focus** - no `before-input-event` / `input-event`, `focus()` / `isFocused()`, `beginFrameSubscription`, `startDrag`. (`sendInputEvent` does exist, on Windows - see above.)
 - **Printing & content** - `print()` (only `printToPDF`, macOS and Linux; engine-blocked on Windows), `savePage`, `getPrintersAsync`, `findInPage` / `stopFindInPage`.

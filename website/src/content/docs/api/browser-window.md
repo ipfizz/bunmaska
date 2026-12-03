@@ -24,13 +24,13 @@ app.whenReady().then(() => {
 
 ### `new BrowserWindow([options])`
 
-Creates a new window. All options are optional; unspecified options fall back to Bunmaska's defaults (`800x600`, title `"Bunmaska"`, shown immediately, resizable). On macOS a new window opens centered, as in Electron.
+Creates a new window. All options are optional; unspecified options fall back to Electron's defaults (`800x600`, titled with the app's name, shown immediately, resizable). On macOS a new window opens centered, as in Electron.
 
 The supported `options` are a deliberately small subset of Electron's `BrowserWindowConstructorOptions`:
 
 - `width` number - content width in pixels. Default `800`.
 - `height` number - content height in pixels. Default `600`.
-- `title` string - initial window title. Default `"Bunmaska"`.
+- `title` string - initial window title. Default: the app's name (`app.getName()`), as in Electron. A page's `<title>` replaces it, see [`page-title-updated`](#event-page-title-updated).
 - `show` boolean - show the window immediately on creation. Default `true`.
 - `resizable` boolean - whether the user can resize the window. Default `true`.
 - `frame` boolean - draw the OS frame/title bar. `false` opens a frameless window.
@@ -111,7 +111,7 @@ win.setTitle('Editing - untitled.txt');
 
 `getTitle(): string`
 
-Returns the current title of the native window. (As in Electron, this can differ from the page's `document.title`.)
+Returns the current title of the native window. As in Electron, the window takes the page's title as it changes, unless a [`page-title-updated`](#event-page-title-updated) listener prevents it, and `setTitle` sets it until the page's title next changes.
 
 ```ts
 console.log(win.getTitle());
@@ -412,6 +412,8 @@ While `hide` is `true` the menu bar stays hidden. Unlike Electron, Alt does not 
 
 Tries to close the window, routing through the same path as the user clicking the title-bar close button. A `close` listener may veto it via `event.preventDefault()`. If not vetoed, the `closed` event fires and the window is destroyed.
 
+The page's own `window.close()` closes its window the same way, so a `close` listener can veto it too (Electron closes without asking). WebKit allows it for a page opened by script or one with a single history entry. Windows ignores it for now.
+
 ```ts
 win.on('close', (e) => {
   if (hasUnsavedChanges) e.preventDefault();
@@ -568,12 +570,27 @@ Emitted when the window is restored from a minimized state. Never fires on Linux
 
 ### Event: 'ready-to-show'
 
-Emitted when the page has been rendered (while not yet shown) and the window can be displayed without a visual flash. Fires once, at the first `did-finish-load`, on all three platforms. The standard pattern is to construct with `show: false` and show on this event.
+Emitted when the page can be displayed without a visual flash, once. A hidden WebKit page is never painted, so Bunmaska fires it when the first page's document is ready (`dom-ready`), without waiting for slow images or scripts; a first load that fails fires it too, so a hidden window still appears. The standard pattern is to construct with `show: false` and show on this event.
 
 ```ts
 const win = new BrowserWindow({ show: false });
 win.once('ready-to-show', () => win.show());
 win.loadURL('https://example.com');
+```
+
+### Event: 'page-title-updated'
+
+Returns:
+
+* `event` Event
+* `title` string
+* `explicitSet` boolean - always `true`.
+
+Emitted when the page's `<title>` or `document.title` changes; the window then takes the title. Calling `event.preventDefault()` keeps the window's own title. A page without a title leaves the window's title as it was.
+
+```ts
+const win = new BrowserWindow({ title: 'Notes' });
+win.on('page-title-updated', (event) => event.preventDefault()); // always "Notes"
 ```
 
 ## Properties
@@ -611,7 +628,7 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **Parent/child & modal windows** - no `parent`/`modal` constructor options, and no `setParentWindow` / `getParentWindow` / `getChildWindows`. Child and modal windows don't exist yet.
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.
 - **`BrowserWindow.fromBrowserView`** and the other `BrowserView` statics - there is no `BrowserView`.
-- **Events** - `page-title-updated`, `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
+- **Events** - `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
 - **Constructor options** - beyond the documented keys (plus `webPreferences.preload`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `parent`, `modal`, `titleBarStyle`, the rest of the `webPreferences` bag) type-checks but is ignored. Preloads always run isolated on macOS and Linux, whatever `contextIsolation` says.
 
 If you need one of these, it's genuinely not there - not hidden behind a flag.
