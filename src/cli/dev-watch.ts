@@ -47,7 +47,7 @@ export type ContentFilter = {
  * touch and on a formatter rewriting identical bytes, and both would restart the app.
  */
 export const makeContentFilter = (
-  readFile: (relPath: string) => Uint8Array | undefined,
+  readFile: (relPath: string) => Uint8Array | string | undefined,
 ): ContentFilter => {
   const seen = new Map<string, string>();
   const hashOf = (relPath: string): string | undefined => {
@@ -80,6 +80,9 @@ export const makeContentFilter = (
   };
 };
 
+/** Dotfiles no editor saves through: Finder's `.DS_Store` and `._` forks, Vim swap, Emacs locks. */
+const JUNK_DOTFILE = /^(?:\.DS_Store|\._.*|\..*\.sw[a-p]|\.#.*)$/;
+
 /**
  * The directory of an editor temp-file event, or `undefined` for any other path.
  * FSEvents can coalesce an atomic save (write temp, rename) into a SINGLE event
@@ -90,11 +93,33 @@ export const editorTempDir = (relPath: string): string | undefined => {
   const parts = pathParts(relPath);
   const dirs = parts.slice(0, -1);
   const base = parts[parts.length - 1] ?? '';
-  return base.startsWith('.') && !dirs.some(isIgnoredSegment) ? dirs.join('/') : undefined;
+  return base.startsWith('.') &&
+    !JUNK_DOTFILE.test(base) &&
+    !dirs.some((name, depth) => isIgnoredSegment(name, depth))
+    ? dirs.join('/')
+    : undefined;
 };
 
-/** Files bigger than this are not seeded; their first event passes as first sight. */
-const SEED_MAX_BYTES = 5_000_000;
+/** Files bigger than this are keyed by size and mtime: hashing a 100 MB asset per event stalls dev. */
+const HASH_MAX_BYTES = 5_000_000;
+
+/** A file's content key (its bytes, or a big file's size and mtime); `undefined` when it is gone. */
+const contentKey = (path: string): Uint8Array | string | undefined => {
+  try {
+    const stat = statSync(path);
+    return stat.size > HASH_MAX_BYTES ? `${stat.size}:${stat.mtimeMs}` : readFileSync(path);
+  } catch {
+    return undefined;
+  }
+};
+
+const isFolder = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 /** Hash every watchable file up front, so a rescan has a baseline from the first save. */
 const seedContentFilter = (root: string, filter: ContentFilter, relDir = ''): void => {
@@ -106,24 +131,13 @@ const seedContentFilter = (root: string, filter: ContentFilter, relDir = ''): vo
   }
   for (const entry of entries) {
     const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`;
-    if (isIgnoredPath(rel)) {
-      continue;
-    }
     if (entry.isDirectory()) {
-      seedContentFilter(root, filter, rel);
-      continue;
-    }
-    if (!entry.isFile()) {
-      continue;
-    }
-    try {
-      if (statSync(resolve(root, rel)).size > SEED_MAX_BYTES) {
-        continue;
+      if (!isIgnoredPath(rel)) {
+        seedContentFilter(root, filter, rel);
       }
-    } catch {
-      continue;
+    } else if (entry.isFile() && !isIgnoredPath(rel)) {
+      filter.changedIfSeen(rel);
     }
-    filter.changedIfSeen(rel);
   }
 };
 
@@ -135,13 +149,7 @@ export const makeWatchHandler = (
   dir: string,
   onChange: (relPath: string) => void,
 ): ((filename: string | null) => void) => {
-  const filter = makeContentFilter((relPath) => {
-    try {
-      return readFileSync(resolve(dir, relPath));
-    } catch {
-      return undefined;
-    }
-  });
+  const filter = makeContentFilter((relPath) => contentKey(resolve(dir, relPath)));
   seedContentFilter(dir, filter);
   // An atomic save may surface only as its temp-file event; find what really
   // changed in that directory instead of dropping the save.
@@ -170,8 +178,9 @@ export const makeWatchHandler = (
       rescan(tempDir);
       return;
     }
-    // Classify before hashing so node_modules churn never costs a file read.
-    if (isIgnoredPath(relPath) || !filter.changed(relPath)) {
+    // Classify before hashing so node_modules churn never costs a file read; a folder's own
+    // event carries no edit, its files report themselves.
+    if (isIgnoredPath(relPath) || isFolder(resolve(dir, relPath)) || !filter.changed(relPath)) {
       return;
     }
     onChange(relPath);

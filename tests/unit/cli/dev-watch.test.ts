@@ -66,14 +66,18 @@ describe('editorTempDir', () => {
   test('recognises a dot-named temp file and returns its directory', () => {
     // BSD sed renames through .!<pid>!<name>; FSEvents can deliver ONLY this.
     expect(editorTempDir('src/renderer/.!1234!main.ts')).toBe('src/renderer');
-    expect(editorTempDir('.main.ts.swp')).toBe('');
+    expect(editorTempDir('.!1234!main.ts')).toBe('');
   });
 
-  test('is not fooled by regular files or ignored trees', () => {
+  test('is not fooled by regular files, ignored trees or dotfiles no save goes through', () => {
+    // Rescanning a folder of large assets for every Vim swap write or Finder visit stalls dev.
     expect(editorTempDir('src/main.ts')).toBeUndefined();
     expect(editorTempDir('node_modules/.cache/x')).toBeUndefined();
     expect(editorTempDir('MyApp.app/.hidden')).toBeUndefined();
     expect(editorTempDir('.idea/.workspace.xml.tmp')).toBeUndefined();
+    expect(editorTempDir('assets/.DS_Store')).toBeUndefined();
+    expect(editorTempDir('assets/._song.ogg')).toBeUndefined();
+    expect(editorTempDir('src/.main.ts.swp')).toBeUndefined();
   });
 });
 
@@ -87,6 +91,19 @@ describe('makeWatchHandler', () => {
     });
     return { ...p, fired, handle };
   };
+
+  test('passes an edit to a file too big to hash', () => {
+    using p = project({ 'assets/level.bin': new Uint8Array(6_000_000) });
+    p.write('assets/level.bin', new Uint8Array(6_000_001));
+    p.handle('assets/level.bin');
+    expect(p.fired).toEqual(['assets/level.bin']);
+  });
+
+  test("drops a folder's own event: its files report themselves", () => {
+    using p = project({ 'src/a.ts': 'x' });
+    p.handle('src');
+    expect(p.fired).toEqual([]);
+  });
 
   test('drops a save that rewrote identical bytes', () => {
     using p = project({ 'src/main.ts': 'v1' });
