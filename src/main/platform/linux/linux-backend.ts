@@ -1,4 +1,4 @@
-import { type Pointer, ptr } from 'bun:ffi';
+import type { Pointer } from 'bun:ffi';
 import { isDevRestart } from '../../dev-reload';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
@@ -692,7 +692,7 @@ class LinuxWindow implements NativeWindow {
       Number(entry.group) as unknown as Pointer,
     );
     // A 1x1 GdkRectangle { x, y, width, height } is a point, window-relative.
-    menu.symbols.gtk_popover_set_pointing_to(popover, ptr(new Int32Array([x, y, 1, 1])));
+    menu.symbols.gtk_popover_set_pointing_to(popover, new Int32Array([x, y, 1, 1]));
     menu.symbols.gtk_popover_popup(popover); // non-blocking; item activation fires via the pump.
     this.#activePopover = popover;
   }

@@ -1,4 +1,4 @@
-import { FFIType, JSCallback, ptr } from 'bun:ffi';
+import { FFIType, JSCallback } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { registerWindowClass, wstr } from './win32';
@@ -65,7 +65,7 @@ export const createMessageWindow = (handler: MessageHandler): MessageWindow => {
   const hInstance = loadKernel32().symbols.GetModuleHandleW(null);
   const hwnd = user32.CreateWindowExW(
     WS_EX_TOOLWINDOW,
-    ptr(wstr(CLASS_NAME)),
+    wstr(CLASS_NAME),
     null,
     WS_OVERLAPPED,
     0,

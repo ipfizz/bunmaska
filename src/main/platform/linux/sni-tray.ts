@@ -193,9 +193,7 @@ const setGError = (out: Pointer | null, message: string): void => {
 const stringTuple = (value: string): Pointer | null => {
   const g = loadGlibFFI().symbols;
   const child = g.g_variant_new_string(cstr(value));
-  return child === null
-    ? null
-    : g.g_variant_new_tuple(ptr(new BigUint64Array([BigInt(child)])), 1n);
+  return child === null ? null : g.g_variant_new_tuple(new BigUint64Array([BigInt(child)]), 1n);
 };
 
 /** For a disabled gate, a missing bus or a failed export; never touches the bus. */
@@ -267,7 +265,9 @@ const popupTrayMenu = (menu: { realize(): bigint }): void => {
   gtk.gtk_window_set_default_size(trayPopupHost, 1, 1);
   gtk.gtk_widget_set_visible(trayPopupHost, 1);
   const menuFfi = loadGtkMenuFFI().symbols;
-  const popover = menuFfi.gtk_popover_menu_new_from_model(Number(entry.model) as unknown as Pointer);
+  const popover = menuFfi.gtk_popover_menu_new_from_model(
+    Number(entry.model) as unknown as Pointer,
+  );
   if (popover === null) {
     return;
   }

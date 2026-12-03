@@ -1,4 +1,4 @@
-import { FFIType, ptr } from 'bun:ffi';
+import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -160,6 +160,6 @@ export const loadWebKit2 = winLibraryAccessor('WebKit2', () => {
         'with `bunmaska build --embed-engine`, set BUNMASKA_WEBKIT_PATH, or pin an installed engine',
     );
   }
-  loadKernel32().symbols.SetDllDirectoryW(ptr(wstr(dir)));
+  loadKernel32().symbols.SetDllDirectoryW(wstr(dir));
   return dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
 });

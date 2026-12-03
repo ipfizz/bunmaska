@@ -1,4 +1,4 @@
-import { FFIType, JSCallback, type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
+import { FFIType, JSCallback, type Pointer, ptr, toArrayBuffer } from 'bun:ffi';
 import { isDevRestart } from '../../dev-reload';
 import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
@@ -14,7 +14,9 @@ import { monitorRectsForWindow } from './windows-screen';
 
 const NATIVE_WINDOW_CLASS_NAME = 'BunmaskaNativeWindow';
 const FRAME_WINDOW_CLASS_NAME = 'BunmaskaFrameWindow';
-const RECT_SIZE = 16;
+/** Every RECT out-param; module-level so the GC can never free it under a native write (S09-01). */
+const RECT = new Int32Array(4);
+const rectAt = (i: number): number => RECT[i] ?? 0;
 /** `sizeof(WINDOWPLACEMENT)`: length, flags, showCmd, two POINTs, then rcNormalPosition@28. */
 const WINDOWPLACEMENT_SIZE = 44;
 const RC_NORMAL_POSITION_OFFSET = 28;
@@ -64,7 +66,7 @@ const ensureNativeWindowClass = (): bigint => {
     return hInstance;
   }
   // The class proc IS the native DefWindowProcW, never a JSCallback (D043).
-  const user32Module = kernel32.symbols.GetModuleHandleW(ptr(wstr('user32.dll')));
+  const user32Module = kernel32.symbols.GetModuleHandleW(wstr('user32.dll'));
   const defWindowProc = kernel32.symbols.GetProcAddress(user32Module, cstr('DefWindowProcW'));
   if (defWindowProc === 0n) {
     throw new FFIError('GetProcAddress(DefWindowProcW) failed');
@@ -126,8 +128,8 @@ export const createNativeChildHost = (
   const hInstance = ensureNativeWindowClass();
   const hwnd = loadUser32().symbols.CreateWindowExW(
     0,
-    ptr(wstr(NATIVE_WINDOW_CLASS_NAME)),
-    ptr(wstr('')),
+    wstr(NATIVE_WINDOW_CLASS_NAME),
+    wstr(''),
     (WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN) >>> 0,
     0,
     0,
@@ -270,8 +272,6 @@ export const pollWindows = (): void => {
   }
   const user32 = loadUser32();
   const foreground = user32.symbols.GetForegroundWindow();
-  const rect = new Uint8Array(RECT_SIZE);
-  const rectPtr = ptr(rect);
   for (const [hwnd, h] of windowRegistry) {
     if (h.closed) {
       continue;
@@ -283,18 +283,18 @@ export const pollWindows = (): void => {
     }
     // An iconic window's client rect is 0x0: never size the view (or fire resize) from it.
     if (!minimized) {
-      user32.symbols.GetClientRect(hwnd, rectPtr);
-      const width = read.i32(rectPtr, 8);
-      const height = read.i32(rectPtr, 12);
+      user32.symbols.GetClientRect(hwnd, RECT);
+      const width = rectAt(2);
+      const height = rectAt(3);
       if (width !== h.width || height !== h.height) {
         h.width = width;
         h.height = height;
         h.resizeHook?.(width, height);
         h.events.get('resize')?.();
       }
-      user32.symbols.GetWindowRect(hwnd, rectPtr);
-      const x = read.i32(rectPtr, 0);
-      const y = read.i32(rectPtr, 4);
+      user32.symbols.GetWindowRect(hwnd, RECT);
+      const x = rectAt(0);
+      const y = rectAt(1);
       if (x !== h.x || y !== h.y) {
         h.x = x;
         h.y = y;
@@ -349,8 +349,8 @@ export class NativeWin32Window {
     const hInstance = ensureFrameWindowClass();
     const hwnd = loadUser32().symbols.CreateWindowExW(
       0,
-      ptr(wstr(FRAME_WINDOW_CLASS_NAME)),
-      ptr(wstr(options.title)),
+      wstr(FRAME_WINDOW_CLASS_NAME),
+      wstr(options.title),
       computeStyle(options.frame, options.resizable),
       CW_USEDEFAULT,
       0,
@@ -375,14 +375,12 @@ export class NativeWin32Window {
   /** Seed the tracked state so the first {@link pollWindows} sees no spurious change. */
   #captureInitialState(): void {
     const user32 = loadUser32();
-    const rect = new Uint8Array(RECT_SIZE);
-    const rectPtr = ptr(rect);
-    user32.symbols.GetClientRect(this.#hwnd, rectPtr);
-    this.#handlers.width = read.i32(rectPtr, 8);
-    this.#handlers.height = read.i32(rectPtr, 12);
-    user32.symbols.GetWindowRect(this.#hwnd, rectPtr);
-    this.#handlers.x = read.i32(rectPtr, 0);
-    this.#handlers.y = read.i32(rectPtr, 4);
+    user32.symbols.GetClientRect(this.#hwnd, RECT);
+    this.#handlers.width = rectAt(2);
+    this.#handlers.height = rectAt(3);
+    user32.symbols.GetWindowRect(this.#hwnd, RECT);
+    this.#handlers.x = rectAt(0);
+    this.#handlers.y = rectAt(1);
     this.#handlers.maximized = user32.symbols.IsZoomed(this.#hwnd) !== 0;
     this.#handlers.minimized = user32.symbols.IsIconic(this.#hwnd) !== 0;
   }
@@ -455,15 +453,14 @@ export class NativeWin32Window {
   }
 
   setTitle(title: string): void {
-    loadUser32().symbols.SetWindowTextW(this.#hwnd, ptr(wstr(title)));
+    loadUser32().symbols.SetWindowTextW(this.#hwnd, wstr(title));
   }
 
   /** The content (client) area size in physical pixels. */
   getClientSize(): { width: number; height: number } {
-    const rect = new Uint8Array(RECT_SIZE);
-    const rectPtr = ptr(rect);
-    loadUser32().symbols.GetClientRect(this.#hwnd, rectPtr);
-    return { width: read.i32(rectPtr, 8), height: read.i32(rectPtr, 12) };
+    loadUser32().symbols.GetClientRect(this.#hwnd, RECT);
+    const width = rectAt(2);
+    return { width, height: rectAt(3) };
   }
 
   /** Outer bounds in screen pixels; while minimized, the restored rect (Electron on Windows). */
@@ -472,10 +469,9 @@ export class NativeWin32Window {
     if (user32.IsIconic(this.#hwnd) !== 0) {
       const placement = new Uint8Array(WINDOWPLACEMENT_SIZE);
       new DataView(placement.buffer).setUint32(0, WINDOWPLACEMENT_SIZE, true);
-      const placementPtr = ptr(placement);
-      user32.GetWindowPlacement(this.#hwnd, placementPtr);
+      user32.GetWindowPlacement(this.#hwnd, placement);
       // rcNormalPosition is in workspace coords, offset by a top- or left-docked taskbar.
-      const restored = readRect(placementPtr, RC_NORMAL_POSITION_OFFSET);
+      const restored = readRect(ptr(placement), RC_NORMAL_POSITION_OFFSET);
       const { bounds, workArea } = monitorRectsForWindow(this.#hwnd);
       return {
         ...restored,
@@ -483,10 +479,9 @@ export class NativeWin32Window {
         y: restored.y + workArea.y - bounds.y,
       };
     }
-    const rect = new Uint8Array(RECT_SIZE);
-    const rectPtr = ptr(rect);
-    user32.GetWindowRect(this.#hwnd, rectPtr);
-    return readRect(rectPtr, 0);
+    user32.GetWindowRect(this.#hwnd, RECT);
+    const [left = 0, top = 0, right = 0, bottom = 0] = RECT;
+    return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
   show(): void {

@@ -27,7 +27,7 @@ let taskbarCreated: number | undefined;
 
 /** Broadcast when explorer.exe (re)starts; every tray icon must then be added again. */
 const taskbarCreatedMessage = (): number => {
-  taskbarCreated ??= loadUser32().symbols.RegisterWindowMessageW(ptr(wstr('TaskbarCreated')));
+  taskbarCreated ??= loadUser32().symbols.RegisterWindowMessageW(wstr('TaskbarCreated'));
   return taskbarCreated;
 };
 

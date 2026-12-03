@@ -23,7 +23,7 @@ const GMEM_MOVEABLE = 0x0002; // SetClipboardData requires movable memory
 let htmlFormatId: number | undefined;
 const cfHtmlFormat = (): number => {
   if (htmlFormatId === undefined) {
-    htmlFormatId = loadUser32().symbols.RegisterClipboardFormatW(ptr(wstr('HTML Format')));
+    htmlFormatId = loadUser32().symbols.RegisterClipboardFormatW(wstr('HTML Format'));
   }
   return htmlFormatId;
 };
