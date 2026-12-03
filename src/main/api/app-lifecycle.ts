@@ -8,6 +8,9 @@ export type WindowCloser = (mode: 'close' | 'destroy', report: (error: unknown) 
 /** Ready and quit state per `App`, kept off the class so its wiring hooks never become members. */
 type Lifecycle = {
   ready: boolean;
+  /** The one promise every early `whenReady` shares. */
+  readyPromise: Promise<void> | undefined;
+  resolveReady: (() => void) | undefined;
   quitting: boolean;
   exiting: boolean;
   startHook: (() => void) | undefined;
@@ -23,6 +26,8 @@ const lifecycleOf = (app: App): Lifecycle => {
   if (state === undefined) {
     state = {
       ready: false,
+      readyPromise: undefined,
+      resolveReady: undefined,
       quitting: false,
       exiting: false,
       startHook: undefined,
@@ -46,7 +51,10 @@ export const markAppReady = (app: App): void => {
   state.ready = true;
   // Deferred like Electron's post-first-tick `ready`: a listener added later this
   // tick still fires, and a throwing listener cannot abort the backend's start().
-  queueMicrotask(() => app.emit('ready'));
+  queueMicrotask(() => {
+    state.resolveReady?.();
+    app.emit('ready');
+  });
 };
 
 /** Runs on the first `whenReady` before ready: the native bootstrap. */
@@ -56,19 +64,26 @@ export const setAppStartHook = (app: App, hook: () => void): void => {
 
 export const whenAppReady = (app: App): Promise<void> => {
   const state = lifecycleOf(app);
-  if (!state.ready) {
-    try {
-      state.startHook?.();
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
   if (state.ready) {
     return Promise.resolve();
   }
-  return new Promise<void>((resolve) => {
-    app.once('ready', () => resolve());
+  state.readyPromise ??= new Promise<void>((resolve, reject) => {
+    state.resolveReady = resolve;
+    // On a timer like a bare `ready` listener's start, so `setName` or `setPath` later in
+    // this tick reach the default menu and the engine profile.
+    setTimeout(() => {
+      if (state.ready) {
+        return;
+      }
+      try {
+        state.startHook?.();
+      } catch (error) {
+        state.readyPromise = undefined;
+        reject(error);
+      }
+    }, 0);
   });
+  return state.readyPromise;
 };
 
 /** What `quit` and `exit` run on the windows; it returns whether all of them closed. */

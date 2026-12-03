@@ -131,14 +131,27 @@ describe('App.whenReady', () => {
     await promise;
   });
 
-  test('invokes the start hook on first call when not ready', () => {
+  test('starts the app once, after the code later in the same tick', async () => {
     const a = new App();
-    let started = 0;
+    const names: string[] = [];
     setAppStartHook(a, () => {
-      started += 1;
+      names.push(a.getName());
+      markAppReady(a);
     });
-    void a.whenReady();
-    expect(started).toBe(1);
+    const ready = Promise.all([a.whenReady(), a.whenReady()]);
+    a.setName('Later This Tick');
+    expect(names).toEqual([]);
+    await ready;
+    expect(names).toEqual(['Later This Tick']);
+  });
+
+  test('many early callers share one ready listener', () => {
+    const a = new App();
+    setAppStartHook(a, () => undefined);
+    for (let i = 0; i < 20; i += 1) {
+      void a.whenReady();
+    }
+    expect(a.listenerCount('ready')).toBe(0);
   });
 
   test('a start hook that marks ready resolves whenReady', async () => {

@@ -22,7 +22,7 @@ app.whenReady().then(() => {
 
 ### `app.whenReady()`
 
-Returns `Promise<void>` - resolves once the app is ready to create windows. The first call triggers the native bootstrap; if the app is already ready it resolves immediately. If the native start fails, the promise rejects and the next call tries again.
+Returns `Promise<void>` - resolves once the app is ready to create windows. The first call starts the native bootstrap on the next tick, so `app.setName()` or `app.setPath()` later in the same tick still shape the default menu and the profile; if the app is already ready it resolves immediately. If the native start fails, the promise rejects and the next call tries again.
 
 ```ts
 import { app, BrowserWindow } from 'bunmaska'
