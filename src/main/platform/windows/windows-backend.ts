@@ -105,7 +105,10 @@ class WindowsWindow implements NativeWindow {
     this.#native.onMenuCommand((commandId) =>
       windowsMenuRealizer.dispatchMenuCommand(commandId, this.#appMenuTarget),
     );
-    windowsMenuRealizer.registerAppMenuWindow(this.#appMenuTarget);
+    // Electron draws no menu bar in a frameless window; popup menus still reach its roles.
+    if (options.frame !== false) {
+      windowsMenuRealizer.registerAppMenuWindow(this.#appMenuTarget);
+    }
     this.#webContents.onWindowOp((op) => this.#handleWindowOp(op));
     this.#native.onClosed(() => {
       windowsMenuRealizer.unregisterAppMenuWindow(this.#appMenuTarget);
