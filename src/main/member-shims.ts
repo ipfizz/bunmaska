@@ -37,8 +37,16 @@ const MEMBER_SHIMS = {
     "custom schemes keep WebKit's default privileges",
   ],
   'app.setAsDefaultProtocolClient': [
-    'unsupported',
-    'Bunmaska cannot register the app as a URL scheme handler, so no link would reach it',
+    'inert',
+    'URL schemes are registered when the app is built, not at runtime; this returns false',
+  ],
+  'app.removeAsDefaultProtocolClient': [
+    'inert',
+    'URL schemes are registered when the app is built, not at runtime; this returns false',
+  ],
+  'app.isDefaultProtocolClient': [
+    'inert',
+    'Bunmaska cannot read the default handler; this returns false',
   ],
   'session.fromPartition': [
     'unsupported',

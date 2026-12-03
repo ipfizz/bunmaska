@@ -59,10 +59,12 @@ describe('Electron startup code', () => {
     ]);
   });
 
+  test('URL scheme registration answers false instead of crashing startup', () => {
+    expect(app.setAsDefaultProtocolClient('demo')).toBe(false);
+    expect(app.isDefaultProtocolClient('demo')).toBe(false);
+  });
+
   test('a security or routing hook throws instead of silently doing nothing', () => {
-    expect(refusal(() => app.setAsDefaultProtocolClient('demo'))).toBe(
-      'app.setAsDefaultProtocolClient',
-    );
     expect(refusal(() => session.defaultSession.webRequest)).toBe('session.webRequest');
     expect(refusal(() => session.fromPartition('persist:main'))).toBe('session.fromPartition');
   });

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { isAbsolute } from 'node:path';
 import { InvalidArgumentError } from '../../common/errors';
-import { unsupportedMember, warnInert } from '../member-shims';
+import { warnInert } from '../member-shims';
 import { CommandLine } from './app-command-line';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
 import { isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
@@ -228,9 +228,30 @@ export class App extends EventEmitter {
     nativeApp().setAppUserModelId?.(id);
   }
 
-  /** Throws: Bunmaska cannot register a URL scheme handler, so no link would ever arrive. */
-  setAsDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): never {
-    throw unsupportedMember('app.setAsDefaultProtocolClient');
+  /** `false`, warned once: a scheme is registered at build time, as Electron's packagers do. */
+  setAsDefaultProtocolClient(
+    _protocol: string,
+    _path?: string,
+    _args?: readonly string[],
+  ): boolean {
+    warnInert('app.setAsDefaultProtocolClient');
+    return false;
+  }
+
+  /** `false`, warned once, like {@link setAsDefaultProtocolClient}. */
+  removeAsDefaultProtocolClient(
+    _protocol: string,
+    _path?: string,
+    _args?: readonly string[],
+  ): boolean {
+    warnInert('app.removeAsDefaultProtocolClient');
+    return false;
+  }
+
+  /** `false`, warned once: the OS's default handler is not readable here. */
+  isDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): boolean {
+    warnInert('app.isDefaultProtocolClient');
+    return false;
   }
 
   /** `undefined` off macOS. */
