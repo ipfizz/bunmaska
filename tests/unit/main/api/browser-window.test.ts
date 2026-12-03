@@ -479,6 +479,28 @@ describe('BrowserWindow lifecycle events', () => {
     });
   }
 
+  test("passes Electron's event object first, so minimize-to-tray's preventDefault works", () => {
+    const win = new BrowserWindow();
+    let hidden = false;
+    win.on('minimize', (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      hidden = true;
+    });
+    windows[0]?.fireEvent('minimize');
+    expect(hidden).toBe(true);
+  });
+
+  test('ready-to-show and closed pass an event object too', () => {
+    const win = new BrowserWindow();
+    const got: unknown[] = [];
+    win.on('ready-to-show', (event: unknown) => got.push(event));
+    win.on('closed', (event: unknown) => got.push(event));
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    windows[0]?.fireClosed();
+    expect(got).toHaveLength(2);
+    expect(got.every((event) => typeof event === 'object' && event !== null)).toBe(true);
+  });
+
   test('ready-to-show fires once, as the first document is ready, not at its full load', () => {
     const win = new BrowserWindow();
     const order: string[] = [];

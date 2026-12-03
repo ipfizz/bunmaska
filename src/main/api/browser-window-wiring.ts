@@ -30,7 +30,9 @@ export const forwardWindowEvents = (native: NativeWindow, window: BrowserWindow)
       if (window.isDestroyed()) {
         return;
       }
-      window.emit(type);
+      // Electron passes an event object first even where its docs list none; apps call
+      // event.preventDefault() in minimize-to-tray handlers.
+      window.emit(type, makeCancelableEvent());
       if (type === 'focus') {
         app.emit('browser-window-focus', makeCancelableEvent(), window);
       } else if (type === 'blur') {
@@ -64,10 +66,10 @@ export const forwardCloseEvents = (
   native.onClosed(() => {
     markClosed();
     try {
-      window.emit('closed');
+      window.emit('closed', makeCancelableEvent());
     } finally {
       try {
-        window.webContents.emit('destroyed');
+        window.webContents.emit('destroyed', makeCancelableEvent());
       } finally {
         if (noneLeft() && !isAppQuitting(app) && !app.emit('window-all-closed')) {
           app.quit();
@@ -103,7 +105,7 @@ export const forwardPageEvents = (native: NativeWindow, window: BrowserWindow): 
     }
     if (!readyToShow && isFirstRender(event)) {
       readyToShow = true;
-      window.emit('ready-to-show');
+      window.emit('ready-to-show', makeCancelableEvent());
     }
     if (event.type === 'page-title-updated' && event.title !== '') {
       const titled = makeCancelableEvent();
