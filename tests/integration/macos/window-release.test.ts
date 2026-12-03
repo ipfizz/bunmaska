@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
+import { setCallbackErrorReporterForTesting } from '../../../src/common/report-error';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
-import { setNativeErrorReporterForTesting } from '../../../src/main/platform/macos/objc';
 
 const liveWindowCount = (): bigint => {
   const rt = cocoa();
@@ -42,11 +42,11 @@ describe.skipIf(currentPlatform() !== 'macos')('closed windows are freed', () =>
         throw new Error('closed listener bug');
       });
       const reported: unknown[] = [];
-      setNativeErrorReporterForTesting((error) => reported.push(error));
+      setCallbackErrorReporterForTesting((error) => reported.push(error));
       try {
         win.close();
       } finally {
-        setNativeErrorReporterForTesting(undefined);
+        setCallbackErrorReporterForTesting(undefined);
       }
       expect(String(reported[0])).toContain('closed listener bug');
       const deadline = performance.now() + 3_000;
