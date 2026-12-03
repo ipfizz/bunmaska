@@ -97,6 +97,8 @@ On every OS, `BrowserWindow.fromWebContents` and `getFocusedWindow` work, and a 
   - While the user drags or resizes a window, `move` and `resize` arrive when they let go of the mouse, not continuously.
   - To your code, a closed window behaves as on the other OSes: `closed` fires, and using it throws `Object has been destroyed`. Behind the scenes, Bunmaska only hides the native window and loads a blank page into it, because tearing down a live WebKit view crashes on Windows today. That memory is freed only when the app exits, so an app that opens and closes many windows uses more memory over time.
 
+On Linux and Windows every window shows a copy of the application menu bar. `removeMenu()`, `setMenu(null)`, `setMenuBarVisibility()` and `autoHideMenuBar` hide it per window, though Alt does not bring an auto-hidden bar back, and there are no per-window menus: `setMenu(menu)` shows the application menu. On macOS these do nothing, as in Electron.
+
 Native parent, child and modal windows (`parent` / `modal` constructor options) are not implemented on any OS. `{ action: 'allow' }` from `setWindowOpenHandler` opens a sibling `BrowserWindow` on macOS and Linux; see [`webContents`](#webcontents-core). The [BrowserWindow page](/docs/api/browser-window#not-in-bunmaska-yet) lists the rest.
 
 ### `webContents` (core)

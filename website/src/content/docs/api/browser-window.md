@@ -35,6 +35,7 @@ The supported `options` are a deliberately small subset of Electron's `BrowserWi
 - `resizable` boolean - whether the user can resize the window. Default `true`.
 - `frame` boolean - draw the OS frame/title bar. `false` opens a frameless window.
 - `fullscreen` boolean - open in fullscreen. Default `false`.
+- `autoHideMenuBar` boolean - _Linux, Windows:_ start with the menu bar hidden. Unlike Electron, pressing Alt does not bring it back. Default `false`.
 - `webPreferences` object - per-window renderer preferences. The only supported key is `preload`: a path (a relative one resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath)) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. An unreadable path or a preload that fails to bundle throws `InvalidArgumentError`. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-beside-the-executable) for which files it finds.
 
 ```ts
@@ -381,6 +382,24 @@ Sets whether the window floats above other windows. Works on macOS (`-[NSWindow 
 win.setAlwaysOnTop(true); // honored on macOS and Windows, no-op on Linux
 ```
 
+### `win.removeMenu()` _Linux, Windows_
+
+Removes this window's menu bar. Each Linux and Windows window shows a copy of the [application menu](/docs/api/menu#menusetapplicationmenumenu); after `removeMenu` this one stops showing it. On macOS the menu bar belongs to the app, so this does nothing, as in Electron.
+
+### `win.setMenu(menu)` _Linux, Windows_
+
+* `menu` Menu | null
+
+`setMenu(null)` is `removeMenu()`. Bunmaska has no per-window menus, so passing a menu shows the application menu again (with a one-time warning); set the bar's contents with `Menu.setApplicationMenu`. Does nothing on macOS.
+
+### `win.setMenuBarVisibility(visible)` _Linux, Windows_
+
+Shows or hides this window's menu bar. `win.isMenuBarVisible()` reports whether it shows.
+
+### `win.setAutoHideMenuBar(hide)` _Linux, Windows_
+
+While `hide` is `true` the menu bar stays hidden. Unlike Electron, Alt does not reveal it. `win.isMenuBarAutoHide()` reads it back.
+
 ### `win.close()`
 
 `close(): void`
@@ -581,7 +600,7 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **`setContentSize` / `getContentSize` / `getMaximumSize` / `setMaximumSize`** - only the minimum-size pair and `setSize` are wired.
 - **`setMovable` / `setMinimizable` / `setMaximizable` / `setClosable` / `setFocusable`** and their getters - the constraint setters beyond `setResizable` are absent.
 - **`setBackgroundColor` / `getBackgroundColor`, `setHasShadow` / `hasShadow`, `setVibrancy`** - no appearance/material APIs.
-- **`setIcon`, `setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`, `setMenu` / `removeMenu`** - taskbar/dock/menu-bar and kiosk controls are not implemented.
+- **`setIcon`, `setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`** - taskbar/dock and kiosk controls are not implemented. Per-window menus are not either: `setMenu` with a menu shows the application menu.
 - **`capturePage`, `getNativeWindowHandle`, `getMediaSourceId`, `moveTop` / `moveAbove`, `setAspectRatio`** - missing.
 - **Parent/child & modal windows** - no `parent`/`modal` constructor options, and no `setParentWindow` / `getParentWindow` / `getChildWindows`. Child and modal windows don't exist yet.
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.

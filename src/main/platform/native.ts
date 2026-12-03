@@ -194,6 +194,11 @@ export interface NativeWindow {
   popupMenu(menuHandle: bigint, x: number, y: number): void;
   /** Best-effort; idempotent. */
   closePopupMenu(): void;
+  /**
+   * Linux and Windows: show or hide this window's copy of the application menu bar; a bar set
+   * later keeps the state. macOS has one app-wide bar and omits it.
+   */
+  setMenuBarVisible?(visible: boolean): void;
 }
 
 /** AppKit-only application operations; other backends omit {@link NativeApplication.appKit}. */

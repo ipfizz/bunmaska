@@ -367,6 +367,10 @@ class WindowsWindow implements NativeWindow {
     // Only reachable from a native callback while a menu tracks: its modal loop stalls Bun timers.
     loadUser32().symbols.EndMenu();
   }
+
+  setMenuBarVisible(visible: boolean): void {
+    this.#native.setMenuBarVisible(visible);
+  }
 }
 
 /** Windows {@link NativeApplication}: drives the cooperative pump. */

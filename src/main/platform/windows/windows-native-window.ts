@@ -342,6 +342,7 @@ export interface NativeWin32WindowOptions {
 export class NativeWin32Window {
   readonly #hwnd: bigint;
   readonly #handlers: NativeWindowHandlers;
+  #menuBarHidden = false;
 
   constructor(options: NativeWin32WindowOptions) {
     this.#handlers = newHandlers(options.destroyOnClose ?? true);
@@ -431,18 +432,28 @@ export class NativeWin32Window {
 
   /** Attach an HMENU bar, or `null` to remove it; owned from here, destroyed when replaced or closed. */
   setMenuBar(menuBar: bigint | null): void {
-    const user32 = loadUser32().symbols;
     const previous = this.#handlers.menuBar;
-    user32.SetMenu(this.#hwnd, menuBar ?? 0n);
-    user32.DrawMenuBar(this.#hwnd);
-    if (previous !== undefined && previous !== 0n && previous !== menuBar) {
-      user32.DestroyMenu(previous);
-    }
     if (menuBar === null) {
       delete this.#handlers.menuBar;
     } else {
       this.#handlers.menuBar = menuBar;
     }
+    this.#attachMenuBar();
+    if (previous !== undefined && previous !== 0n && previous !== menuBar) {
+      loadUser32().symbols.DestroyMenu(previous);
+    }
+  }
+
+  /** A hidden bar is detached but still owned here, so showing it again needs no rebuild. */
+  setMenuBarVisible(visible: boolean): void {
+    this.#menuBarHidden = !visible;
+    this.#attachMenuBar();
+  }
+
+  #attachMenuBar(): void {
+    const user32 = loadUser32().symbols;
+    user32.SetMenu(this.#hwnd, this.#menuBarHidden ? 0n : (this.#handlers.menuBar ?? 0n));
+    user32.DrawMenuBar(this.#hwnd);
     // The bar resizes the client area, not the window: refit the view without a 'resize'.
     if (user32.IsIconic(this.#hwnd) === 0) {
       const { width, height } = this.getClientSize();

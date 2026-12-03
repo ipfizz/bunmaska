@@ -8,7 +8,7 @@ import { app } from './app';
 import { isAppQuitting, setAppWindowCloser } from './app-lifecycle';
 import { installDevReload, restoredDevBounds, trackDevBounds } from './browser-window-dev';
 import type { BrowserWindowOptions } from './browser-window-options';
-import { installWindowResolver, type PopupTarget } from './menu';
+import { installWindowResolver, type Menu, type PopupTarget } from './menu';
 import { loadPreloadScript } from './preload';
 import { dispatchProtocolRequest, protocol } from './protocol';
 import { session } from './session';
@@ -18,6 +18,7 @@ import {
   objectDestroyedError,
   WebContents,
 } from './web-contents';
+import { WindowMenuBar } from './window-menu-bar';
 import { installChildWindowOpener } from './window-open';
 
 const DEFAULT_WIDTH = 800;
@@ -54,6 +55,7 @@ export class BrowserWindow extends EventEmitter {
   readonly id: number;
   readonly webContents: WebContents;
   readonly #window: NativeWindow;
+  readonly #menuBar: WindowMenuBar;
   #destroyed = false;
   #resizable: boolean;
   #opacity = 1;
@@ -85,6 +87,7 @@ export class BrowserWindow extends EventEmitter {
       ...(options.frame !== undefined ? { frame: options.frame } : {}),
       ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
     });
+    this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
     // Before WebContents subscribes: Electron's ready-to-show (first layout) leads did-finish-load.
     let readyToShow = false;
     this.#window.webContents.onNavigation((event) => {
@@ -297,6 +300,33 @@ export class BrowserWindow extends EventEmitter {
 
   setAlwaysOnTop(flag: boolean): void {
     this.#native.setAlwaysOnTop(flag);
+  }
+
+  /** Linux and Windows: this window's menu bar goes for good; macOS has one app-wide bar. */
+  removeMenu(): void {
+    this.#menuBar.setMenu(null);
+  }
+
+  /** `null` is {@link removeMenu}; a menu shows the application menu (no per-window menus). */
+  setMenu(menu: Menu | null): void {
+    this.#menuBar.setMenu(menu);
+  }
+
+  setMenuBarVisibility(visible: boolean): void {
+    this.#menuBar.setVisible(visible);
+  }
+
+  isMenuBarVisible(): boolean {
+    return this.#menuBar.visible;
+  }
+
+  /** While set, the bar stays hidden: Alt does not reveal it. */
+  setAutoHideMenuBar(hide: boolean): void {
+    this.#menuBar.setAutoHide(hide);
+  }
+
+  isMenuBarAutoHide(): boolean {
+    return this.#menuBar.autoHide;
   }
 
   isDestroyed(): boolean {

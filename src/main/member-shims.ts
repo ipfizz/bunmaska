@@ -17,6 +17,10 @@ const MEMBER_SHIMS = {
   'app.disableHardwareAcceleration': ['inert', 'WebKit decides on GPU use itself'],
   'app.enableSandbox': ['inert', "pages never get Node, as under Electron's sandbox"],
   'app.setAboutPanelOptions': ['inert', 'the about panel cannot be customized'],
+  'BrowserWindow.setMenu': [
+    'inert',
+    'every window shows the application menu (Menu.setApplicationMenu), never one of its own',
+  ],
   'crashReporter.start': ['inert', 'Bunmaska collects no crash reports'],
   'protocol.registerSchemesAsPrivileged': [
     'inert',

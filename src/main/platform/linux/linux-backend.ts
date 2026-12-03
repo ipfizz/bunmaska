@@ -249,6 +249,7 @@ class LinuxWindow implements NativeWindow {
   readonly #window: Pointer;
   readonly #box: Pointer;
   #menuBar: Pointer | null = null;
+  #menuBarVisible = true;
   readonly #webContents: LinuxWebContents;
   readonly #registry = new SignalRegistry();
   #title: string;
@@ -391,11 +392,21 @@ class LinuxWindow implements NativeWindow {
     }
     menu.gtk_box_prepend(this.#box, bar);
     this.#menuBar = bar;
+    if (!this.#menuBarVisible) {
+      loadGtkFFI().symbols.gtk_widget_set_visible(bar, GTK_FALSE);
+    }
     menu.gtk_widget_insert_action_group(
       this.#window,
       cstr(ACTION_GROUP_PREFIX),
       Number(entry.group) as unknown as Pointer,
     );
+  }
+
+  setMenuBarVisible(visible: boolean): void {
+    this.#menuBarVisible = visible;
+    if (this.#menuBar !== null) {
+      this.#gtk()?.gtk_widget_set_visible(this.#menuBar, visible ? GTK_TRUE : GTK_FALSE);
+    }
   }
 
   /** Run a menu role on this window and its view (D039). */

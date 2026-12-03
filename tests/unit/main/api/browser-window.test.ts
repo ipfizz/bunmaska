@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InvalidArgumentError } from '../../../../src/common/errors';
+import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import {
   Menu,
@@ -19,6 +20,7 @@ import { resetSessionForTesting, session } from '../../../../src/main/api/sessio
 import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
 import { webContents } from '../../../../src/main/api/web-contents-module';
 import { resetBootstrapForTesting } from '../../../../src/main/bootstrap';
+import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type {
   NativeApplication,
@@ -58,6 +60,8 @@ type FakeWindow = NativeWindow & {
   appliedMinSize: () => [number, number] | undefined;
   /** Whether `center` was called on the native window. */
   wasCentered: () => boolean;
+  /** Every menu-bar visibility pushed to the native window (a Linux or Windows backend). */
+  menuBarVisibility: boolean[];
 };
 
 const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
@@ -86,6 +90,7 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
   let appliedResizable: boolean | undefined;
   let appliedMinSize: [number, number] | undefined;
   let centered = false;
+  const menuBarVisibility: boolean[] = [];
   const webContents: NativeWebContents = {
     loadURL: () => undefined,
     loadHTML: () => undefined,
@@ -214,6 +219,10 @@ const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
       onClosed?.();
       return false;
     },
+    setMenuBarVisible: (visible) => {
+      menuBarVisibility.push(visible);
+    },
+    menuBarVisibility,
     teardownCount: () => teardowns,
     appliedUserAgent: () => appliedUserAgent,
     appliedOpacity: () => appliedOpacity,
@@ -689,6 +698,69 @@ describe('BrowserWindow lifecycle events', () => {
     windows[0]?.fireCloseRequest();
     windows[0]?.fireCloseRequest();
     expect(windows[0]?.teardownCount()).toBe(1);
+  });
+});
+
+describe('BrowserWindow menu bar', () => {
+  test('removeMenu and setMenu(null) hide the Linux or Windows menu bar for good', () => {
+    const win = new BrowserWindow();
+    win.removeMenu();
+    expect(windows[0]?.menuBarVisibility).toEqual([false]);
+    win.setMenuBarVisibility(true);
+    expect(win.isMenuBarVisible()).toBe(false);
+    new BrowserWindow().setMenu(null);
+    expect(windows[1]?.menuBarVisibility).toEqual([false]);
+  });
+
+  test('setMenuBarVisibility hides and shows the bar, and isMenuBarVisible follows', () => {
+    const win = new BrowserWindow();
+    win.setMenuBarVisibility(false);
+    expect(win.isMenuBarVisible()).toBe(false);
+    win.setMenuBarVisibility(true);
+    expect(win.isMenuBarVisible()).toBe(true);
+    expect(windows[0]?.menuBarVisibility).toEqual([false, true]);
+  });
+
+  test('autoHideMenuBar starts the bar hidden until setAutoHideMenuBar(false)', () => {
+    const win = new BrowserWindow({ autoHideMenuBar: true });
+    expect(windows[0]?.menuBarVisibility).toEqual([false]);
+    expect(win.isMenuBarAutoHide()).toBe(true);
+    win.setAutoHideMenuBar(false);
+    expect(win.isMenuBarVisible()).toBe(true);
+    expect(windows[0]?.menuBarVisibility).toEqual([false, true]);
+  });
+
+  test('setMenu with a menu shows the application menu instead, warning once', () => {
+    const records: string[] = [];
+    setLogSink((record) => records.push(record.message));
+    try {
+      const win = new BrowserWindow();
+      win.removeMenu();
+      win.setMenu(Menu.buildFromTemplate([{ label: 'File' }]));
+      win.setMenu(Menu.buildFromTemplate([{ label: 'Edit' }]));
+      expect(win.isMenuBarVisible()).toBe(true);
+      expect(records.filter((m) => m.startsWith('BrowserWindow.setMenu()'))).toHaveLength(1);
+    } finally {
+      resetLogger();
+      resetInertWarningsForTesting();
+    }
+  });
+
+  test('without a per-window bar (macOS) the calls change nothing native and warn nothing', () => {
+    const records: string[] = [];
+    setLogSink((record) => records.push(record.message));
+    try {
+      const win = new BrowserWindow();
+      const native = windows[0] as Partial<FakeWindow>;
+      delete native.setMenuBarVisible;
+      win.setMenu(Menu.buildFromTemplate([{ label: 'File' }]));
+      win.removeMenu();
+      win.setMenuBarVisibility(false);
+      expect(windows[0]?.menuBarVisibility).toEqual([]);
+      expect(records).toEqual([]);
+    } finally {
+      resetLogger();
+    }
   });
 });
 

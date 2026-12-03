@@ -19,5 +19,7 @@ export type BrowserWindowOptions = {
   readonly frame?: boolean;
   /** Defaults to `false`. */
   readonly fullscreen?: boolean;
+  /** Linux and Windows: start with the menu bar hidden; Alt does not reveal it. */
+  readonly autoHideMenuBar?: boolean;
   readonly webPreferences?: WebPreferences;
 };
