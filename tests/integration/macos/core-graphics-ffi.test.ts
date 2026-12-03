@@ -3,13 +3,13 @@ import { expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import {
   KCG_ALPHA_PREMULTIPLIED_LAST,
-  loadCoreGraphicsImageFFI,
-} from '../../../src/main/platform/macos/core-graphics-image-ffi';
+  loadCoreGraphicsFFI,
+} from '../../../src/main/platform/macos/core-graphics-ffi';
 
 test.skipIf(currentPlatform() !== 'macos')(
   'CGContextDrawImage draws into the CGRect it was given (D018)',
   () => {
-    const cg = loadCoreGraphicsImageFFI().symbols;
+    const cg = loadCoreGraphicsFFI().symbols;
     const colorSpace = cg.CGColorSpaceCreateDeviceRGB();
     const context = (pixels: Uint8Array, width: number) =>
       cg.CGBitmapContextCreate(

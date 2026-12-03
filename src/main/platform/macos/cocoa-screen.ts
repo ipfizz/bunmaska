@@ -1,8 +1,6 @@
-import { FFIType, ptr } from 'bun:ffi';
-import { dlopen } from '../dlopen';
+import { ptr } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
-import { libraryAccessor } from '../library-accessor';
 import { nsString } from './cocoa-foundation';
 import {
   msgSendI64,
@@ -13,37 +11,11 @@ import {
 } from './cocoa-msgsend-variants';
 import { observeNotification } from './cocoa-notification-observer';
 import { cocoa } from './cocoa-runtime';
-import { CORE_GRAPHICS_PATH } from './core-graphics-image-ffi';
+import { loadCoreGraphicsFFI } from './core-graphics-ffi';
 import type { Handle } from './objc';
 
 // bun:ffi cannot return an NSRect/NSPoint struct, so geometry goes through KVC (valueForKey:
 // boxes it in an NSValue) and is copied out with getValue:size:.
-
-const CG_SYMBOLS = {
-  CGGetActiveDisplayList: {
-    args: [FFIType.u32, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.i32,
-  },
-  CGMainDisplayID: { args: [], returns: FFIType.u32 },
-  CGDisplayPixelsWide: { args: [FFIType.u32], returns: FFIType.u64 },
-  CGDisplayPixelsHigh: { args: [FFIType.u32], returns: FFIType.u64 },
-  CGDisplayRotation: { args: [FFIType.u32], returns: FFIType.f64 },
-  CGDisplayIsBuiltin: { args: [FFIType.u32], returns: FFIType.u32 },
-  CGDisplayIsMain: { args: [FFIType.u32], returns: FFIType.u32 },
-  CGDisplayCopyDisplayMode: { args: [FFIType.u32], returns: FFIType.pointer },
-  CGDisplayModeGetWidth: { args: [FFIType.pointer], returns: FFIType.u64 },
-  CGDisplayModeGetPixelWidth: { args: [FFIType.pointer], returns: FFIType.u64 },
-  CGDisplayModeRelease: { args: [FFIType.pointer], returns: FFIType.void },
-  // (CGEventSourceStateID, CGEventType) -> CFTimeInterval seconds since that event.
-  CGEventSourceSecondsSinceLastEventType: {
-    args: [FFIType.i32, FFIType.u32],
-    returns: FFIType.f64,
-  },
-} as const;
-
-export const loadCoreGraphicsFFI = libraryAccessor('macos', 'CoreGraphics screen', () =>
-  dlopen(CORE_GRAPHICS_PATH, CG_SYMBOLS),
-);
 
 type CGSymbols = ReturnType<typeof loadCoreGraphicsFFI>['symbols'];
 

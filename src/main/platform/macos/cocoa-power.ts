@@ -7,7 +7,7 @@ import {
 import { idleStateFrom } from '../idle-state';
 import type { PowerEventHandlers, PowerMonitorBackend, SystemIdleState } from '../services';
 import { addMainRunLoopSource } from './cocoa-run-loop';
-import { loadCoreGraphicsFFI } from './cocoa-screen';
+import { loadCoreGraphicsFFI } from './core-graphics-ffi';
 import { loadIOKitFFI, macosIsOnBatteryPower } from './iokit-ffi';
 import { callFromNative } from './objc';
 

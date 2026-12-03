@@ -8,7 +8,7 @@ import {
   msgSendReturnsI64,
 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { KCG_ALPHA_PREMULTIPLIED_LAST, loadCoreGraphicsImageFFI } from './core-graphics-image-ffi';
+import { KCG_ALPHA_PREMULTIPLIED_LAST, loadCoreGraphicsFFI } from './core-graphics-ffi';
 import { type Handle, ptrIn } from './objc';
 
 // Decode straight to an NSBitmapImageRep, never NSImage: NSImage.size is an NSSize struct that
@@ -78,7 +78,7 @@ const redraw = (
     return EMPTY;
   }
   const rt = cocoa();
-  const cg = loadCoreGraphicsImageFFI().symbols;
+  const cg = loadCoreGraphicsFFI().symbols;
   const srcImage = rt.msgSend(handle, rt.selectors.get('CGImage')); // borrowed
   if (srcImage === 0n) {
     return EMPTY;
