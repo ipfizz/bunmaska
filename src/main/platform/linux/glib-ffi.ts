@@ -126,6 +126,11 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.u32,
   },
+  // (value /*GVariant* 's'*/, length /*gsize* or null*/) -> const gchar* (BORROWED from value).
+  g_variant_get_string: {
+    args: [FFIType.pointer, FFIType.pointer],
+    returns: FFIType.cstring,
+  },
   // (string) -> GVariant* 's' (FLOATING).
   g_variant_new_string: {
     args: [FFIType.cstring],

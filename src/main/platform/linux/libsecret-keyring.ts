@@ -1,15 +1,25 @@
 import { CString, type Pointer, read } from 'bun:ffi';
+import { existsSync } from 'node:fs';
 import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
 import { cstr } from '../cstr';
 import { loadGlibFFI } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
 import { APP_ATTRIBUTE, loadLibsecretFFI, SECRET_SEARCH_NONE, secretSchema } from './libsecret-ffi';
+import { busNameAvailable, probeSessionBusUnchecked } from './linux-dbus';
 
-// The key is stored as hex: libsecret passwords are NUL-terminated C strings. Env gate and a
-// non-blocking isAvailable per D036.
+// The key is stored as hex: libsecret passwords are NUL-terminated C strings. Env gate per D036;
+// isAvailable asks only the bus daemon, with bounded calls (D038), never the keyring itself.
 // ponytail: the *_sync calls block the JS thread on a keyring unlock prompt; prefetch async at app ready.
 
+const SECRET_SERVICE = 'org.freedesktop.secrets';
+
 const liveKeyringEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_KEYRING'] === '1';
+
+/** False where libsecret may use its file backend instead: Flatpak, Snap, or SECRET_BACKEND. */
+const usesSecretService = (): boolean =>
+  !existsSync('/.flatpak-info') &&
+  process.env['SNAP_NAME'] === undefined &&
+  (process.env['SECRET_BACKEND'] || 'service') === 'service';
 
 type Item = {
   readonly schema: Pointer;
@@ -128,7 +138,12 @@ export const linuxLibsecretBackend: KeyringBackend = {
     }
     try {
       loadLibsecretFFI();
-      return true;
+      if (!usesSecretService()) {
+        return true;
+      }
+      // libsecret reports a missing Secret Service only once a key is needed, so ask up front.
+      const bus = probeSessionBusUnchecked();
+      return bus !== null && busNameAvailable(bus, SECRET_SERVICE);
     } catch {
       return false;
     }

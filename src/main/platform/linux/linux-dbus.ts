@@ -10,6 +10,7 @@ import {
   G_DBUS_SIGNAL_FLAGS_NONE,
   loadGDBusFFI,
 } from './gdbus-ffi';
+import { loadGlibFFI } from './glib-ffi';
 
 /**
  * GDBus primitives (D037, D038). Never block the pumped thread on a reply only our GMainContext
@@ -181,6 +182,61 @@ export const callMethodSync = (
 /** Test-only. */
 export const resetSessionBusCacheForTesting = (): void => {
   sessionCache.sessionBus = undefined;
+};
+
+const DBUS = 'org.freedesktop.DBus';
+
+/** Unrefs the transfer-full reply; reads its first child only if it has `type` (else aborts). */
+const replyChild = <T>(reply: Pointer | null, type: string, readChild: (v: Pointer) => T) => {
+  const glib = loadGlibFFI().symbols;
+  const child =
+    reply === null || glib.g_variant_n_children(reply) < 1n
+      ? null
+      : glib.g_variant_get_child_value(reply, 0n);
+  try {
+    const typed = child !== null && glib.g_variant_get_type_string(child)?.toString() === type;
+    return typed ? readChild(child) : null;
+  } finally {
+    for (const value of [child, reply]) {
+      if (value !== null) {
+        glib.g_variant_unref(value);
+      }
+    }
+  }
+};
+
+const hasString = (strings: Pointer, wanted: string): boolean => {
+  const glib = loadGlibFFI().symbols;
+  for (let i = 0n; i < glib.g_variant_n_children(strings); i += 1n) {
+    const entry = glib.g_variant_get_child_value(strings, i);
+    const text = entry === null ? undefined : glib.g_variant_get_string(entry, null)?.toString();
+    if (entry !== null) {
+      glib.g_variant_unref(entry);
+    }
+    if (text === wanted) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Whether `name` is owned now or startable by D-Bus activation: two bounded daemon calls. */
+export const busNameAvailable = (conn: Pointer, name: string): boolean => {
+  const glib = loadGlibFFI().symbols;
+  const call = (method: string, parameters: Pointer | null): Pointer | null =>
+    callMethodSync(conn, DBUS, '/org/freedesktop/DBus', DBUS, method, parameters);
+  const arg = glib.g_variant_new_string(cstr(name));
+  const args =
+    arg === null ? null : glib.g_variant_new_tuple(new BigUint64Array([BigInt(arg)]), 1n);
+  const owned =
+    args !== null &&
+    replyChild(call('NameHasOwner', args), 'b', (b) => glib.g_variant_get_boolean(b) !== 0);
+  if (owned === true) {
+    return true;
+  }
+  return (
+    replyChild(call('ListActivatableNames', null), 'as', (list) => hasString(list, name)) === true
+  );
 };
 
 /** Transfer-full; keep it alive for as long as an object is registered with it. */
