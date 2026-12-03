@@ -63,6 +63,13 @@ export {
   type BunmaskaErrorOptions,
   UnsupportedPlatformError,
 } from '../common/errors';
+export {
+  type LogLevel,
+  type LogRecord,
+  type LogSink,
+  setLogLevel,
+  setLogSink,
+} from '../common/logger';
 export { currentPlatform, isSupported, mapPlatform, type Platform } from '../common/platform';
 export { BUNMASKA_VERSION } from '../common/version';
 export type { Rect } from './platform/native';
