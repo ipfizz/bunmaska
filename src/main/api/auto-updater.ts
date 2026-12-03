@@ -1,43 +1,21 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
 import {
-  type ArtifactOs,
-  type BuiltFor,
-  builtForOf,
   contentHash,
   isNewerVersion,
   parseUpdateManifest,
   type UpdateManifest,
 } from '../../common/manifest';
-import {
-  assertSizeWithin,
-  feedFileUrl,
-  fetchCapped,
-  isSecureFeedUrl,
-  withPathSuffix,
-} from '../../common/feed-fetch';
-import { type Arch, currentArch as hostArch, currentPlatform } from '../../common/platform';
+import { assertSizeWithin, feedFileUrl, withPathSuffix } from '../../common/feed-fetch';
 import { markHandled } from '../../common/report-error';
-import { isEd25519PublicKey, verifyArtifact } from '../../common/signature';
-import { app } from './app';
+import { verifyArtifact } from '../../common/signature';
 import { DEFAULT_APP_VERSION } from './app-metadata';
-import { defaultInstall } from './update-installer';
-
-export type FeedURLOptions = {
-  readonly url: string;
-  /**
-   * PEM Ed25519 key that `update.json.sig` and `<artifact>.sig` must verify against;
-   * required to download. The publisher's own release key, not a Bunmaska key.
-   */
-  readonly publicKey?: string;
-  /**
-   * A manifest on another channel is rejected (channel confusion). Defaults to the channel
-   * `bunmaska build` baked into a packaged app.
-   */
-  readonly channel?: string;
-};
+import {
+  type AutoUpdaterDeps,
+  type FeedURLOptions,
+  productionDeps,
+  type StagedUpdate,
+  validFeedOptions,
+} from './update-feed';
 
 /** Sanity bounds on publisher-signed input; the download itself is capped at the signed size. */
 export const MAX_COMPRESSED_ARTIFACT_BYTES = 512 * 1024 * 1024;
@@ -49,75 +27,14 @@ export type UpdateInfo = {
   readonly releaseName: string;
 };
 
-export type StagedUpdate = {
-  readonly manifest: UpdateManifest;
-  /** The decompressed `.tar`, alone in a private dir the default installer also writes into. */
-  readonly tarPath: string;
-};
-
 export type UpdateCheckResult = {
   readonly updateInfo: UpdateInfo;
   readonly manifest: UpdateManifest;
 };
 
-export type AutoUpdaterDeps = {
-  readonly fetchText: (url: string) => Promise<string>;
-  /** Rejects once the body passes `maxBytes`, without buffering the rest. */
-  readonly fetchBytes: (url: string, maxBytes: number) => Promise<Uint8Array>;
-  readonly currentVersion: () => string;
-  readonly currentOs: () => ArtifactOs;
-  readonly currentArch: () => Arch;
-  readonly decompress: (bytes: Uint8Array) => Promise<Uint8Array>;
-  readonly stage: (tarBytes: Uint8Array, manifest: UpdateManifest) => Promise<string>;
-  readonly install: (staged: StagedUpdate) => void;
-  /** The bundle name and channel the build baked in; `undefined` in a dev run. */
-  readonly builtFor: () => BuiltFor | undefined;
-};
-
 const toUpdateInfo = (manifest: UpdateManifest): UpdateInfo => ({
   version: manifest.version,
   releaseName: manifest.name,
-});
-
-/** update.json and a `.sig` are a few hundred bytes; a body past this is hostile. */
-const MAX_FEED_TEXT_BYTES = 64 * 1024;
-
-const httpFetchText = async (url: string): Promise<string> =>
-  new TextDecoder().decode(await fetchCapped(url, MAX_FEED_TEXT_BYTES));
-
-/** A fresh 0700 dir: a guessable name in a shared /tmp lets another user swap the verified tar. */
-export const stageToTmp = async (tarBytes: Uint8Array): Promise<string> => {
-  const tarPath = join(mkdtempSync(join(tmpdir(), 'bunmaska-update-')), 'update.tar');
-  await Bun.write(tarPath, tarBytes);
-  return tarPath;
-};
-
-/** What `bunmaska build` recorded beside a compiled app's binary; older builds recorded none. */
-const readBuiltFor = (): BuiltFor | undefined => {
-  if (!app.isPackaged) {
-    return undefined;
-  }
-  try {
-    const pkg: unknown = JSON.parse(
-      readFileSync(join(dirname(process.execPath), 'package.json'), 'utf8'),
-    );
-    return builtForOf(pkg);
-  } catch {
-    return undefined;
-  }
-};
-
-const productionDeps = (): AutoUpdaterDeps => ({
-  fetchText: httpFetchText,
-  fetchBytes: fetchCapped,
-  currentVersion: () => app.getVersion(),
-  currentOs: currentPlatform,
-  currentArch: hostArch,
-  // Async zstd runs on Bun's threadpool; a sync decompress would freeze the pumped main thread.
-  decompress: async (bytes) => new Uint8Array(await Bun.zstdDecompress(bytes)),
-  stage: stageToTmp,
-  install: defaultInstall,
-  builtFor: readBuiltFor,
 });
 
 export class AutoUpdaterImpl extends EventEmitter {
@@ -139,26 +56,7 @@ export class AutoUpdaterImpl extends EventEmitter {
 
   /** Base URL of the channel feed; https only, except http on localhost for dev. */
   setFeedURL(options: FeedURLOptions | string): void {
-    const opts = typeof options === 'string' ? { url: options } : options;
-    if (typeof opts.url !== 'string' || opts.url.length === 0) {
-      throw new Error('autoUpdater.setFeedURL: a non-empty url is required');
-    }
-    let parsed: URL;
-    try {
-      parsed = new URL(opts.url);
-    } catch {
-      throw new Error(`autoUpdater.setFeedURL: invalid url ${JSON.stringify(opts.url)}`);
-    }
-    if (!isSecureFeedUrl(parsed)) {
-      throw new Error(
-        `autoUpdater.setFeedURL: refusing a non-HTTPS feed url ${JSON.stringify(opts.url)} (https is required; http is allowed only for localhost)`,
-      );
-    }
-    if (opts.publicKey !== undefined && !isEd25519PublicKey(opts.publicKey)) {
-      throw new Error(
-        'autoUpdater.setFeedURL: publicKey is not a PEM Ed25519 public key (use the update-public-key.pem from bunmaska keygen)',
-      );
-    }
+    const opts = validFeedOptions(options);
     // Each call replaces the whole feed; an update found or staged under another one is dropped.
     if (
       opts.url !== this.#feedURL ||
@@ -221,71 +119,69 @@ export class AutoUpdaterImpl extends EventEmitter {
     return markHandled(this.#check());
   }
 
-  async #check(): Promise<UpdateCheckResult | null> {
-    const feedURL = this.#requireFeedURL();
-    this.emit('checking-for-update');
-    const currentVersion = this.#deps.currentVersion();
-    if (currentVersion === DEFAULT_APP_VERSION) {
-      throw this.#emitError(
-        new Error(
-          `autoUpdater: the running app's version is unknown (${DEFAULT_APP_VERSION}), so every update would reinstall forever; set "version" in package.json`,
-        ),
+  /** update.json, signature-checked when a key is set, held to this build's os, arch, channel, name. */
+  async #fetchManifest(feedURL: string): Promise<UpdateManifest> {
+    if (this.#deps.currentVersion() === DEFAULT_APP_VERSION) {
+      throw new Error(
+        `autoUpdater: the running app's version is unknown (${DEFAULT_APP_VERSION}), so every update would reinstall forever; set "version" in package.json`,
       );
     }
-    let manifest: UpdateManifest;
-    try {
-      const url = feedFileUrl(feedURL, 'update.json');
-      const text = await this.#deps.fetchText(url);
-      manifest = parseUpdateManifest(text);
-      if (this.#publicKey !== undefined) {
-        // Nothing below may act on a version, name or channel the publisher did not sign.
-        await this.#verifySignature(
-          this.#publicKey,
-          url,
-          new TextEncoder().encode(text),
-          'update.json',
-        );
-      }
-    } catch (cause) {
-      throw this.#emitError(cause);
+    const url = feedFileUrl(feedURL, 'update.json');
+    const text = await this.#deps.fetchText(url);
+    const manifest = parseUpdateManifest(text);
+    if (this.#publicKey !== undefined) {
+      // Nothing below may act on a version, name or channel the publisher did not sign.
+      await this.#verifySignature(
+        this.#publicKey,
+        url,
+        new TextEncoder().encode(text),
+        'update.json',
+      );
     }
     const os = this.#deps.currentOs();
     const arch = this.#deps.currentArch();
     if (manifest.os !== os || manifest.arch !== arch) {
-      throw this.#emitError(
-        new Error(
-          `autoUpdater: update targets ${manifest.os}/${manifest.arch}, not this ${os}/${arch} build`,
-        ),
+      throw new Error(
+        `autoUpdater: update targets ${manifest.os}/${manifest.arch}, not this ${os}/${arch} build`,
       );
     }
     // One key may sign several apps and channels: a feed must serve the build this app came from.
     const builtFor = this.#deps.builtFor();
     const channel = this.#channel ?? builtFor?.channel;
     if (channel !== undefined && manifest.channel !== channel) {
-      throw this.#emitError(
-        new Error(
-          `autoUpdater: update is on channel "${manifest.channel}", not the configured "${channel}"`,
-        ),
+      throw new Error(
+        `autoUpdater: update is on channel "${manifest.channel}", not the configured "${channel}"`,
       );
     }
     if (builtFor !== undefined && manifest.name !== builtFor.name) {
-      throw this.#emitError(
-        new Error(
-          `autoUpdater: update is for "${manifest.name}", not this app's "${builtFor.name}"`,
-        ),
+      throw new Error(
+        `autoUpdater: update is for "${manifest.name}", not this app's "${builtFor.name}"`,
       );
     }
-    if (!isNewerVersion(manifest.version, currentVersion)) {
+    return manifest;
+  }
+
+  async #check(): Promise<UpdateCheckResult | null> {
+    const feedURL = this.#requireFeedURL();
+    this.emit('checking-for-update');
+    let manifest: UpdateManifest;
+    try {
+      manifest = await this.#fetchManifest(feedURL);
+    } catch (cause) {
+      throw this.#emitError(cause);
+    }
+    const updateInfo = toUpdateInfo(manifest);
+    if (!isNewerVersion(manifest.version, this.#deps.currentVersion())) {
       this.#available = undefined;
-      this.emit('update-not-available', toUpdateInfo(manifest));
+      this.emit('update-not-available', updateInfo);
       return null;
     }
     this.#available = manifest;
-    this.emit('update-available', toUpdateInfo(manifest));
+    this.emit('update-available', updateInfo);
     if (this.autoDownload) {
       void this.downloadUpdate();
     }
-    return { updateInfo: toUpdateInfo(manifest), manifest };
+    return { updateInfo, manifest };
   }
 
   /**

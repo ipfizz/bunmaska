@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { UpdateManifest } from '../../../../src/common/manifest';
-import type { StagedUpdate } from '../../../../src/main/api/auto-updater';
+import type { StagedUpdate } from '../../../../src/main/api/update-feed';
 import {
   buildCmdInstallScript,
   buildShInstallScript,

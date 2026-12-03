@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path';
 import type { ArtifactOs } from '../../common/manifest';
 import { currentPlatform } from '../../common/platform';
 import { app } from './app';
-import type { StagedUpdate } from './auto-updater';
+import type { StagedUpdate } from './update-feed';
 
 /** The bundle root around `execPath`, or `undefined` (e.g. `bun main.ts`): never swap a guessed dir. */
 export const deriveInstallRoot = (execPath: string, os: ArtifactOs): string | undefined => {

@@ -1,14 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync, rmSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AutoUpdaterImpl,
-  type AutoUpdaterDeps,
   MAX_COMPRESSED_ARTIFACT_BYTES,
-  type StagedUpdate,
-  stageToTmp,
 } from '../../../../src/main/api/auto-updater';
+import {
+  type AutoUpdaterDeps,
+  type StagedUpdate,
+  stageDirFor,
+  stageUpdate,
+} from '../../../../src/main/api/update-feed';
 import {
   contentHash,
   serializeUpdateManifest,
@@ -454,19 +467,42 @@ describe('autoUpdater.quitAndInstall', () => {
   });
 });
 
-describe('stageToTmp', () => {
-  test('writes the tar into a fresh private directory, never a guessable shared path', async () => {
-    const a = await stageToTmp(TAR);
-    const b = await stageToTmp(TAR);
+describe('stageUpdate', () => {
+  test('keeps one private stage dir per app, each download replacing the last', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bunmaska-stage-'));
     try {
-      expect(dirname(a)).not.toBe(dirname(b));
-      expect(new Uint8Array(readFileSync(a))).toEqual(TAR);
+      const dir = stageDirFor('/Applications/A.app/Contents/MacOS/A', root);
+      expect(stageDirFor('/Applications/A.app/Contents/MacOS/A', root)).toBe(dir);
+      expect(stageDirFor('/Applications/B.app/Contents/MacOS/B', root)).not.toBe(dir);
+      const first = await stageUpdate(dir, TAR);
+      const second = await stageUpdate(dir, new Uint8Array([7, 7]));
+      expect(second).toBe(first);
+      expect(readdirSync(dir)).toEqual(['update.tar']);
+      expect(new Uint8Array(readFileSync(second))).toEqual(new Uint8Array([7, 7]));
       if (process.platform !== 'win32') {
-        expect(statSync(dirname(a)).mode & 0o777).toBe(0o700);
+        expect(statSync(dir).mode & 0o777).toBe(0o700);
       }
     } finally {
-      rmSync(dirname(a), { recursive: true, force: true });
-      rmSync(dirname(b), { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'refuses a stage dir another user could have planted on a shared /tmp',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'bunmaska-stage-'));
+      try {
+        const open = join(root, 'open');
+        mkdirSync(open, { mode: 0o755 });
+        chmodSync(open, 0o755);
+        await expect(stageUpdate(open, TAR)).rejects.toThrow(/not a private directory/);
+        symlinkSync(root, join(root, 'link'));
+        await expect(stageUpdate(join(root, 'link'), TAR)).rejects.toThrow(
+          /not a private directory/,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

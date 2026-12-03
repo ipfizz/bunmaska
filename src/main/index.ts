@@ -5,14 +5,12 @@ export type { CommandLine } from './api/app-command-line';
 export type { Dock } from './api/app-desktop';
 export {
   type AutoUpdater,
-  type AutoUpdaterDeps,
   AutoUpdaterImpl,
   autoUpdater,
-  type FeedURLOptions,
-  type StagedUpdate,
   type UpdateCheckResult,
   type UpdateInfo,
 } from './api/auto-updater';
+export type { AutoUpdaterDeps, FeedURLOptions, StagedUpdate } from './api/update-feed';
 export { BrowserWindow } from './api/browser-window';
 export type {
   BrowserWindowOptions,
