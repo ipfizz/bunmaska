@@ -1,6 +1,10 @@
+import { createLogger } from '../../../common/logger';
 import { nsString } from './cocoa-foundation';
-import { msgSendPtr } from './cocoa-msgsend-variants';
+import { msgSendPtr, msgSendPtrReturnsU8, msgSendU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
+import type { Handle } from './objc';
+
+const log = createLogger('macos-webkit');
 
 let loaded = false;
 
@@ -17,4 +21,20 @@ export const loadWebKit = (): void => {
   const bundle = msgSendPtr(rt.classes.get('NSBundle'), rt.selectors.get('bundleWithPath:'), path);
   rt.msgSend(bundle, rt.selectors.get('load'));
   loaded = true;
+};
+
+/**
+ * Electron's default file:// privileges: a file page may load other file URLs (module scripts,
+ * fetch, an untainted canvas). Universal access, which also lifts CORS for http, stays off.
+ */
+export const allowFileAccessFromFileUrls = (preferences: Handle): void => {
+  const rt = cocoa();
+  const setter = rt.selectors.get('_setAllowFileAccessFromFileURLs:');
+  // An unknown selector raises an ObjC exception, which no JS try/catch can stop.
+  const respondsTo = rt.selectors.get('respondsToSelector:');
+  if (preferences === 0n || msgSendPtrReturnsU8(preferences, respondsTo, setter) === 0) {
+    log.warn('file:// pages cannot load other file URLs: this WebKit lacks the preference');
+    return;
+  }
+  msgSendU8(preferences, setter, 1);
 };

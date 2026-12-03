@@ -64,7 +64,7 @@ import {
 } from './cocoa-style-mask';
 import { createUIDelegate } from './cocoa-ui-delegate';
 import { createUrlSchemeHandler } from './cocoa-url-scheme-handler';
-import { loadWebKit } from './cocoa-webkit';
+import { allowFileAccessFromFileUrls, loadWebKit } from './cocoa-webkit';
 import { createWindowDelegate } from './cocoa-window-delegate';
 import type { Handle } from './objc';
 
@@ -832,7 +832,9 @@ const attachWebKitView: MacOSViewAttacher = (window, options) => {
     rt.selectors.get('init'),
   );
 
-  enableDeveloperExtras(rt.msgSend(configuration, rt.selectors.get('preferences')));
+  const preferences = rt.msgSend(configuration, rt.selectors.get('preferences'));
+  enableDeveloperExtras(preferences);
+  allowFileAccessFromFileUrls(preferences);
 
   registerCustomSchemes(configuration, options.protocol);
 

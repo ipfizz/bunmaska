@@ -270,6 +270,13 @@ export class WindowsWebView {
     }
     s.WKPageConfigurationSetContext(pageConfig, context);
     s.WKPageConfigurationSetUserContentController(pageConfig, controller);
+    // Electron's default file:// privileges; universal access (CORS for http too) stays off.
+    const preferences = s.WKPreferencesCreate();
+    if (preferences !== null) {
+      s.WKPreferencesSetFileAccessFromFileURLsAllowed(preferences, 1);
+      s.WKPageConfigurationSetPreferences(pageConfig, preferences);
+      wkRelease(preferences);
+    }
 
     const hostWindow = createNativeChildHost(options.hwnd, options.width, options.height);
 

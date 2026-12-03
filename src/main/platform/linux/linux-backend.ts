@@ -84,10 +84,10 @@ class LinuxWebContents implements NativeWebContents {
     this.#registry = wired.registry;
     registerAllSchemes(this.#view, protocol);
     const webkit = loadWebKitGtkFFI();
-    webkit.symbols.webkit_settings_set_enable_developer_extras(
-      webkit.symbols.webkit_web_view_get_settings(this.#view),
-      GTK_TRUE,
-    );
+    const settings = webkit.symbols.webkit_web_view_get_settings(this.#view);
+    webkit.symbols.webkit_settings_set_enable_developer_extras(settings, GTK_TRUE);
+    // Electron's default file:// privileges; universal access (CORS for http too) stays off.
+    webkit.symbols.webkit_settings_set_allow_file_access_from_file_urls(settings, GTK_TRUE);
     const load = makeLoadCallbacks((event) => this.#dispatchNavigation(event));
     this.#registry.connect(this.#view, 'load-changed', load.changed);
     this.#registry.connect(this.#view, 'load-failed', load.failed);

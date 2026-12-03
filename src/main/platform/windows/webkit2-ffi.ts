@@ -22,6 +22,13 @@ const WEBKIT2_SYMBOLS = {
     args: [FFIType.ptr, FFIType.ptr],
     returns: FFIType.void,
   },
+  WKPageConfigurationSetPreferences: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+  WKPreferencesCreate: { args: [], returns: FFIType.ptr },
+  // (WKPreferencesRef, bool); declared in WKPreferencesRefPrivate.h, still WK_EXPORT.
+  WKPreferencesSetFileAccessFromFileURLsAllowed: {
+    args: [FFIType.ptr, FFIType.u8],
+    returns: FFIType.void,
+  },
 
   // ── View (hosted in an HWND) ─────────────────────────────────────────────
   // WKViewCreate(RECT rect, WKPageConfigurationRef, HWND parent): RECT is 16

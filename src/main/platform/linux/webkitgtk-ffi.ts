@@ -109,6 +109,10 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
   },
+  webkit_settings_set_allow_file_access_from_file_urls: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
   // (settings, user_agent /*null resets to default*/) -> void
   webkit_settings_set_user_agent: {
     args: [FFIType.pointer, FFIType.cstring],

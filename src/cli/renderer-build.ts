@@ -1,4 +1,4 @@
-// A classic IIFE: `loadFile` serves `file://`, where an ES module fails the CORS null-origin check.
+// A classic IIFE: an app's index.html includes the bundle with a plain `<script src>`.
 
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';

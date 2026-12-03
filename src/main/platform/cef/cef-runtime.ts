@@ -198,6 +198,8 @@ const appendChromiumSwitches = (commandLine: number, profile: string): void => {
   for (const name of CHROMIUM_SWITCHES) {
     call(COMMAND_LINE.appendSwitch, FFIType.void, name);
   }
+  // Electron's default file:// privileges; universal access (CORS for http too) stays off.
+  call(COMMAND_LINE.appendSwitch, FFIType.void, 'allow-file-access-from-files');
   // CEF has already disabled features of its own here, and a second value replaces them.
   const cefDisabled = toAddress(call(COMMAND_LINE.getSwitchValue, FFIType.ptr, 'disable-features'));
   append(
