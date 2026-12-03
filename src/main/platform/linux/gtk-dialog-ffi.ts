@@ -54,6 +54,11 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.cstring],
     returns: FFIType.void,
   },
+  // (self, accept_label) -> void; the confirm button's label.
+  gtk_file_dialog_set_accept_label: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
   gtk_file_dialog_set_modal: {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,

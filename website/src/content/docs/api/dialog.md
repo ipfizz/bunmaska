@@ -32,9 +32,9 @@ console.log(canceled, filePaths);
 ### `dialog.showOpenDialog([options])`
 
 * `options` Object (optional)
-  * `title` string (optional) - The panel's title (macOS so far).
+  * `title` string (optional) - The panel's title (macOS and Linux; Linux otherwise keeps GTK's translated title).
   * `defaultPath` string (optional) - The directory the panel opens in (a file path opens its folder). Honoured everywhere except the Windows folder picker.
-  * `buttonLabel` string (optional) - The confirm button's label (macOS so far).
+  * `buttonLabel` string (optional) - The confirm button's label (macOS and Linux).
   * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the selectable extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
   * `properties` string[] (optional) - Defaults to `['openFile']`. Supported values: `openFile`, `openDirectory`, `multiSelections`, and on macOS `showHiddenFiles`, `createDirectory`, `noResolveAliases` and `treatPackageAsDirectory`. Linux and Windows cannot pick files and folders in one dialog, so there `openDirectory` wins over `openFile`, as in Electron; the Windows folder picker returns a single folder.
   * `message` string (optional) _macOS_ - Text shown above the panel's fields.
@@ -77,9 +77,9 @@ const [file] = dialog.showOpenDialogSync({ properties: ['openFile'] }) ?? [];
 ### `dialog.showSaveDialog([options])`
 
 * `options` Object (optional)
-  * `title` string (optional) - The panel's title (macOS so far).
+  * `title` string (optional) - The panel's title (macOS and Linux; Linux otherwise keeps GTK's translated title).
   * `defaultPath` string (optional) - A file name, a full file path, or a folder to open in, as in Electron. Windows takes a name or a full file path, but not a bare folder.
-  * `buttonLabel` string (optional) - The confirm button's label (macOS so far).
+  * `buttonLabel` string (optional) - The confirm button's label (macOS and Linux).
   * `filters` [FileFilter[]](#filefilter) (optional) - File-type filters; the allowed extensions are the union of every filter's `extensions`, and any file once a filter holds `'*'`.
   * `message` string (optional) _macOS_ - Text shown above the panel's fields.
   * `nameFieldLabel` string (optional) _macOS_ - The label in front of the file name field.

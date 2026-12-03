@@ -12,6 +12,8 @@ import { loadGtkDialogFFI } from './gtk-dialog-ffi';
 
 // GtkFileDialog (GTK 4.10+): the open and save dialogs.
 
+type PanelLabels = Pick<OpenDialogSpec, 'title' | 'buttonLabel'>;
+
 export type SettleFilePathArgs = {
   readonly result: Pointer;
   /** Calls `gtk_file_dialog_*_finish`; null on cancel. */
@@ -118,6 +120,20 @@ const setInitialPath = (
   loadGObjectFFI().symbols.g_object_unref(file);
 };
 
+/** Electron's `title` and `buttonLabel`; without them GTK keeps its own translated words. */
+const applyPanelLabels = (
+  gtk: ReturnType<typeof loadGtkDialogFFI>,
+  fileDialog: Pointer,
+  spec: PanelLabels,
+): void => {
+  if (spec.title) {
+    gtk.symbols.gtk_file_dialog_set_title(fileDialog, cstr(spec.title));
+  }
+  if (spec.buttonLabel) {
+    gtk.symbols.gtk_file_dialog_set_accept_label(fileDialog, cstr(spec.buttonLabel));
+  }
+};
+
 /** The GtkFileDialog entry point; a folder picker wins over files, as Electron does on Linux. */
 export const openDialogMethod = (
   spec: Pick<OpenDialogSpec, 'canChooseDirectories' | 'allowsMultipleSelection'>,
@@ -135,7 +151,7 @@ export const openDialogRun = (spec: OpenDialogSpec): DialogRun<string[]> => {
     throw new FFIError('gtk_file_dialog_new() returned null');
   }
   const method = openDialogMethod(spec);
-  gtk.symbols.gtk_file_dialog_set_title(fileDialog, cstr('Open'));
+  applyPanelLabels(gtk, fileDialog, spec);
   gtk.symbols.gtk_file_dialog_set_modal(fileDialog, 1);
   if (spec.defaultPath.length > 0) {
     setInitialPath(gtk, fileDialog, spec.defaultPath);
@@ -170,7 +186,7 @@ export const saveDialogRun = (spec: SaveDialogSpec): DialogRun<string> => {
   if (fileDialog === null) {
     throw new FFIError('gtk_file_dialog_new() returned null');
   }
-  gtk.symbols.gtk_file_dialog_set_title(fileDialog, cstr('Save'));
+  applyPanelLabels(gtk, fileDialog, spec);
   gtk.symbols.gtk_file_dialog_set_modal(fileDialog, 1);
   // Electron's defaultPath is an absolute directory, an absolute file or a bare name.
   if (isAbsolute(spec.defaultName)) {
