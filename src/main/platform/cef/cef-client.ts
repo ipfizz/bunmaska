@@ -88,13 +88,20 @@ const buildClient = (): Pointer => {
         listenerFor(browser)?.onBeforePopup(readCefString(url));
         return 1;
       },
+      // 0 lets CEF open its own native window, outside every BrowserWindow policy.
+      1,
     ),
   );
   setPtr(
     lifeSpan.buf,
     LIFE_SPAN.doClose,
     uiCallback('do_close', [P, P], FFIType.i32, (_self, browser) => {
-      listenerFor(browser)?.onDoClose();
+      const listener = listenerFor(browser);
+      // 1 keeps a window open: only one CEF made itself (no listener) closes on CEF's 0.
+      if (listener === undefined) {
+        return 0;
+      }
+      listener.onDoClose();
       return 1;
     }),
   );
