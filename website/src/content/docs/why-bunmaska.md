@@ -31,7 +31,7 @@ Electron has one engine story: a private Chromium in every app, re-shipped with 
 - **Default - the system's WebKit** (macOS `WKWebView`, Linux WebKitGTK). Nothing extra to download; the OS patches the browser engine for you, while you sleep.
 - **Pinned - an exact, signature-verified WebKit build** from the shared [engine store](/docs/concepts/engine), when byte-for-byte rendering consistency matters. Installed once, shared across every app that pins it - "tested == shipped" without Electron's per-app copy.
 - **Windows - our own from-source WinCairo build** (Windows ships no WebKit). Still WebKit, never Chromium. It rides embedded in your bundle (dev machines can load it from the same store), so on Windows the engine is the one thing your download does carry.
-- **Experimental - Blink on macOS**, a pinned CEF engine for an app that needs a Chromium-only API (WebUSB, WebHID, Web Serial). It runs under `bunmaska dev` and `run` only, never ships inside an app, and has [real limits](/docs/concepts/engine#the-blink-engine-experimental).
+- **Experimental - Blink on macOS**, a pinned CEF engine for an app whose pages need Chromium. It runs under `bunmaska dev` and `run` only, never ships inside an app, and has [real limits](/docs/concepts/engine#the-blink-engine-experimental).
 
 On macOS and Linux, the result is the whole point: **your app update is your code, not a browser.**
 
