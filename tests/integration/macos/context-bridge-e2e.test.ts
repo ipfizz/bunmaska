@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
+import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 
 /**
@@ -82,7 +82,7 @@ if (currentPlatform() === 'macos') {
     let contents: NativeWebContents;
 
     beforeAll(() => {
-      app = createMacOSApplication();
+      app = createNativeApplication();
       app.start();
       const win = app.createWindow({
         width: 400,

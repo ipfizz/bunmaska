@@ -3,7 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { dispatchIpc, IpcMainImpl } from '../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../src/main/api/web-contents';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
+import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
 
 /**
@@ -23,7 +23,7 @@ if (currentPlatform() === 'macos') {
     let app: NativeApplication;
 
     beforeAll(() => {
-      app = createMacOSApplication();
+      app = createNativeApplication();
       app.start();
     });
 

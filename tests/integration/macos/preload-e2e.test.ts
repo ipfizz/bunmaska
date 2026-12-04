@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
+import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
 
 /**
@@ -38,7 +38,7 @@ if (currentPlatform() === 'macos') {
       ].join('\n');
       writeFileSync(join(dir, 'preload.js'), preloadSource);
 
-      app = createMacOSApplication();
+      app = createNativeApplication();
       app.start();
       win = app.createWindow({
         width: 400,
