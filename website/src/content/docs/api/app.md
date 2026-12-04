@@ -275,7 +275,7 @@ console.log(app.isActive())
 
 ### `app.showAboutPanel()`
 
-Shows the platform's standard about panel: AppKit's on macOS, and on Linux a plain GTK about dialog that does not show your app's name or version yet. Windows has no standard about panel, so it does nothing there.
+Shows the platform's standard about panel: AppKit's on macOS, and on Linux a GTK about dialog with your app's name and version. Windows has no standard about panel, so it shows a message box with the name and version, as Electron does.
 
 ```ts
 import { app } from 'bunmaska'

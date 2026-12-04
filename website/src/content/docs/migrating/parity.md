@@ -179,7 +179,7 @@ Roles (`copy`, `quit`, `minimize` and so on):
 
 - **macOS:** every role works, as in Electron, including the `appMenu`, `fileMenu`, `editMenu`, `viewMenu` and `windowMenu` macros. Exceptions: "Open Recent" (`recentDocuments`) is not filled with your recent files and the Share menu stays empty.
 - **Linux:** the editing roles (undo, redo, cut, copy, paste, delete, select all), the window roles (minimize, close, zoom, toggle fullscreen), the view roles (reload, devtools, zoom), `about` and `quit` work. The macOS-only roles (`hide`, `services`, `front` and so on) appear but only run your `click`, if you gave one.
-- **Windows:** the window roles, the view roles and `quit` work. The editing roles and the macOS-only roles appear but only run your `click`, because WinCairo has no call for editing commands like copy and paste. `about` does nothing, since Windows has no about panel (Electron shows a message box).
+- **Windows:** the window roles, the view roles and `quit` work. The editing roles and the macOS-only roles appear but only run your `click`, because WinCairo has no call for editing commands like copy and paste. `about` shows a message box with the app's name and version, as Electron does, since Windows has no about panel.
 
 Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the shortcut is neither bound nor shown next to the label, so pressing it does nothing. If you need one there today, listen for the key in your page and tell main over IPC.
 

@@ -142,7 +142,7 @@ Menu.setApplicationMenu(menu);
 
 - _macOS_ - every role works, as in Electron, except that `recentDocuments` and `shareMenu` stay empty (see below). Most map to AppKit's standard first-responder selector (e.g. `undo:`, `terminate:`, `arrangeInFront:`), routed up the responder chain so they behave like the native shortcut; the view roles run in JS. A `window`/`windowMenu` submenu lists the open windows, `help` gets AppKit's search field and `services` the Services items. `toggleSpellChecker` toggles WebKit's continuous spell checking. `quit` runs the full [`app.quit()`](/docs/api/app#appquitexitcode) sequence.
 - _Linux_ - the editing roles, the window roles (`minimize`, `close`, `zoom`, `togglefullscreen`), the view roles, `about` (the about panel) and `quit` work from a menu **click**. The macOS-only roles (`hide`, `services`, `front`, the text, speech and tab roles, ...) are plain items that run their `click` if you gave one. No role gets a keyboard shortcut: accelerators are not bound on Linux.
-- _Windows_ - the window roles act on the clicked window's frame, and the view roles and `quit` run as on Linux; `about` does nothing, because Windows has no about panel (Electron shows a message box there), and never runs a `click`; the editing roles have no native command (they run their `click` if you gave one), and no accelerator table is installed.
+- _Windows_ - the window roles act on the clicked window's frame, and the view roles and `quit` run as on Linux; `about` shows a message box with the app's name and version, as Electron does (Windows has no about panel), and never runs a `click`; the editing roles have no native command (they run their `click` if you gave one), and no accelerator table is installed.
 
 ## Not in Bunmaska (yet)
 
