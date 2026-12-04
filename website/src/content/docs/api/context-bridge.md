@@ -15,7 +15,7 @@ The bridge follows Electron's rules: calls are synchronous, functions are proxie
 
 ```ts
 // Preload (runs in the isolated BunmaskaPreload world)
-import { contextBridge, ipcRenderer } from 'bunmaska/renderer';
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('app', {
   ping: () => ipcRenderer.invoke('ping'),
@@ -40,7 +40,7 @@ window.app.version; // '1.0.0' (frozen)
 
 As in Electron, a key the page's `window` already has (`location`, `name`, `open` and the like) throws `Cannot bind an API on top of an existing property on the window object`. The preload can only check `window` as it was before page scripts ran: if you expose a key later and a page script has already defined it, the page keeps its own value and the console logs the refusal.
 
-The page gets a copy of `api`, deep-frozen and fixed at expose time: later changes on the preload side are not reflected, as in Electron. Values cross the same way in both directions - arguments, return values, promise results and the exposed value itself:
+The page gets a copy of `api`, deep-frozen (except the bytes of a typed array, which JavaScript cannot freeze) and fixed at expose time: later changes on the preload side are not reflected, as in Electron. Values cross the same way in both directions - arguments, return values, promise results and the exposed value itself:
 
 - **Functions are proxied.** Calling one runs your preload function right away and returns its result synchronously, as in Electron: `window.app.add(1, 2)` is `3`, not a Promise. A function the page passes in, such as a callback, becomes a proxy in the preload that calls back into the page, so `onUpdate(callback)` works, and so does returning an unsubscribe function. A method runs with `this` set to the object it sits on. Passing the same callback twice gives the preload two different proxies, as in Electron, so remove a listener with the function your `on` returned rather than the callback.
 - **Promises are proxied.** A function that returns a Promise, like anything built on `ipcRenderer.invoke`, gives the page a Promise that settles the same way.
@@ -49,8 +49,8 @@ The page gets a copy of `api`, deep-frozen and fixed at expose time: later chang
 
 Where the DOM transport falls short of Electron:
 
-- A circular structure, a symbol or a `WeakMap` cannot be copied: the call, or `exposeInMainWorld`, throws a `TypeError` (`An object could not be cloned`). An object passed twice in one call arrives as two copies.
-- DOM elements and `Blob`s do not cross. Pass an id or the data instead.
+- A circular structure, a symbol or a `WeakMap` cannot be copied: a call throws a `TypeError` (`An object could not be cloned`), and `exposeInMainWorld` throws a `BunmaskaError` naming the key. An object passed twice in one call arrives as two copies.
+- DOM elements and `Blob`s arrive as empty objects, where Electron passes them. Pass an id or the data instead.
 
 Calls have no timeout, as in Electron. A page that forges a call to a function you never exposed gets an error, not your code. Calling `exposeInMainWorld` outside the Bunmaska isolated preload world (where no cross-world channel exists) throws a `BunmaskaError`.
 

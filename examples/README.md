@@ -11,9 +11,11 @@ root with `bun examples/<name>/main.ts`.
 
 These examples import Bunmaska via a relative path (`../../src/main`) because they
 live inside the repo. In your own project you would `import { app, BrowserWindow }
-from 'bunmaska'` instead; see `bunmaska init` for a scaffold.
+from 'bunmaska'` instead (or alias `electron` to it and keep your imports); see
+`bunx bunmaska init` for a scaffold.
 
-> Note on preloads: a preload script runs in the page's isolated world. It is
-> bundled before injection, so you can `import` modules; just keep it browser code
-> (no Node APIs) and take `contextBridge` and `ipcRenderer` from `require('electron')`,
-> as an Electron preload does. See `ipc-demo/preload.js`.
+> Note on preloads: a preload script runs in an isolated world on macOS and Linux
+> (on Windows it shares the page's world). It is bundled before injection, so you
+> can `import` modules; just keep it browser code (no Node APIs) and take
+> `contextBridge` and `ipcRenderer` from `require('electron')`, as an Electron
+> preload does. See `ipc-demo/preload.js`.

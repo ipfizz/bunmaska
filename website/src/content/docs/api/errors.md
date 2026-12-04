@@ -14,16 +14,18 @@ Errors from Bunmaska's own contracts are a `BunmaskaError`. Branch on `instanceo
 
 A few throws are deliberately something else, mostly where Electron itself throws a plain type:
 
-- `TypeError` - `Object has been destroyed` from a closed window or its `webContents` (as in Electron), a malformed `webContents.sendInputEvent` event, and IPC or `contextBridge` values that structured clone cannot copy (`An object could not be cloned`).
-- `Error` - everything `autoUpdater` throws or rejects with.
+- `TypeError` - `Object has been destroyed` from a closed window or its `webContents` (as in Electron), a malformed `webContents.sendInputEvent` event, and a value the preload's `ipcRenderer` or a `contextBridge` call cannot copy (`An object could not be cloned`: a function, a symbol, a `WeakMap`, a circular structure). The same value throws `InvalidArgumentError` from main's `webContents.send` and `event.reply`, and a `BunmaskaError` from `exposeInMainWorld`.
+- `Error` - everything `autoUpdater` throws or rejects with; a failed `loadURL` or `loadFile`, whose `code` is Chromium's net error name (`ERR_ABORTED`, `ERR_NAME_NOT_RESOLVED`, ...) with its `errno` and `url`, as in Electron, not a Bunmaska code; a rejected `executeJavaScript`; and a second `ipcMain.handle` for one channel.
 
 | Class | `code` | Thrown when |
 | --- | --- | --- |
-| `BunmaskaError` | `undefined` on the base class | Base class for everything below. |
+| `BunmaskaError` | `undefined` on the base class | Base class for everything below. Also thrown on its own, with no `code`: `safeStorage` without a keyring, `ipcRenderer` or `contextBridge` used outside a preload, `screen` with no display. |
 | `UnsupportedPlatformError` | `ERR_UNSUPPORTED_PLATFORM` | An API is called on a platform that does not support it (e.g. `sendInputEvent` off Windows). |
-| `InvalidArgumentError` | `ERR_INVALID_ARGUMENT` | An argument violates a documented contract - an unknown `app.getPath` name, a relative `app.setPath`, `protocol.handle` on a built-in scheme, a zoom factor that is not above `0`, a module-syntax preload a compiled app cannot bundle. |
+| `InvalidArgumentError` | `ERR_INVALID_ARGUMENT` | An argument violates a documented contract - an unknown `app.getPath` name, a relative `app.setPath`, `protocol.handle` on a built-in scheme, a zoom factor that is not above `0`, a relative `registerPreloadScript` path. |
 | `FFIError` | `ERR_FFI` | A native library or symbol cannot be loaded or resolved through `bun:ffi`. |
 | `BunmaskaError` | `ERR_NOT_SUPPORTED` | An Electron API Bunmaska does not have: using a module it lacks (the import itself works), `ipcRenderer.sendSync`, and hooks it cannot honor. The message names the API. |
+| `BunmaskaError` | `ERR_BUN_VERSION` | The app was started on a Bun older than the one Bunmaska needs (`bun upgrade` fixes it). Thrown as Bunmaska loads. |
+| `BunmaskaError` | `ERR_ENGINE_MISSING` | The app is pinned to a [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) that is not installed, or that cannot run on this machine. The `ERR_BLINK_*` codes report a Blink engine that fails to start. |
 
 ```ts
 import { app, InvalidArgumentError, UnsupportedPlatformError } from 'bunmaska';
@@ -53,6 +55,8 @@ setLogSink(({ namespace, level, message, detail }) =>
 ## Uncaught exceptions
 
 As in Electron, an exception nothing catches in the main process does not take the app down. Once the app has started, Bunmaska logs it and shows an error box ("A JavaScript error occurred in the main process", stack included), and the app keeps running, slightly embarrassed. That covers a throw from a menu click, a tray click, a global shortcut or an `ipcMain.on` listener too: Bunmaska rethrows those on a clean stack rather than letting them unwind into native code. Register your own `process.on('uncaughtException', ...)` listener and Bunmaska steps aside and lets you handle it.
+
+A promise rejection nothing handles is logged (`Unhandled promise rejection`) without an error box, and the app keeps running, as Electron's does; Bun alone would exit. A `process.on('unhandledRejection', ...)` listener of your own takes it over.
 
 ## Platform checks
 

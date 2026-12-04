@@ -1,12 +1,12 @@
 ---
 title: "Menu"
-description: "Build application and context menus in the main process - native NSMenu on macOS, GTK on Linux."
+description: "Build application and context menus in the main process - native NSMenu on macOS, GTK on Linux, Win32 menus on Windows."
 order: 7
 ---
 
 Process: Main
 
-The `Menu` module lets you build application menu bars and context (popup) menus. The menu tree is held as plain JS objects and realized into native widgets on demand - a native `NSMenu` on macOS, GTK menus on Linux, and Win32 `HMENU` on Windows. Both context menus and the application menu bar work on all three. Electron's roles work: on macOS through the responder chain, on Linux and Windows through native window and editing commands or their JS action (see [Roles](#roles)). **Accelerators are macOS-only:** Linux and Windows neither bind the key nor show it in the label yet.
+The `Menu` module lets you build application menu bars and context (popup) menus. The menu tree is held as plain JS objects and realized into native widgets on demand - a native `NSMenu` on macOS, GTK menus on Linux, and Win32 `HMENU` on Windows. Both context menus and the application menu bar work on all three. Electron's roles work: on macOS through the responder chain, on Linux through native window and editing commands or their JS action, and on Windows the same without the editing commands (see [Roles](#roles)). **Accelerators are macOS-only:** Linux and Windows neither bind the key nor show it in the label yet.
 
 Bunmaska exposes both `Menu` and a companion `MenuItem` class. You typically build menus declaratively with `Menu.buildFromTemplate(...)`, but you can also construct items by hand and `append`/`insert` them.
 
@@ -180,12 +180,13 @@ for (const item of menu.items) {
 
 `new MenuItem(options: MenuItemOptions)`
 
-Constructs a single menu item. All properties are read-only after construction. Supported `MenuItemOptions`:
+Constructs a single menu item. All properties except `checked` are read-only after construction. Supported `MenuItemOptions`:
 
 - `label` (string)
 - `type` (`'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio'`)
 - `id` (string) - for `getMenuItemById`
 - `enabled` (boolean, default `true`)
+- `visible` (boolean, default `true`) - `false` leaves the item out on Linux and Windows; on macOS it is hidden but its `accelerator` still works, as in Electron
 - `checked` (boolean) - renders a checkmark on `checkbox`/`radio` items; as in Electron, clicking a checkbox flips it and clicking a radio item checks it and unchecks its group (the run of radio items between separators)
 - `accelerator` (string) - an accelerator like `'CmdOrCtrl+Q'` or `'Shift+F5'`: one key (a character, or a named key such as `F1`-`F24`, `Plus`, `Space`, `Tab`, `Return`, `Escape`, `Backspace`, `Insert`, `Delete`, the arrows, `Home`, `End`, `PageUp`, `PageDown`) plus modifiers. macOS only; key sequences are not parsed
 - `role` (a role or macro role - see below)
@@ -215,7 +216,7 @@ Platform notes from the source:
 
 - **macOS** runs most roles through AppKit's standard first-responder selector (e.g. `copy:`, `terminate:`, `arrangeInFront:`), routed up the responder chain, and the view roles in JS on the focused window's page. A `window`/`windowMenu` submenu lists the open windows, `help` gets the search field and `services` the Services items. `quit` goes through [`app.quit()`](/docs/api/app#appquitexitcode), so `before-quit`, window `close` vetoes and `will-quit` all run. Labels drop Windows `&` mnemonics (`&&` shows one `&`, `(&F)` is removed) and `...` shows as `…`, as in Electron.
 - **Linux** dispatches editing roles (undo/redo/cut/copy/paste/delete/selectAll/pasteAndMatchStyle) as WebKitGTK editing commands and window roles (minimize/close/zoom/togglefullscreen) as GTK window ops; the view roles, `about` and `quit` run in JS. The macOS-only roles are plain items that run their `click` if they have one, and no role gets a keyboard shortcut. Labels honor `&` mnemonics and keep literal underscores.
-- **Windows** runs the window roles on the window whose menu bar was clicked, and the view roles, `about` and `quit` in JS. The editing roles have no native command (the WinCairo C API has no editing-command call), and no accelerator table is installed, so no shortcut is wired.
+- **Windows** runs the window roles on the window whose menu bar was clicked, and the view roles and `quit` in JS. `about` does nothing, because Windows has no about panel (Electron shows a message box there), and an `about` item never runs its `click`. The editing roles have no native command (the WinCairo C API has no editing-command call), and no accelerator table is installed, so no shortcut is wired.
 
 ```ts
 import { Menu } from 'bunmaska';

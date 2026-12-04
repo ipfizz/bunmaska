@@ -64,6 +64,10 @@ A `string | undefined` - the item's id, if one was given.
 
 A `boolean` - whether the item is enabled.
 
+### `menuItem.visible`
+
+A `boolean` - whether the item shows (`true` unless you passed `visible: false`).
+
 ### `menuItem.checked`
 
 A `boolean` - whether a `'checkbox'` / `'radio'` item renders a checkmark. Writable, and a click keeps it current the way Electron does: a checkbox flips, a radio item checks itself and unchecks the other radio items in its group (the run between separators). A value you assign yourself shows up the next time the menu is realized (`setApplicationMenu` or `popup`).
@@ -78,7 +82,7 @@ A [`MenuRole | MenuMacroRole`](#roles) `| undefined` - the item's role, in Elect
 
 ### `menuItem.click`
 
-A `((menuItem, window, event) => void) | undefined` - the click handler, if one was given and not overridden by a role.
+A `((menuItem, window, event) => void) | undefined` - the `click` you passed, if any. With a role, the role's action runs instead, and this only when the role has nothing to act on.
 
 ### `menuItem.submenu`
 
@@ -136,21 +140,21 @@ Menu.setApplicationMenu(menu);
 
 ### Platform behavior of roles
 
-- _macOS_ - every role works, as in Electron. Most map to AppKit's standard first-responder selector (e.g. `undo:`, `terminate:`, `arrangeInFront:`), routed up the responder chain so they behave like the native shortcut; the view roles run in JS. A `window`/`windowMenu` submenu lists the open windows, `help` gets AppKit's search field and `services` the Services items. `toggleSpellChecker` toggles WebKit's continuous spell checking. `quit` runs the full [`app.quit()`](/docs/api/app#appquitexitcode) sequence.
+- _macOS_ - every role works, as in Electron, except that `recentDocuments` and `shareMenu` stay empty (see below). Most map to AppKit's standard first-responder selector (e.g. `undo:`, `terminate:`, `arrangeInFront:`), routed up the responder chain so they behave like the native shortcut; the view roles run in JS. A `window`/`windowMenu` submenu lists the open windows, `help` gets AppKit's search field and `services` the Services items. `toggleSpellChecker` toggles WebKit's continuous spell checking. `quit` runs the full [`app.quit()`](/docs/api/app#appquitexitcode) sequence.
 - _Linux_ - the editing roles, the window roles (`minimize`, `close`, `zoom`, `togglefullscreen`), the view roles, `about` (the about panel) and `quit` work from a menu **click**. The macOS-only roles (`hide`, `services`, `front`, the text, speech and tab roles, ...) are plain items that run their `click` if you gave one. No role gets a keyboard shortcut: accelerators are not bound on Linux.
-- _Windows_ - the window roles act on the clicked window's frame, and the view roles, `about` and `quit` run as on Linux; the editing roles have no native command (they run their `click` if you gave one), and no accelerator table is installed.
+- _Windows_ - the window roles act on the clicked window's frame, and the view roles and `quit` run as on Linux; `about` does nothing, because Windows has no about panel (Electron shows a message box there), and never runs a `click`; the editing roles have no native command (they run their `click` if you gave one), and no accelerator table is installed.
 
 ## Not in Bunmaska (yet)
 
 Bunmaska's `MenuItem` is a deliberately small, immutable subset of Electron's. Notable gaps versus Electron's reference:
 
-- **Dynamic mutation** - every property is read-only. Electron's "This property can be dynamically changed" for `label`, `enabled`, `checked`, `visible`, `icon`, etc. does not apply; to change an item you rebuild the menu.
+- **Dynamic mutation** - every property except `checked` is read-only. Electron's "This property can be dynamically changed" for `label`, `enabled`, `checked`, `visible`, `icon`, etc. does not apply; to change an item you rebuild the menu.
 - **`icon`** - no per-item icons (`NativeImage` / file path). The option is accepted and ignored.
 - **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are shown; `sublabel` and `toolTip` are accepted and ignored.
 - **`commandId`, `menu`, `userAccelerator`** - no back-references from an item to its sequential id, owning menu, or user-assigned accelerator.
 - **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported; the first two are accepted and ignored (a hidden item's accelerator always works on macOS, Electron's default).
 - **Click event details** - the signature matches Electron, but `event` is empty (no modifier keys, no `triggeredByAccelerator`).
 - **`type: 'header'` / `'palette'`** (macOS 14+) - not in the supported `type` set.
-- **`recentDocuments` and `shareMenu` contents** - `recentDocuments` is a plain "Open Recent" submenu (macOS does not fill it with your recent files), and `shareMenu` stays empty (there is no `sharingItem`).
+- **`recentDocuments` and `shareMenu` contents** - `recentDocuments` is a plain "Open Recent" item that does nothing unless you give it a `submenu` (macOS does not fill it with your recent files), and `shareMenu` stays empty (there is no `sharingItem`).
 - **Item placement options** - `before`, `after`, `beforeGroupContaining`, `afterGroupContaining` are accepted and ignored; ordering is purely the order items are appended.
 - **Accelerators off macOS** - Linux and Windows neither bind an item's accelerator nor show it in the label. On macOS one key plus modifiers works, named keys (`F1`-`F24`, `Plus`, `Space`, the arrows, ...) included; key sequences are not parsed.

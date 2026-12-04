@@ -102,7 +102,7 @@ if (result) {
 Downloads the artifact for the update found by the most recent `checkForUpdates()` (which calls it for you unless `autoDownload` is `false`) and runs the full verification chain:
 
 1. **Manifest signature** - `checkForUpdates()` already verified `update.json.sig` over the exact `update.json` it acted on, which authenticates the version, OS/arch, channel, name, size and hash.
-2. **Install location** - an app the installer could not replace (a mounted disk image, macOS App Translocation, a folder the user cannot write to) rejects here, before any download.
+2. **Install location** - an app the installer could not replace (a mounted disk image, macOS App Translocation, a folder the user cannot write to) rejects here, before any download. This check belongs to the default installer: with your own `install` (below), it runs only if you pass `assertInstallable` too.
 3. **Size caps** - the declared compressed size must be within 512 MB *before* any bytes are fetched; the download is streamed and cut off at the signed size, and a redirect off https is refused.
 4. **Byte length + wyhash** - the downloaded bytes must match the manifest's `size` and `hash`.
 5. **Artifact signature** - `<artifact>.sig` is fetched from the feed and verified against the `publicKey` from `setFeedURL`. No key configured, or a bad signature on either file, and the whole download rejects - **unsigned updates are refused**.

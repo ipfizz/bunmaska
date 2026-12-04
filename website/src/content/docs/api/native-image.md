@@ -118,7 +118,7 @@ Note: unlike Electron this takes no `scaleFactor` argument (Bunmaska images carr
 
 ### `image.toPNG()`
 
-`toPNG(): Uint8Array`
+`toPNG(): Buffer`
 
 Encodes the image to PNG bytes. An empty image returns a zero-length buffer.
 
@@ -134,7 +134,7 @@ Note: takes no `options` - there is no `scaleFactor` parameter.
 
 ### `image.toJPEG(quality)`
 
-`toJPEG(quality?: number): Uint8Array`
+`toJPEG(quality?: number): Buffer`
 
 Encodes the image to JPEG bytes. `quality` is `0`-100 and defaults to `92`. An empty image returns a zero-length buffer.
 

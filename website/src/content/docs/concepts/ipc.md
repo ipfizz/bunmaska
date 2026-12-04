@@ -22,7 +22,7 @@ ipcMain.handle("add", (_event, a: number, b: number) => a + b);
 
 ## Preload: expose a safe surface
 
-The preload runs in an **isolated world** (macOS and Linux) in each window's top frame. Write it as you would for Electron's sandbox: `require('electron')` (or `import ... from 'electron'`) gives it `contextBridge`, `ipcRenderer` and `webFrame`, and it sees the same small `process` a sandboxed Electron preload gets (`platform`, `arch`, `versions`, `contextIsolated`, `type: 'renderer'`, an empty `env`) - but no Node APIs. Every preload is **bundled before injection**, so it may also `require` or `import` its own files.
+The preload runs in an **isolated world** (macOS and Linux) in each window's top frame. Write it as you would for Electron's sandbox: `require('electron')` (or `import ... from 'electron'`) gives it `contextBridge`, `ipcRenderer` and `webFrame`, and it sees the same small `process` a sandboxed Electron preload gets (`platform`, `arch`, `versions`, `contextIsolated` (`false` on Windows), `sandboxed`, `type: 'renderer'`, an empty `env` and `argv`), with Electron's `process.once('loaded', ...)`, which runs after the preload and before the page's scripts - but no Node APIs. Every preload is **bundled before injection**, so it may also `require` or `import` its own files. A preload that throws, or cannot be read or bundled, is logged on main's stderr (`Unable to load preload script <path>: ...`) and the window opens without it, as in Electron.
 
 ```js
 // preload.js
@@ -52,7 +52,7 @@ What crosses the bridge, on every platform:
 
 - **Synchronous calls, as in Electron.** An exposed function returns its result to the page directly; one that returns a Promise (anything built on `invoke`) gives the page a Promise. There is no timeout. `ipcRenderer.sendSync` still throws: porting it means `invoke`.
 - **Functions both ways.** A callback the page passes to the preload works when the preload calls it later, so Electron's `onSomething(callback)` pattern runs unchanged, and nested objects keep their functions. Errors cross as `Error` objects with their name and message.
-- **Copies for everything else.** Other values are copied with structured-clone rules, so a `Date`, `Map` or typed array survives the page-to-preload and preload-to-main hops alike. A function crosses only the first hop, as a proxy; IPC to main refuses it, as Electron's does. A circular structure or a symbol throws, and DOM elements and `Blob`s cannot cross the DOM channel.
+- **Copies for everything else.** Other values are copied with structured-clone rules, so a `Date`, `Map` or typed array survives the page-to-preload and preload-to-main hops alike. A function crosses only the first hop, as a proxy; IPC to main refuses it, as Electron's does. A circular structure or a symbol throws, and DOM elements and `Blob`s arrive as empty objects, so pass their data instead.
 - **Snapshot semantics for values.** The exposed object is copied and frozen into the page once, at expose time; later mutations on the preload side are not reflected.
 
 ## Why a context bridge at all?

@@ -15,7 +15,8 @@ Each method also accepts Electron's optional leading window - `dialog.showOpenDi
 Whether the main process keeps running while a dialog is up follows Electron on macOS:
 
 - A Promise form with a window shows a sheet, and an open or save panel without one is a separate, modeless panel. Your timers, I/O and IPC keep running until the user answers.
-- A message box without a window, `showErrorBox` and every `*Sync` form run AppKit's modal loop, so the main process waits until the box closes, as in Electron. A window that is hidden or minimized gets an app-modal box instead of a sheet nobody could answer.
+- `showErrorBox` and every `*Sync` form run AppKit's modal loop, so the main process waits until the box closes, as in Electron.
+- A Promise-form `showMessageBox` with no visible window (none passed, or one that is hidden or minimized, whose sheet nobody could answer) runs app-modal too, and that pauses the main process until the user answers: timers, IPC and signal handlers wait. Electron keeps running there. Pass a visible window to get a sheet, which does not block.
 - On Windows every dialog blocks the main process until it closes. A file dialog that fails, rather than being cancelled, rejects with an `FFIError` (the `*Sync` form throws) instead of answering `canceled`. Without a window it is modal to the app's active window (a message box with none disables all of them), so a click in the page can't open a second dialog inside the first.
 
 ```ts
@@ -117,10 +118,10 @@ Returns `string` - the chosen path, or `''` when the dialog is canceled.
 * `options` Object
   * `message` string - Content of the message box.
   * `detail` string (optional) - Extra information shown below the message.
-  * `buttons` string[] (optional) - Button labels. Defaults to `['OK']`. _Windows caveat:_ custom labels are approximated to the nearest native `MessageBoxW` button set (OK, OK/Cancel, Yes/No or Yes/No/Cancel) rather than rendered verbatim.
+  * `buttons` string[] (optional) - Button labels. Defaults to `['OK']`. _Windows caveat:_ custom labels are approximated to the nearest native `MessageBoxW` button set (OK, OK/Cancel, Yes/No or Yes/No/Cancel) rather than rendered verbatim, so a fourth button onward can never be chosen.
   * `defaultId` Integer (optional) - The index of the button Return picks. Unset, it is the first button on macOS and Windows, and none on Linux, as in Electron.
   * `cancelId` Integer (optional) - The index of the button Esc picks, also the answer when the box is dismissed. Defaults to Electron's rule: the first button labelled "Cancel" or "No" (any case), else `1` when `defaultId` is `0`, else `0`. _Windows caveat:_ with two buttons Esc works only when `cancelId` is the second button or a "Cancel"/"No" label (the box then shows OK/Cancel); otherwise it shows Yes/No and Esc does nothing.
-  * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS, where `warning` and `error` look alike, as in Electron. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
+  * `type` string (optional) - One of `none`, `info`, `error`, `question`, `warning`. Styles the `NSAlert` icon on macOS, where `warning` and `error` look alike, as in Electron. On Windows it picks the matching `MessageBoxW` icon. _Linux_ has no severity concept on `GtkAlertDialog`, so `type` is a no-op there.
   * `title` string (optional) - The box's window title. A macOS alert has no title bar, so it shows none, as in Electron; GTK's alert dialog has none either, so Linux shows none. Windows leaves the title bar empty without one, where Electron shows the app's name.
   * `checkboxLabel` string (optional) _macOS_ - Adds a checkbox under the text.
   * `checkboxChecked` boolean (optional) _macOS_ - The checkbox's initial state. Passing `true` without a `checkboxLabel` rejects with a `TypeError`, as in Electron.

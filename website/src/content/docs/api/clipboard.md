@@ -126,7 +126,7 @@ console.log(clipboard.availableFormats());
 // [ 'text/plain', ... ]
 ```
 
-Note: Bunmaska reports MIME-style format names (e.g. `text/plain`, `text/html`, `image/png`) on every platform, matching Electron's Linux output rather than the macOS `public.*` UTI naming.
+Note: Bunmaska reports MIME-style format names (e.g. `text/plain`, `text/html`, `image/png`) on every platform, matching Electron's Linux output. On macOS only plain text, HTML, PNG, TIFF and RTF are renamed that way; any other pasteboard type is reported under its own `public.*`-style name.
 
 ### `clipboard.clear()`
 

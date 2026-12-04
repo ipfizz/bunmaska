@@ -123,12 +123,12 @@ On Linux, a display's id comes from its connector (such as `HDMI-A-1`), so plugg
 
 A connected display. Mirrors a subset of Electron's `Display`:
 
-* `id` number - `CGDirectDisplayID` on macOS; the list index on Linux (`GdkMonitor` has no stable numeric id).
+* `id` number - `CGDirectDisplayID` on macOS; on Linux a number derived from the monitor's connector name (`HDMI-A-1`), so it survives hot-plugging; on Windows one derived from the monitor handle, stable for the session.
 * `bounds` `Rectangle` - display position and size in top-left screen coordinates.
 * `workArea` `Rectangle` - the usable area excluding OS chrome: the menu bar and Dock on macOS (`NSScreen.visibleFrame`), the taskbar on Windows (`rcWork`). **On Linux `workArea` equals `bounds`** - GTK4's `GdkMonitor` has no work-area/strut API.
 * `size` `Size` - `{ width, height }` derived from `bounds`.
 * `workAreaSize` `Size` - `{ width, height }` derived from `workArea` (so identical to `size` on Linux).
-* `scaleFactor` number - device-pixel ratio (≥ 1). Fractional scales (say `1.5`) are reported as such on macOS, Windows and GTK 4.14 or later; older GTK reports a whole number.
+* `scaleFactor` number - device-pixel ratio (≥ 1). Fractional scales (say `1.5`) are reported as such on Windows and GTK 4.14 or later; older GTK reports a whole number, and macOS reports AppKit's `1` or `2`, as Electron does.
 * `rotation` number - degrees clockwise. _macOS_ only reports real values (`CGDisplayRotation`); on Linux and Windows this is always `0`.
 * `internal` boolean - true for a built-in panel. _macOS_ only (`CGDisplayIsBuiltin`); on Linux and Windows this is always `false`.
 

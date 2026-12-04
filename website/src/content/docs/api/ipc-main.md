@@ -122,7 +122,7 @@ ipcRenderer.invoke('fs:read-config', 'app').then((config) => console.log(config)
   * `event` IpcMainInvokeEvent
   * `...args` unknown[]
 
-Like `handle`, but the handler is removed after it responds to the first `invoke`. Subsequent invokes on the channel get the "no handler registered" rejection until you register again.
+Like `handle`, but the handler is removed as soon as the first `invoke` reaches it, before it runs, so a second `invoke` that arrives while the first is still running already gets the rejection. Subsequent invokes on the channel get the "no handler registered" rejection until you register again.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -146,7 +146,7 @@ ipcMain.removeHandler('fs:read-config');
 
 ## Events
 
-`ipcMain`'s events are the channels renderers send on; it has no lifecycle events of its own. The channel `__bunmaska:webFrame.executeJavaScript` is reserved (it serves the preload's [`webFrame.executeJavaScript`](/docs/api/web-frame)), so `handle` refuses it.
+`ipcMain`'s events are the channels renderers send on; it has no lifecycle events of its own. The channels that start with `__bunmaska:` are Bunmaska's own: `__bunmaska:webFrame.executeJavaScript` serves the preload's [`webFrame.executeJavaScript`](/docs/api/web-frame), and `__bunmaska:preload-error` reports a preload that threw. `handle` and `handleOnce` refuse both.
 
 ## Properties
 

@@ -29,7 +29,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 Sends an asynchronous, fire-and-forget message to the main process over `channel`, which listens with `ipcMain.on`. There is no return value and no acknowledgement - if you need a result back, use `invoke`.
 
-Arguments are copied with Electron's structured-clone rules: `undefined`, `NaN`, `Date`, `RegExp`, `Map`, `Set`, `bigint`, `ArrayBuffer`, typed arrays and `Error` (name, message, stack) all arrive as themselves, and a class instance arrives as a plain object. What structured clone refuses is refused here too: a function, a symbol, a `Promise` or a circular reference throws a `TypeError` (`invoke` rejects with it). A `channel` that is not a string throws a `TypeError` at once.
+Arguments are copied with Electron's structured-clone rules: `undefined`, `NaN`, `Date`, `RegExp`, `Map`, `Set`, `bigint`, `ArrayBuffer`, typed arrays and `Error` (name, message, stack) all arrive as themselves, and a class instance arrives as a plain object. What structured clone refuses is refused here too: a function, a symbol, a `Promise`, a `WeakMap` or a circular reference throws a `TypeError` (`invoke` rejects with it). A DOM element or a `Blob` does not throw, unlike Electron: it arrives as an empty object, so send its data instead. A `channel` that is not a string throws a `TypeError` at once.
 
 ```ts
 const { ipcRenderer } = require('electron');

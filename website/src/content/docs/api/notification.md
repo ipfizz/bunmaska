@@ -46,7 +46,7 @@ setTimeout(() => n.close(), 5000);
 
 ### Event: 'show'
 
-Emitted synchronously when `show()` is called. As in Electron, this can fire multiple times since `show()` can be called repeatedly.
+Emitted synchronously when `show()` is called, unless `failed` fires instead. As in Electron, this can fire multiple times since `show()` can be called repeatedly. It fires even where nothing appears: an un-bundled macOS process, or Linux without libnotify or a notification daemon, so check [`Notification.isSupported()`](#notificationissupported) first. Unlike Electron's, the `show`, `click` and `close` listeners receive no `event` argument.
 
 ```ts
 import { Notification } from 'bunmaska';
@@ -76,7 +76,7 @@ n.show();
 
 ### Event: 'failed'
 
-Emitted instead of `show` when the OS refuses to show the notification, with Electron's `(event, error)` arguments, where `error` is the reason as a string. `show()` itself never throws. On Windows this happens when there is no notification area to show it in, for example while Explorer is not running yet at login.
+Emitted instead of `show` when the platform refuses to create or show the notification, with Electron's `(event, error)` arguments, where `error` is the reason as a string. `show()` itself never throws. On Windows this happens when there is no notification area to show it in, for example while Explorer is not running yet at login; on Linux when libnotify cannot create one.
 
 ```ts
 import { Notification } from 'bunmaska';
@@ -93,7 +93,7 @@ Emitted when the OS reports that the notification was dismissed or closed.
 Honest platform caveat:
 
 - _Linux_ - fully wired. The `NotifyNotification::closed` signal from the notification daemon is connected to this event, so `close` fires when the user (or the system) dismisses the notification.
-- _Windows_ - fires once when the balloon is dismissed, and after `click` when the user clicks it.
+- _Windows_ - fires once when the balloon is dismissed, and after `click` when the user clicks it. Your own `close()`, and a second `show()`, which first closes the copy on screen, fire it too.
 - _macOS_ - never fires: `NSUserNotificationCenter`'s delegate has no callback for a dismissal.
 
 ```ts
@@ -151,7 +151,7 @@ n.show();
 
 Returns whether the host platform can actually deliver notifications. This is the honest answer, not a hardcoded `true`:
 
-- _Linux_ - `true` once libnotify is loaded and `notify_init` succeeded. Without libnotify (a minimal desktop, or a `.deb` installed without recommends) it is `false`, and `show()` quietly does nothing, as in Electron.
+- _Linux_ - `true` once libnotify is loaded and `notify_init` succeeded. Without libnotify (a minimal desktop, or a `.deb` installed without recommends) it is `false`, and `show()` displays nothing, as in Electron, though the `show` event still fires.
 - _macOS_ - `false` when run un-bundled, because the default notification center is `nil` without an app bundle. Reliable macOS delivery needs packaging (a follow-up).
 - _Windows_ - `true`; notifications are delivered as a `Shell_NotifyIcon` balloon toast.
 

@@ -32,7 +32,7 @@ Returns `number` - The blocker id assigned to this power save blocker.
 
 Starts preventing the system from entering low-power mode. Ids are unique for the process lifetime and never reused.
 
-Like Electron, `start()` **always** returns a real id, even when no native mechanism is available - for example on headless CI, or on Linux when the gate is off (see below). In that case the block is simply a documented no-op: `isStarted` still reports `true`, `stop` still returns `true`, and there is nothing native to release. Callers never get `-1`.
+Like Electron, `start()` **always** returns a real id, even when no native mechanism is available - for example on headless CI, or on Linux when no desktop answers (see below). In that case the block is simply a documented no-op: `isStarted` still reports `true`, `stop` still returns `true`, and there is nothing native to release. Callers never get `-1`.
 
 On macOS, `prevent-display-sleep` maps to `PreventUserIdleDisplaySleep` and `prevent-app-suspension` to `PreventUserIdleSystemSleep`; display-sleep prevention also keeps the system awake, matching Electron's documented precedence.
 
