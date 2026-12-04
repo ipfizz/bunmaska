@@ -1,10 +1,15 @@
 import type { Pointer } from 'bun:ffi';
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   decodePrepareForSleep,
   linuxGetSystemIdleState,
   observePowerEvents,
   type PowerDbusDeps,
+  powerSourcePoll,
+  readSysfsOnBattery,
 } from '../../../../../src/main/platform/linux/linux-power-monitor';
 import type { SignalEvent, SignalMatch } from '../../../../../src/main/platform/linux/linux-dbus';
 import type { PowerEventHandlers } from '../../../../../src/main/platform/services';
@@ -125,5 +130,89 @@ describe('observePowerEvents (fake D-Bus seam, no FFI)', () => {
     expect(() => observePowerEvents(handlers, deps)).not.toThrow();
     expect(captured.size).toBe(0);
     expect(fired).toEqual([]);
+  });
+});
+
+describe('readSysfsOnBattery', () => {
+  let dir = '';
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'bunmaska-ps-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const supply = (name: string, files: Record<string, string>): void => {
+    mkdirSync(join(dir, name));
+    for (const [file, value] of Object.entries(files)) {
+      writeFileSync(join(dir, name, file), `${value}\n`);
+    }
+  };
+
+  test('false when an AC adapter is online', () => {
+    supply('AC', { type: 'Mains', online: '1' });
+    supply('BAT0', { type: 'Battery', status: 'Charging' });
+    expect(readSysfsOnBattery(dir)).toBe(false);
+  });
+
+  test('true when AC is offline and a battery is discharging', () => {
+    supply('AC', { type: 'Mains', online: '0' });
+    supply('BAT0', { type: 'Battery', status: 'Discharging' });
+    expect(readSysfsOnBattery(dir)).toBe(true);
+  });
+
+  test('false on a desktop whose only discharging battery is a wireless mouse', () => {
+    supply('hidpp_battery_0', { type: 'Battery', scope: 'Device', status: 'Discharging' });
+    expect(readSysfsOnBattery(dir)).toBe(false);
+  });
+
+  test('false when the directory is missing', () => {
+    expect(readSysfsOnBattery(join(dir, 'no-such-ps'))).toBe(false);
+  });
+});
+
+describe('powerSourcePoll', () => {
+  const setup = (readings: boolean[]) => {
+    const fired: string[] = [];
+    let reads = 0;
+    let wanted = true;
+    const handlers: PowerEventHandlers = {
+      onSuspend: () => undefined,
+      onResume: () => undefined,
+      onLockScreen: () => undefined,
+      onUnlockScreen: () => undefined,
+      onAc: () => fired.push('on-ac'),
+      onBattery: () => fired.push('on-battery'),
+      wantsPowerSource: () => wanted,
+    };
+    const tick = powerSourcePoll(() => readings[reads++] ?? false);
+    return {
+      fired,
+      reads: () => reads,
+      setWanted: (value: boolean) => {
+        wanted = value;
+      },
+      tick: () => tick(handlers),
+    };
+  };
+
+  test('emits only on a switch, not for the first reading', () => {
+    const poll = setup([false, false, true, false]);
+    for (let i = 0; i < 4; i += 1) {
+      poll.tick();
+    }
+    expect(poll.fired).toEqual(['on-battery', 'on-ac']);
+  });
+
+  test('reads nothing while no one listens, and a switch it missed is not reported late', () => {
+    const poll = setup([false, true, true]);
+    poll.tick();
+    poll.setWanted(false);
+    poll.tick();
+    expect(poll.reads()).toBe(1);
+    poll.setWanted(true);
+    poll.tick();
+    poll.tick();
+    expect(poll.fired).toEqual([]);
   });
 });

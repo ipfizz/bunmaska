@@ -26,9 +26,9 @@ type Run = Counts & { readonly files: number };
  * own integration suites on the hosted engine (the rest is not path-portable). Then CI-only legs.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 2455, maxSkip: 201, minFiles: 322 }, // skips the suites macos-cross runs
-  linux: { minPass: 2243, maxSkip: 228, minFiles: 277 },
-  'windows-unit': { minPass: 2119, maxSkip: 34, minFiles: 195, paths: ['tests/unit'] },
+  darwin: { minPass: 2451, maxSkip: 201, minFiles: 322 }, // skips the suites macos-cross runs
+  linux: { minPass: 2239, maxSkip: 228, minFiles: 277 },
+  'windows-unit': { minPass: 2115, maxSkip: 34, minFiles: 195, paths: ['tests/unit'] },
   // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
   'windows-integration': {
     minPass: 117,

@@ -183,3 +183,32 @@ describe('session.defaultSession.cookies', () => {
     expect(await settled(session.defaultSession.cookies.get())).toThrow(UnsupportedPlatformError);
   });
 });
+
+describe('session preload scripts', () => {
+  test("registers frame preloads by id, as Electron's registerPreloadScript does", () => {
+    const ses = new Session();
+    const id = ses.registerPreloadScript({ type: 'frame', filePath: '/app/log-preload.js' });
+    expect(ses.registerPreloadScript({ type: 'frame', id: 'mine', filePath: '/app/b.js' })).toBe(
+      'mine',
+    );
+    expect(ses.getPreloadScripts()).toEqual([
+      { type: 'frame', id, filePath: '/app/log-preload.js' },
+      { type: 'frame', id: 'mine', filePath: '/app/b.js' },
+    ]);
+    expect(() =>
+      ses.registerPreloadScript({ type: 'frame', id: 'mine', filePath: '/x.js' }),
+    ).toThrow(InvalidArgumentError);
+    expect(() => ses.registerPreloadScript({ type: 'frame', filePath: 'relative.js' })).toThrow(
+      InvalidArgumentError,
+    );
+    ses.unregisterPreloadScript(id);
+    expect(ses.getPreloadScripts().map((script) => script.id)).toEqual(['mine']);
+  });
+
+  test('keeps the older setPreloads list that libraries still call', () => {
+    const ses = new Session();
+    ses.setPreloads(['/app/a.js']);
+    ses.setPreloads([...ses.getPreloads(), '/app/b.js']);
+    expect(ses.getPreloads()).toEqual(['/app/a.js', '/app/b.js']);
+  });
+});

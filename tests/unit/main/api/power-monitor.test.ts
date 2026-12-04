@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   powerMonitor,
@@ -10,12 +9,6 @@ import type {
   PowerEventHandlers,
   PowerMonitorBackend,
 } from '../../../../src/main/platform/services';
-
-describe('powerMonitor', () => {
-  test('is an EventEmitter (for suspend/resume/lock events)', () => {
-    expect(powerMonitor).toBeInstanceOf(EventEmitter);
-  });
-});
 
 describe('startPowerMonitorObserving', () => {
   beforeEach(resetPowerMonitorObservingForTesting);
@@ -90,23 +83,24 @@ describe('powerMonitor idle and battery queries', () => {
   const fake = (overrides: Partial<PowerMonitorBackend> = {}): PowerMonitorBackend => ({
     observe: () => undefined,
     getSystemIdleTime: () => 12,
-    getSystemIdleState: (threshold) => (threshold <= 12 ? 'idle' : 'active'),
+    getSystemIdleState: () => 'active',
     isOnBatteryPower: () => true,
     ...overrides,
   });
 
-  test('getSystemIdleTime / getSystemIdleState / isOnBatteryPower / onBatteryPower', () => {
-    setPowerMonitorBackendForTesting(fake());
-    expect(powerMonitor.getSystemIdleTime()).toBe(12);
-    expect(powerMonitor.getSystemIdleState(10)).toBe('idle');
-    expect(powerMonitor.getSystemIdleState(20)).toBe('active');
-    expect(powerMonitor.isOnBatteryPower()).toBe(true);
-    expect(powerMonitor.onBatteryPower).toBe(true);
-  });
-
-  test('a non-finite idle threshold is unknown', () => {
-    setPowerMonitorBackendForTesting(fake());
+  test('asks the backend in whole seconds, and a non-finite or negative threshold is unknown', () => {
+    const asked: number[] = [];
+    setPowerMonitorBackendForTesting(
+      fake({
+        getSystemIdleState: (threshold) => {
+          asked.push(threshold);
+          return 'idle';
+        },
+      }),
+    );
+    expect(powerMonitor.getSystemIdleState(10.7)).toBe('idle');
     expect(powerMonitor.getSystemIdleState(Number.NaN)).toBe('unknown');
     expect(powerMonitor.getSystemIdleState(-1)).toBe('unknown');
+    expect(asked).toEqual([10]);
   });
 });

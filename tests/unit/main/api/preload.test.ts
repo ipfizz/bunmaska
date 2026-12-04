@@ -6,7 +6,7 @@ import { PRELOAD_BUNDLE_MARKER, type PreloadBundler } from '../../../../src/comm
 import { ELECTRON_COMPAT_VERSION } from '../../../../src/common/version';
 import { PRELOAD_ERROR_CHANNEL } from '../../../../src/common/wire-names';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
-import { loadPreloadScript } from '../../../../src/main/api/preload';
+import { loadPreloadScript, loadWindowPreloads } from '../../../../src/main/api/preload';
 import { appEnvironmentAt } from '../../../helpers/app-env';
 
 const tmpPreload = (contents: string, name = 'preload.js'): string => {
@@ -98,6 +98,17 @@ describe('loadPreloadScript', () => {
     expect(reports[0]?.[1]).toBe(path);
     expect(String(reports[0]?.[2])).toContain('boom');
     expect(scope['loaded']).toBe(true);
+  });
+
+  test("runs a session's frame preloads before the window's own, each in its own wrapper", () => {
+    const sessionPreload = tmpPreload(
+      `${PRELOAD_BUNDLE_MARKER}globalThis.order.push('session');\n`,
+    );
+    const own = tmpPreload(`${PRELOAD_BUNDLE_MARKER}globalThis.order.push('window');\n`);
+    const scope: Record<string, unknown> = { order: [] };
+    new Function('globalThis', loadWindowPreloads([sessionPreload, own]) ?? '')(scope);
+    expect(scope['order']).toEqual(['session', 'window']);
+    expect(loadWindowPreloads([undefined])).toBeUndefined();
   });
 
   test('throws naming the path when the preload cannot be read', () => {
