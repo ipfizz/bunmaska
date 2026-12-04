@@ -38,7 +38,7 @@ A from-scratch Win32 backend on pure `bun:ffi` - native windows + a cooperative 
 
 ## Requirements (all platforms)
 
-- **[Bun](https://bun.sh) ≥ 1.4.2** - Bunmaska runs on Bun, not Node.
+- **[Bun](https://bun.sh) ≥ 1.4.5** - Bunmaska runs on Bun, not Node.
 - The system WebKit listed above. **No Chromium is bundled with an app, ever**; the opt-in [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) is a separate install into the engine store.
 
 Next: [Building & Distribution](/docs/building) - how to package for each of these.
