@@ -26,9 +26,9 @@ type Run = Counts & { readonly files: number };
  * own integration suites on the hosted engine (the rest is not path-portable). Then CI-only legs.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 2432, maxSkip: 201, minFiles: 319 }, // skips the suites macos-cross runs
-  linux: { minPass: 2220, maxSkip: 228, minFiles: 277 },
-  'windows-unit': { minPass: 2096, maxSkip: 34, minFiles: 195, paths: ['tests/unit'] },
+  darwin: { minPass: 2446, maxSkip: 198, minFiles: 320 }, // skips the suites macos-cross runs
+  linux: { minPass: 2239, maxSkip: 228, minFiles: 279 },
+  'windows-unit': { minPass: 2112, maxSkip: 33, minFiles: 196, paths: ['tests/unit'] },
   // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
   'windows-integration': {
     minPass: 117,
@@ -52,7 +52,7 @@ export const LEGS: Readonly<Record<string, Leg>> = {
   // (cocoa-frameless-window's drag test needs CI=true: it takes the foreground). Not protocol-e2e:
   // Blink serves no protocol.handle scheme until D048's phase 2.
   'macos-blink': {
-    minPass: 28,
+    minPass: 29,
     maxSkip: 0,
     minFiles: 11,
     paths: [
