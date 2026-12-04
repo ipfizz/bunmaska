@@ -2,7 +2,6 @@ import { dlopen, FFIType, JSCallback } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { cstr } from '../../../src/main/platform/cstr';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { framelessWindowClass } from '../../../src/main/platform/macos/cocoa-frameless-window';
 import {
   msgSendPtrI64,
@@ -12,6 +11,7 @@ import {
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
+import { createNativeApplication } from '../../../src/main/platform/index';
 import { loadPage, nsWindowTitled } from '../../helpers/macos-window';
 
 /** A 320x240 page: a 60 px drag bar, a no-drag button at its right end, then plain content. */
@@ -66,7 +66,8 @@ describe.skipIf(currentPlatform() !== 'macos')('a frameless window', () => {
         drag,
       );
       objc.symbols.class_replaceMethod(windowClass, drag, BigInt(spy.ptr ?? 0), cstr('v@:@'));
-      const app = createMacOSApplication();
+      // The pinned engine's backend (Blink with a cef pin), whose frameless windows share the class.
+      const app = createNativeApplication();
       app.start();
       try {
         const win = app.createWindow({
