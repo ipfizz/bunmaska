@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * Windows + engine only. The full public-API proof: a real `BrowserWindow` loads
@@ -17,13 +18,7 @@ const hasEngine = currentPlatform() === 'windows' && resolveWindowsEngineDir() !
 describe.skipIf(!hasEngine)('Windows backend end-to-end', () => {
   test('a BrowserWindow round-trips ipcRenderer.invoke through ipcMain.handle', async () => {
     const fixture = `${import.meta.dir}/fixtures/ipc-e2e-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
-    expect(stdout).toContain('E2E_OK "pong:x"');
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('E2E_OK "pong:x"');
   }, 40000);
 });

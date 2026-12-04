@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentArch } from '../../../src/common/platform';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 // Copies the system libwebkitgtk + libgtk into a store dir and checks a fresh
 // process pinned to it dlopens them from the store (resolve -> store -> dlopen).
@@ -38,7 +39,8 @@ describe.skipIf(!isLinux)('pinned engine load (Linux, real WebKitGTK)', () => {
         writeFileSync(join(store, id, 'INSTALLATION_COMPLETE'), `${new Date().toISOString()}\n`);
 
         const probe = join(import.meta.dir, 'fixtures', 'pinned-load-probe.ts');
-        const proc = Bun.spawn(['bun', probe], {
+        const run = await runProbe([process.execPath, probe], {
+          timeoutMs: 20000,
           env: {
             ...process.env,
             BUNMASKA_ENGINES_PATH: store,
@@ -47,16 +49,9 @@ describe.skipIf(!isLinux)('pinned engine load (Linux, real WebKitGTK)', () => {
             // libgtk dependency also resolves from the store.
             LD_LIBRARY_PATH: `${lib}:${process.env['LD_LIBRARY_PATH'] ?? ''}`,
           },
-          stdout: 'pipe',
-          stderr: 'pipe',
         });
-        const out = (await new Response(proc.stdout).text()).trim();
-        const err = await new Response(proc.stderr).text();
-        const code = await proc.exited;
-        if (code !== 0) {
-          throw new Error(`pinned-load probe exited ${code}: ${err}`);
-        }
-        expect(out).toBe('STORE_LOADED');
+        expect(run.code, probeOutput(run)).toBe(0);
+        expect(run.stdout.trim(), probeOutput(run)).toBe('STORE_LOADED');
       } finally {
         rmSync(store, { recursive: true, force: true });
       }

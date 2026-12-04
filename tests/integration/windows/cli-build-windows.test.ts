@@ -14,6 +14,7 @@ import { buildWindowsApp } from '../../../src/cli/build-windows';
 import { currentPlatform } from '../../../src/common/platform';
 import { bundledEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
 import { settled } from '../../helpers/settled';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 // The entry never loads WebKit, so a stand-in engine dir exercises the embed path.
 describe.skipIf(currentPlatform() !== 'windows')('buildWindowsApp (integration)', () => {
@@ -59,11 +60,9 @@ describe.skipIf(currentPlatform() !== 'windows')('buildWindowsApp (integration)'
   });
 
   test('the produced .exe runs and prints its marker', async () => {
-    const proc = Bun.spawn([result.exePath], { stdout: 'pipe', stderr: 'pipe' });
-    const stdout = await new Response(proc.stdout).text();
-    const code = await proc.exited;
-    expect(code).toBe(0);
-    expect(stdout).toContain('BUILD_OK');
+    const probe = await runProbe([result.exePath], { timeoutMs: 25000 });
+    expect(probe.code, probeOutput(probe)).toBe(0);
+    expect(probe.stdout, probeOutput(probe)).toContain('BUILD_OK');
   }, 30000);
 
   test('produces a non-empty .zip (PKZIP magic) named <Name>-windows-x64.zip', () => {

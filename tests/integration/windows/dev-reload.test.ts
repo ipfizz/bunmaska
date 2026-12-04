@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput } from '../../helpers/probe';
 
 /**
  * Windows + engine only. Proves `bunmaska dev`'s live-reload end-to-end: with
@@ -20,7 +21,9 @@ describe.skipIf(!hasEngine)('Windows dev live-reload', () => {
       stdin: 'pipe',
       stdout: 'pipe',
       stderr: 'pipe',
+      timeout: 40000,
     });
+    const stderr = new Response(proc.stderr).text();
 
     const reader = proc.stdout.getReader();
     const decoder = new TextDecoder();
@@ -42,8 +45,8 @@ describe.skipIf(!hasEngine)('Windows dev live-reload', () => {
         break;
       }
     }
-    await proc.exited;
-    expect(out).toContain('DEV_RELOAD_READY');
-    expect(out).toContain('DEV_RELOAD_OK');
+    const probe = { code: await proc.exited, stdout: out, stderr: await stderr };
+    expect(out, probeOutput(probe)).toContain('DEV_RELOAD_READY');
+    expect(out, probeOutput(probe)).toContain('DEV_RELOAD_OK');
   }, 45000);
 });
