@@ -46,7 +46,7 @@ setTimeout(() => n.close(), 5000);
 
 ### Event: 'show'
 
-Emitted synchronously when `show()` is called, unless `failed` fires instead. As in Electron, this can fire multiple times since `show()` can be called repeatedly. It fires even where nothing appears: an un-bundled macOS process, or Linux without libnotify or a notification daemon, so check [`Notification.isSupported()`](#notificationissupported) first. Unlike Electron's, the `show`, `click` and `close` listeners receive no `event` argument.
+Emitted synchronously when `show()` is called, unless `failed` fires instead. As in Electron, this can fire multiple times since `show()` can be called repeatedly. Where nothing can appear (an un-bundled macOS process, or Linux without libnotify), `failed` fires instead; [`Notification.isSupported()`](#notificationissupported) tells you first. Unlike Electron's, the `show`, `click` and `close` listeners receive no `event` argument.
 
 ```ts
 import { Notification } from 'bunmaska';
@@ -76,7 +76,7 @@ n.show();
 
 ### Event: 'failed'
 
-Emitted instead of `show` when the platform refuses to create or show the notification, with Electron's `(event, error)` arguments, where `error` is the reason as a string. `show()` itself never throws. On Windows this happens when there is no notification area to show it in, for example while Explorer is not running yet at login; on Linux when libnotify cannot create one.
+Emitted instead of `show` when the platform refuses to create or show the notification, with Electron's `(event, error)` arguments, where `error` is the reason as a string. `show()` itself never throws. On Windows this happens when there is no notification area to show it in, for example while Explorer is not running yet at login; on Linux when libnotify is missing or cannot create one; on macOS when the process has no app bundle (`bun main.ts` rather than a built app).
 
 ```ts
 import { Notification } from 'bunmaska';
