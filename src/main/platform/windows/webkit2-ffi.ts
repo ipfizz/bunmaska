@@ -143,22 +143,40 @@ export const bundledEngineDir = (
   return exists(join(dir, 'WebKit2.dll')) ? dir : undefined;
 };
 
-/** The engine dir to load: a pin beats a {@link bundledEngineDir}; `undefined` if neither. */
+/**
+ * The engine dir to load (a pin beats a {@link bundledEngineDir}; `undefined` if neither) and the
+ * resolver warnings that still apply. A bundled engine is the build's own pin, embedded, so the
+ * store not holding that pin is no warning there.
+ */
+export const windowsEngine = (
+  resolution: EngineResolution = resolveEngine(),
+  execPath: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+): { readonly dir: string | undefined; readonly warnings: readonly string[] } => {
+  if (resolution.mode === 'pinned') {
+    return { dir: resolution.libDir, warnings: resolution.warnings };
+  }
+  const bundled = bundledEngineDir(execPath, exists);
+  return { dir: bundled, warnings: bundled === undefined ? resolution.warnings : [] };
+};
+
+/** {@link windowsEngine}'s dir. */
 export const resolveWindowsEngineDir = (
   resolution: EngineResolution = resolveEngine(),
   execPath: string = process.execPath,
   exists: (path: string) => boolean = existsSync,
-): string | undefined =>
-  resolution.mode === 'pinned' ? resolution.libDir : bundledEngineDir(execPath, exists);
+): string | undefined => windowsEngine(resolution, execPath, exists).dir;
 
 /** Memoised `WebKit2.dll` symbols; the engine dir goes on the DLL search path for its closure. */
 export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
   const resolution = resolveEngine();
-  // Links a store pin (so prune keeps it) and prints resolver warnings, bundled engine or not.
-  prepareEngineForLoad(resolution, (text) => process.stderr.write(text));
-  const dir = resolveWindowsEngineDir(resolution);
+  const { dir, warnings } = windowsEngine(resolution);
+  // Links a store pin (so prune keeps it) and prints the warnings a bundled engine leaves.
+  prepareEngineForLoad({ ...resolution, warnings: [...warnings] }, (text) =>
+    process.stderr.write(text),
+  );
   if (dir === undefined) {
-    const detail = resolution.warnings.join('; ');
+    const detail = warnings.join('; ');
     throw new FFIError(
       `no WinCairo WebKit engine for this app${detail.length > 0 ? ` (${detail})` : ''}: ` +
         '`bunmaska engine available` lists them, `bunmaska engine install <id>` installs one and ' +

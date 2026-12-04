@@ -4,6 +4,7 @@ import { type ResolveDeps, resolveEngineWith } from '../../../../../src/main/eng
 import {
   bundledEngineDir,
   resolveWindowsEngineDir,
+  windowsEngine,
 } from '../../../../../src/main/platform/windows/webkit2-ffi';
 
 // Windows ships no system WebKit, so every "system" resolution means "no engine" (`undefined`).
@@ -86,5 +87,34 @@ describe('bundledEngineDir', () => {
     const marker = join(webkit, 'WebKit2.dll');
     expect(bundledEngineDir(exe, (p) => p === marker)).toBe(webkit);
     expect(bundledEngineDir(exe, (p) => p === join(webkit, 'other.dll'))).toBeUndefined();
+  });
+});
+
+describe('windowsEngine', () => {
+  const exe = join(APP_DIR, 'My App.exe');
+  const host = { os: 'windows', arch: 'x64' } as const;
+  // The bundled WebKit2.dll exists; the store's installed marker does not.
+  const bundledOnly = (path: string): boolean => path.endsWith('WebKit2.dll');
+  const missingPin = resolveEngineWith({
+    enginesRoot: ROOT,
+    exists: bundledOnly,
+    readBakedId: () => ID,
+    host,
+    env: {},
+  });
+
+  test("an embedded build runs its bundled engine without the store's not-installed warning", () => {
+    expect(missingPin.warnings).toHaveLength(1);
+    expect(windowsEngine(missingPin, exe, bundledOnly)).toEqual({
+      dir: join(APP_DIR, 'webkit'),
+      warnings: [],
+    });
+  });
+
+  test('with nothing bundled, the warning stays and there is no engine', () => {
+    expect(windowsEngine(missingPin, exe, () => false)).toEqual({
+      dir: undefined,
+      warnings: missingPin.warnings,
+    });
   });
 });
