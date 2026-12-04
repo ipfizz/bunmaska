@@ -16,6 +16,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Windows has no system WebKit: its legs run on this hosted engine (the feed's newest WinCairo).
+  WINDOWS_ENGINE_ID: webkit-2-2.53.3-bunmaska1-windows-x64
+
 jobs:
   validate:
     name: validate (${{ matrix.os }})
@@ -51,7 +55,24 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
+        timeout-minutes: 5
         run: bun install --frozen-lockfile
+
+      - name: Restore the Windows engine
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}\engines\${{ env.WINDOWS_ENGINE_ID }}
+          key: engine-${{ env.WINDOWS_ENGINE_ID }}
+
+      # The CLI verifies the feed's Ed25519 signature against the baked key; a cache hit is a no-op.
+      - name: Install the Windows engine
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        env:
+          BUNMASKA_ENGINES_PATH: ${{ runner.temp }}\engines
+        run: bun src/cli/index.ts engine install ${{ env.WINDOWS_ENGINE_ID }}
 
       # WebKitGTK's bubblewrap sandbox and GPU acceleration are unavailable on
       # the headless runner; disable them so the GTK/WebKitGTK tests can run.
@@ -70,9 +91,12 @@ jobs:
         timeout-minutes: 20
         run: bun run validate
 
-      # Scoped to the Windows tests under their own budget leg: the full suite is
-      # not path-portable to Windows. No engine is provisioned, so engine-gated tests skip.
-      - name: Validate (Windows - backend tests + lint + type-check)
+      # The unit tier and the Windows suites (check-test-budget's windows legs), the engine
+      # suites on the hosted engine the test preload pins.
+      - name: Validate (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 20
-        run: bun run validate:windows
+        env:
+          BUNMASKA_TEST_ENGINES_PATH: ${{ runner.temp }}\engines
+          BUNMASKA_TEST_ENGINE_ID: ${{ env.WINDOWS_ENGINE_ID }}
+        run: bun run validate

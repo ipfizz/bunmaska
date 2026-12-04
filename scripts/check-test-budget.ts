@@ -1,7 +1,7 @@
 /**
- * Runs `bun test` for one leg and fails on a failing test or on pass/skip counts
+ * Runs `bun test` for each leg and fails on a failing test or on pass/skip counts
  * outside the leg's budget, so a suite that silently stops registering fails CI.
- * Rules: CONTRIBUTING, "The budget gate". Usage: `bun scripts/check-test-budget.ts [leg]`.
+ * Rules: CONTRIBUTING, "The budget gate". Usage: `bun scripts/check-test-budget.ts [leg...]`.
  */
 import { platform } from 'node:os';
 
@@ -15,21 +15,28 @@ type Leg = {
 type Counts = { readonly pass: number; readonly skip: number; readonly fail: number };
 
 /**
- * Full-suite legs by `os.platform()`, within ~5% of measured CI runs at 9e2e312 (darwin 1901/185,
- * linux 1730/189), plus `windows-scoped`, the suite `validate:windows` runs (231/15).
+ * Host legs by `os.platform()`: the full suite on darwin and linux; on Windows the unit tier and its
+ * own integration suites on the hosted engine (the rest is not path-portable).
  * ponytail: counts only; a per-OS file floor would catch a few files vanishing in the headroom.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
   darwin: { minPass: 1733, maxSkip: 194 },
   linux: { minPass: 1572, maxSkip: 231 },
-  // ponytail: unmeasured; the full suite is not path-portable to Windows yet.
-  win32: { minPass: 1134, maxSkip: 130 },
-  'windows-scoped': {
-    minPass: 210,
-    maxSkip: 16,
-    paths: ['tests/unit/main/platform/windows', 'tests/integration/windows'],
+  'windows-unit': { minPass: 2120, maxSkip: 32, paths: ['tests/unit'] },
+  // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
+  'windows-integration': {
+    minPass: 117,
+    maxSkip: 3,
+    paths: ['tests/integration/windows', 'tests/integration/single-instance-backend.test.ts'],
     timeoutMs: 60000,
   },
+};
+
+/** The legs `bun run validate` checks on each host: what CI's validate job runs there. */
+export const HOST_LEGS: Readonly<Record<string, readonly string[]>> = {
+  darwin: ['darwin'],
+  linux: ['linux'],
+  win32: ['windows-unit', 'windows-integration'],
 };
 
 /** Read bun's summary from its stderr; the last summary line wins, and bun omits `skip` at zero. */
@@ -63,15 +70,8 @@ export const budgetProblems = (leg: Leg, counts: Counts, exitCode: number | null
   return problems;
 };
 
-if (import.meta.main) {
-  const name = process.argv[2] ?? platform();
-  const leg = LEGS[name];
-  if (leg === undefined) {
-    process.stderr.write(
-      `test budget: no leg "${name}" (known: ${Object.keys(LEGS).join(', ')})\n`,
-    );
-    process.exit(1);
-  }
+/** Runs one leg's tests, streaming their output, and reports what breaks its budget. */
+const runLeg = async (name: string, leg: Leg): Promise<string[]> => {
   const timeout = String(leg.timeoutMs ?? 30000);
   const proc = Bun.spawn([process.execPath, 'test', '--timeout', timeout, ...(leg.paths ?? [])], {
     stdout: 'inherit',
@@ -86,11 +86,30 @@ if (import.meta.main) {
   }
   const exitCode = await proc.exited;
   const counts = parseCounts(stderr);
-  const problems = budgetProblems(leg, counts, exitCode);
   process.stdout.write(
     `\ntest budget [${name}]: pass=${counts.pass} skip=${counts.skip} fail=${counts.fail} ` +
       `(min pass ${leg.minPass}, max skip ${leg.maxSkip})\n`,
   );
+  return budgetProblems(leg, counts, exitCode).map((problem) => `[${name}] ${problem}`);
+};
+
+if (import.meta.main) {
+  const names = process.argv.length > 2 ? process.argv.slice(2) : (HOST_LEGS[platform()] ?? []);
+  const legs = names.flatMap((name) => {
+    const leg = LEGS[name];
+    return leg === undefined ? [] : [{ name, leg }];
+  });
+  if (names.length === 0 || legs.length !== names.length) {
+    process.stderr.write(
+      `test budget: no leg for ${JSON.stringify(names.length === 0 ? platform() : names)} ` +
+        `(known: ${Object.keys(LEGS).join(', ')})\n`,
+    );
+    process.exit(1);
+  }
+  const problems: string[] = [];
+  for (const { name, leg } of legs) {
+    problems.push(...(await runLeg(name, leg)));
+  }
   if (problems.length > 0) {
     process.stdout.write(`TEST BUDGET FAILED:\n  - ${problems.join('\n  - ')}\n`);
     process.exit(1);
