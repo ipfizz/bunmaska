@@ -100,3 +100,12 @@ jobs:
           BUNMASKA_TEST_ENGINES_PATH: ${{ runner.temp }}\engines
           BUNMASKA_TEST_ENGINE_ID: ${{ env.WINDOWS_ENGINE_ID }}
         run: bun run validate
+
+      - name: Upload the unit tier's coverage
+        if: matrix.os == 'ubuntu-latest'
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 14

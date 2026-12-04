@@ -7,4 +7,4 @@ preload = ["./tests/helpers/clean-env.ts"]
 coverageSkipTestFiles = true
 # `**/` is required: bun's glob `*` does not cross `/`, so a bare `*-ffi.ts`
 # would match nothing (every FFI file lives under src/main/platform/*/).
-coveragePathIgnorePatterns = ["**/*-ffi.ts"]
+coveragePathIgnorePatterns = ["**/*-ffi.ts", "tests/**", "tools/**", "scripts/**"]
