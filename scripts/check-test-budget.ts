@@ -1,13 +1,17 @@
 /**
- * Runs `bun test` for each leg and fails on a failing test or on pass/skip counts
- * outside the leg's budget, so a suite that silently stops registering fails CI.
+ * Runs `bun test` for each leg and fails on a failing test or on pass/skip/file counts outside the
+ * leg's budget, so a suite that silently stops registering fails CI.
  * Rules: CONTRIBUTING, "The budget gate". Usage: `bun scripts/check-test-budget.ts [leg...]`.
  */
-import { platform } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { platform, tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type Leg = {
   readonly minPass: number;
   readonly maxSkip: number;
+  /** Files that register a test: a suite behind a platform `if` that stops matching is no skip. */
+  readonly minFiles: number;
   readonly paths?: readonly string[];
   readonly timeoutMs?: number;
   /** Each path in a `bun test` of its own: CEF initializes once per process (D048). */
@@ -15,20 +19,21 @@ type Leg = {
 };
 
 type Counts = { readonly pass: number; readonly skip: number; readonly fail: number };
+type Run = Counts & { readonly files: number };
 
 /**
  * Host legs by `os.platform()`: the full suite on darwin and linux; on Windows the unit tier and its
  * own integration suites on the hosted engine (the rest is not path-portable). Then CI-only legs.
- * ponytail: counts only; a per-OS file floor would catch a few files vanishing in the headroom.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 1733, maxSkip: 205 }, // skips the suites macos-cross runs
-  linux: { minPass: 1572, maxSkip: 231 },
-  'windows-unit': { minPass: 2120, maxSkip: 32, paths: ['tests/unit'] },
+  darwin: { minPass: 1733, maxSkip: 205, minFiles: 322 }, // skips the suites macos-cross runs
+  linux: { minPass: 1572, maxSkip: 231, minFiles: 277 },
+  'windows-unit': { minPass: 2120, maxSkip: 32, minFiles: 195, paths: ['tests/unit'] },
   // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
   'windows-integration': {
     minPass: 117,
     maxSkip: 3,
+    minFiles: 30,
     paths: ['tests/integration/windows', 'tests/integration/single-instance-backend.test.ts'],
     timeoutMs: 60000,
   },
@@ -36,6 +41,7 @@ export const LEGS: Readonly<Record<string, Leg>> = {
   'macos-cross': {
     minPass: 10,
     maxSkip: 0,
+    minFiles: 2,
     paths: [
       'tests/integration/cli-build-linux.test.ts',
       'tests/integration/macos/cli-build-windows-cross.test.ts',
@@ -47,6 +53,7 @@ export const LEGS: Readonly<Record<string, Leg>> = {
   'macos-blink': {
     minPass: 32,
     maxSkip: 0,
+    minFiles: 12,
     paths: [
       'navigation-e2e',
       'window-open-e2e',
@@ -86,9 +93,13 @@ export const parseCounts = (stderr: string): Counts => {
   };
 };
 
+/** Files a bun junit report lists: bun writes a file's suites only when it registered a test. */
+export const countJunitFiles = (xml: string): number =>
+  new Set([...xml.matchAll(/<testsuite\b[^>]*?\sfile="([^"]*)"/g)].map((match) => match[1])).size;
+
 /** Why a run breaks `leg`'s budget; empty when it holds. */
-export const budgetProblems = (leg: Leg, counts: Counts, exitCode: number | null): string[] => {
-  const { pass, skip, fail } = counts;
+export const budgetProblems = (leg: Leg, run: Run, exitCode: number | null): string[] => {
+  const { pass, skip, fail, files } = run;
   const problems: string[] = [];
   if (exitCode !== 0) problems.push(`the test run exited ${exitCode}`);
   if (Number.isNaN(pass) || Number.isNaN(fail)) {
@@ -101,18 +112,32 @@ export const budgetProblems = (leg: Leg, counts: Counts, exitCode: number | null
   if (skip > leg.maxSkip) {
     problems.push(`${skip} tests skipped (> ${leg.maxSkip}) - did a suite get gated off?`);
   }
+  if (files < leg.minFiles) {
+    problems.push(
+      `only ${files} test files registered a test (< ${leg.minFiles}) - did a platform gate stop matching?`,
+    );
+  }
   return problems;
 };
 
-/** One `bun test` run, its output streamed through, and the summary it ended with. */
+/** One `bun test` run, its output streamed through, and the summary and junit report it ended with. */
 const runTests = async (
   timeout: string,
   paths: readonly string[],
-): Promise<{ counts: Counts; exitCode: number | null }> => {
-  const proc = Bun.spawn([process.execPath, 'test', '--timeout', timeout, ...paths], {
-    stdout: 'inherit',
-    stderr: 'pipe',
-  });
+  junitPath: string,
+): Promise<{ run: Run; exitCode: number | null }> => {
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      'test',
+      '--timeout',
+      timeout,
+      '--reporter=junit',
+      `--reporter-outfile=${junitPath}`,
+      ...paths,
+    ],
+    { stdout: 'inherit', stderr: 'pipe' },
+  );
   // Streamed, not buffered: a CI timeout on a hung test must still show how far the run got.
   let stderr = '';
   const decoder = new TextDecoder();
@@ -121,29 +146,43 @@ const runTests = async (
     stderr += decoder.decode(chunk, { stream: true });
   }
   const exitCode = await proc.exited;
-  return { counts: parseCounts(stderr), exitCode };
+  let junit = '';
+  try {
+    junit = readFileSync(junitPath, 'utf8');
+  } catch {
+    // A run that died before its report counts no files; its exit code is reported too.
+  }
+  return { run: { ...parseCounts(stderr), files: countJunitFiles(junit) }, exitCode };
 };
 
 /** Runs one leg's tests and reports what breaks its budget. */
 const runLeg = async (name: string, leg: Leg): Promise<string[]> => {
   const timeout = String(leg.timeoutMs ?? 30000);
   const paths = leg.paths ?? [];
-  let counts: Counts = { pass: 0, skip: 0, fail: 0 };
+  const reports = mkdtempSync(join(tmpdir(), 'bunmaska-budget-'));
+  let total: Run = { pass: 0, skip: 0, fail: 0, files: 0 };
   let exitCode: number | null = 0;
-  for (const batch of leg.processPerPath === true ? paths.map((path) => [path]) : [paths]) {
-    const run = await runTests(timeout, batch);
-    counts = {
-      pass: counts.pass + run.counts.pass,
-      skip: counts.skip + run.counts.skip,
-      fail: counts.fail + run.counts.fail,
-    };
-    exitCode = exitCode === 0 ? run.exitCode : exitCode;
+  try {
+    const batches = leg.processPerPath === true ? paths.map((path) => [path]) : [paths];
+    for (const [index, batch] of batches.entries()) {
+      const { run, exitCode: code } = await runTests(timeout, batch, join(reports, `${index}.xml`));
+      total = {
+        pass: total.pass + run.pass,
+        skip: total.skip + run.skip,
+        fail: total.fail + run.fail,
+        files: total.files + run.files,
+      };
+      exitCode = exitCode === 0 ? code : exitCode;
+    }
+  } finally {
+    rmSync(reports, { recursive: true, force: true });
   }
   process.stdout.write(
-    `\ntest budget [${name}]: pass=${counts.pass} skip=${counts.skip} fail=${counts.fail} ` +
-      `(min pass ${leg.minPass}, max skip ${leg.maxSkip})\n`,
+    `\ntest budget [${name}]: pass=${total.pass} skip=${total.skip} fail=${total.fail} ` +
+      `files=${total.files} (min pass ${leg.minPass}, max skip ${leg.maxSkip}, ` +
+      `min files ${leg.minFiles})\n`,
   );
-  return budgetProblems(leg, counts, exitCode).map((problem) => `[${name}] ${problem}`);
+  return budgetProblems(leg, total, exitCode).map((problem) => `[${name}] ${problem}`);
 };
 
 if (import.meta.main) {
