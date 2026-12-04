@@ -1,5 +1,5 @@
-import { FFIType, JSCallback, type Pointer, toArrayBuffer } from 'bun:ffi';
-import { createLogger } from '../../../common/logger';
+import { FFIType, type Pointer, toArrayBuffer } from 'bun:ffi';
+import { uiCallback } from './cef-callback';
 import {
   allocImmortal,
   BROWSER,
@@ -15,14 +15,11 @@ import {
   REQUEST_HANDLER,
   readCefString,
   release,
-  retainForever,
   SIZE,
   setPtr,
   toAddress,
 } from './cef-ffi';
 import { cefGlue } from './cef-glue';
-
-const log = createLogger('cef-client');
 
 /** What one browser's owner wants to hear. Every callback runs on the UI (= Bun main) thread. */
 export type BrowserListener = {
@@ -66,29 +63,6 @@ const isMainFrame = (frame: number): boolean => {
   const main = Number(callMethod(frame, FRAME.isMain, [], FFIType.i32)) === 1;
   release(frame);
   return main;
-};
-
-/** A UI-thread JSCallback that never lets a JS exception unwind into CEF. */
-const uiCallback = (
-  name: string,
-  args: readonly FFIType[],
-  returns: FFIType,
-  body: (...values: number[]) => number | undefined,
-): number => {
-  const fallback = returns === FFIType.void ? undefined : 0;
-  const callback = new JSCallback(
-    (...raw: unknown[]) => {
-      try {
-        return body(...raw.map(toAddress)) ?? fallback;
-      } catch (error) {
-        log.error(`${name} threw`, error);
-        return fallback;
-      }
-    },
-    { args: [...args], returns },
-  );
-  retainForever(callback);
-  return toAddress(callback.ptr);
 };
 
 const P = FFIType.ptr;

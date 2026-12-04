@@ -1,10 +1,11 @@
-import { FFIType, JSCallback, ptr } from 'bun:ffi';
+import { FFIType, ptr } from 'bun:ffi';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BunmaskaError } from '../../../common/errors';
 import { cstr } from '../cstr';
 import type { Handle } from '../macos/objc';
+import { uiCallback } from './cef-callback';
 import { sharedClient } from './cef-client';
 import {
   APP,
@@ -20,7 +21,6 @@ import {
   RUNTIME_STYLE_ALLOY,
   readCefString,
   release,
-  retainForever,
   SETTINGS,
   SIZE,
   setPtr,
@@ -122,53 +122,55 @@ export const initializeCef = (options: CefInitOptions): void => {
   }
 
   let contextInitialized = false;
-  const onContextInitialized = new JSCallback(
-    () => {
-      contextInitialized = true;
-      // Chrome's default "automatic" secure DNS upgrades lookups to the system resolver's
-      // DoH endpoint and probes it; plain system DNS like any other app instead.
-      setGlobalPreference('dns_over_https.mode', 'off');
-    },
-    { args: [FFIType.ptr], returns: FFIType.void },
-  );
-  retainForever(onContextInitialized);
+  const P = FFIType.ptr;
   const handler = allocImmortal(SIZE.browserProcessHandler);
   glue.initBase(handler.at, SIZE.browserProcessHandler);
   setPtr(
     handler.buf,
     BROWSER_PROCESS_HANDLER.onContextInitialized,
-    toAddress(onContextInitialized.ptr),
+    uiCallback('on_context_initialized', [P], FFIType.void, () => {
+      contextInitialized = true;
+      // Chrome's default "automatic" secure DNS upgrades lookups to the system resolver's
+      // DoH endpoint and probes it; plain system DNS like any other app instead.
+      setGlobalPreference('dns_over_https.mode', 'off');
+      return undefined;
+    }),
   );
   setPtr(handler.buf, BROWSER_PROCESS_HANDLER.onScheduleMessagePumpWork, glue.scheduleFn());
   // Another process launched on this profile: unhandled (0 or NULL), Chrome opens its own
-  // tabbed browser window here, outside every bunmaska policy. UI thread.
-  const onRelaunch = new JSCallback(
-    (_self: unknown, commandLine: unknown) => {
-      release(toAddress(commandLine));
-      return 1;
-    },
-    { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
-  );
-  retainForever(onRelaunch);
+  // tabbed browser window here, outside every bunmaska policy, so even a throw answers 1.
   setPtr(
     handler.buf,
     BROWSER_PROCESS_HANDLER.onAlreadyRunningAppRelaunch,
-    toAddress(onRelaunch.ptr),
+    uiCallback(
+      'on_already_running_app_relaunch',
+      [P, P, P],
+      FFIType.i32,
+      (_self, commandLine) => {
+        release(commandLine);
+        return 1;
+      },
+      1,
+    ),
   );
-
-  const onCommandLine = new JSCallback(
-    (_self: unknown, processType: unknown, commandLine: unknown) => {
-      if (readCefString(toAddress(processType)) === '') {
-        appendChromiumSwitches(toAddress(commandLine), profile);
+  const onCommandLine = uiCallback(
+    'on_before_command_line_processing',
+    [P, P, P],
+    FFIType.void,
+    (_self, processType, commandLine) => {
+      try {
+        if (readCefString(processType) === '') {
+          appendChromiumSwitches(commandLine, profile);
+        }
+      } finally {
+        release(commandLine);
       }
-      release(toAddress(commandLine));
+      return undefined;
     },
-    { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
   );
-  retainForever(onCommandLine);
   const app = allocImmortal(SIZE.app + 8);
   glue.initBase(app.at, SIZE.app);
-  setPtr(app.buf, APP.onBeforeCommandLineProcessing, toAddress(onCommandLine.ptr));
+  setPtr(app.buf, APP.onBeforeCommandLineProcessing, onCommandLine);
   setPtr(app.buf, APP.getBrowserProcessHandler, glue.slotGetter(0));
   setPtr(app.buf, SIZE.app, handler.at);
 

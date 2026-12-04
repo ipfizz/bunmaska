@@ -69,12 +69,13 @@ export const appendChromiumSwitches = (commandLine: number, profile: string): vo
   if (cefDisabled !== 0) {
     cefLibrary().symbols.cef_string_userfree_utf16_free(cefDisabled as Pointer);
   }
-  // The on-device AI model manifest registers with the component updater and downloads on
-  // every launch, --disable-component-update or not; an empty local override skips it.
-  const manifest = join(profile, 'bunmaska-model-manifest.json');
-  writeFileSync(manifest, '{}');
-  append('optimization-guide-manifest-override', manifest);
   // Chrome POSTs accounts.google.com/ListAccounts at every launch and no switch, feature or
   // pref stops it (CEF issue #4276); an unresolvable URL fails it before any DNS or socket.
   append('gaia-config-contents', '{"urls":{"list_accounts_url":{"url":"data:,"}}}');
+  // The on-device AI model manifest registers with the component updater and downloads on
+  // every launch, --disable-component-update or not; an empty local override skips it. Last:
+  // the only step that can throw (an unwritable profile) must not cost the switches above.
+  const manifest = join(profile, 'bunmaska-model-manifest.json');
+  writeFileSync(manifest, '{}');
+  append('optimization-guide-manifest-override', manifest);
 };
