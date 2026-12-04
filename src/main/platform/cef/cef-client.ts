@@ -38,7 +38,6 @@ export type PopupRequest = {
 /** What one browser's owner wants to hear. Every callback runs on the UI (= Bun main) thread. */
 export type BrowserListener = {
   readonly onLoadingStateChange: (isLoading: boolean) => void;
-  readonly onMainFrameLoadEnd: (httpStatus: number) => void;
   readonly onMainFrameLoadError: (code: number, text: string, url: string) => void;
   readonly onTitleChange: (title: string) => void;
   /** The page asks for a window; `true` allows it, once `windowInfo` hosts the popup. */
@@ -166,23 +165,6 @@ const buildClient = (): Pointer => {
       FFIType.void,
       (_self, browser, isLoading) => {
         listenerFor(browser)?.onLoadingStateChange(isLoading === 1);
-        return undefined;
-      },
-    ),
-  );
-  setPtr(
-    load.buf,
-    LOAD.onLoadEnd,
-    uiCallback(
-      'on_load_end',
-      [P, P, P, FFIType.i32],
-      FFIType.void,
-      (_self, browser, frame, status) => {
-        const main = isMainFrame(frame);
-        const listener = listenerFor(browser);
-        if (main) {
-          listener?.onMainFrameLoadEnd(status);
-        }
         return undefined;
       },
     ),

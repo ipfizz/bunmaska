@@ -92,7 +92,6 @@ export class CefWebContents implements NativeWebContents {
           this.#page.boot();
         }
       },
-      onMainFrameLoadEnd: () => undefined,
       onMainFrameLoadError: (code, text, url) => this.#page.loadFailed(code, text, url),
       onTitleChange: (title) => this.#page.titleChanged(title),
       // A popup may load what its opener may: it inherits a sandbox: false.

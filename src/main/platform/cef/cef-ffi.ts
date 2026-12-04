@@ -32,11 +32,9 @@ export const SETTINGS = {
   browserSubprocessPath: 16,
   frameworkDirPath: 40,
   mainBundlePath: 64,
-  multiThreadedMessageLoop: 88,
   externalMessagePump: 92,
   cachePath: 104,
   rootCachePath: 128,
-  persistSessionCookies: 152,
   logSeverity: 256,
 } as const;
 
@@ -83,10 +81,10 @@ export const POPUP_FEATURES = {
   height: 32,
   heightSet: 36,
 } as const;
-export const LOAD = { onLoadingStateChange: 40, onLoadEnd: 56, onLoadError: 64 } as const;
-export const DISPLAY = { onAddressChange: 40, onTitleChange: 48 } as const;
+export const LOAD = { onLoadingStateChange: 40, onLoadError: 64 } as const;
+export const DISPLAY = { onTitleChange: 48 } as const;
 // Offsets from include/cef_request_handler.h and cef_request.h at branch 8037 (API 15400): the C
-// structs list the C++ virtual methods in order after the 40-byte base. Unverified at runtime.
+// structs list the C++ virtual methods in order after the 40-byte base.
 export const REQUEST_HANDLER = { onBeforeBrowse: 40 } as const;
 export const REQUEST = { getUrl: 48, getTransitionType: 200 } as const;
 /** `cef_transition_type_t`: the source in the low byte, qualifier flags above it. */
@@ -153,7 +151,7 @@ export type CefLibrary = ReturnType<typeof openCef>;
 
 let library: CefLibrary | undefined;
 
-/** Open libcef once per process; a second call must name the same path. */
+/** Open libcef once per process; a later call gets that library, whatever path it names. */
 export const loadCef = (path: string): CefLibrary => {
   library ??= openCef(path);
   return library;
