@@ -74,8 +74,17 @@ describe('withLock', () => {
     const procs = Array.from({ length: 4 }, () =>
       Bun.spawn([process.execPath, '-e', worker], { stdout: 'pipe', stderr: 'pipe' }),
     );
-    const outs = await Promise.all(procs.map((p) => new Response(p.stdout).text()));
-    expect(outs.map((o) => o.trim())).toEqual(['0', '0', '0', '0']);
+    // Each worker's error count, then the errors themselves, so a failure says what went wrong.
+    const outs = await Promise.all(
+      procs.map(async (p) => {
+        const [out, err] = await Promise.all([
+          new Response(p.stdout).text(),
+          new Response(p.stderr).text(),
+        ]);
+        return `${out}${err}`.trim();
+      }),
+    );
+    expect(outs).toEqual(['0', '0', '0', '0']);
   }, 15000);
 
   test('serializes concurrent critical sections', async () => {

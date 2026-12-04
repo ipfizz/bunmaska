@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BunmaskaError } from './errors';
+import { currentPlatform } from './platform';
 
 export const LOCK_FILE = '__dirlock';
 const STALE_LOCK_MS = 30_000;
@@ -13,6 +14,18 @@ export const lockPath = (root: string): string => join(root, LOCK_FILE);
 
 export const errorCode = (error: unknown): string | undefined =>
   (error as NodeJS.ErrnoException).code;
+
+/**
+ * Another process holds, creates or deletes the lock. On Windows a deleted file lingers until its
+ * last handle closes, and touching it fails with EPERM/EACCES/EBUSY (4 workers racing saw 1-4 each).
+ */
+const isContended = (error: unknown): boolean => {
+  const code = errorCode(error);
+  return (
+    code === 'EEXIST' ||
+    (currentPlatform() === 'windows' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'))
+  );
+};
 
 const isAlive = (pid: number): boolean => {
   try {
@@ -62,7 +75,7 @@ export const withLock = async <T>(root: string, fn: () => Promise<T>): Promise<T
       writeFileSync(lock, pid, { flag: 'wx' });
       break;
     } catch (error) {
-      if (errorCode(error) !== 'EEXIST') {
+      if (!isContended(error)) {
         throw error;
       }
     }
@@ -75,7 +88,9 @@ export const withLock = async <T>(root: string, fn: () => Promise<T>): Promise<T
       if (errorCode(error) === 'ENOENT') {
         continue; // released between our attempt and the check
       }
-      throw error;
+      if (!isContended(error)) {
+        throw error;
+      }
     }
     if (Date.now() > deadline) {
       throw new BunmaskaError(`engine store: timed out acquiring lock at ${lock}`, {
