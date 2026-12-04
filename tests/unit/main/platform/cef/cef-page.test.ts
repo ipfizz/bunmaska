@@ -12,7 +12,13 @@ type Sent = {
 const MAIN = 'MAIN-FRAME';
 
 /** A page over a fake DevTools channel that answers every call, as CEF's would. */
-const harness = (options: { readonly preloadScript?: string } = {}) => {
+const harness = (
+  options: {
+    readonly preloadScript?: string;
+    readonly boot?: boolean;
+    readonly popup?: boolean;
+  } = {},
+) => {
   const sent: Sent[] = [];
   const answers: Record<string, unknown> = {
     'Page.getFrameTree': { frameTree: { frame: { id: MAIN, url: 'about:blank' } } },
@@ -25,14 +31,26 @@ const harness = (options: { readonly preloadScript?: string } = {}) => {
     );
     return true;
   });
-  const page = new CefPage(session, { width: 1, height: 1, title: '', show: false, ...options });
+  const page = new CefPage(
+    session,
+    {
+      width: 1,
+      height: 1,
+      title: '',
+      show: false,
+      ...(options.preloadScript !== undefined ? { preloadScript: options.preloadScript } : {}),
+    },
+    { popup: options.popup === true },
+  );
+  if (options.boot !== false) {
+    page.boot();
+  }
   const events: NativeNavigationEvent[] = [];
   page.onNavigation((event) => events.push(event));
   const fire = (method: string, params: Record<string, unknown>): void =>
     session.receive(JSON.stringify({ method, params }));
-  const settled = async (): Promise<void> => {
-    await page.call('Runtime.enable');
-  };
+  /** Every call sent so far has been answered. */
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
   const methods = (): string[] => sent.map((message) => message.method);
   return { page, sent, events, fire, settled, methods };
 };
@@ -81,5 +99,67 @@ describe('CefPage', () => {
     expect(dispatches.length).toBe(1);
     expect(dispatches[0]?.params['contextId']).toBe(5);
     expect(String(dispatches[0]?.params['expression'])).toContain('_dispatch');
+  });
+
+  test('reports nothing from the bootstrap about:blank and navigates only once it has loaded', async () => {
+    const { page, events, methods, settled } = harness({ boot: false });
+    page.loadURL('file:///app/index.html');
+    page.titleChanged('about:blank');
+    await settled();
+    expect(methods()).toEqual([]);
+    page.boot();
+    await settled();
+    expect(methods().at(-1)).toBe('Page.navigate');
+    expect(methods()).toContain('Page.addScriptToEvaluateOnNewDocument');
+    expect(events).toEqual([]);
+    expect(page.getTitle()).toBe('');
+  });
+
+  test("the app's first page drops the bootstrap entry, so the page cannot go back to it", async () => {
+    const { page, fire, methods, settled } = harness();
+    page.loadURL('file:///app/a.html');
+    await settled();
+    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/a.html' } });
+    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/b.html' } });
+    await settled();
+    expect(methods().filter((m) => m === 'Page.resetNavigationHistory')).toEqual([
+      'Page.resetNavigationHistory',
+    ]);
+  });
+
+  test('a popup has no bootstrap entry to drop', async () => {
+    const { fire, methods, settled } = harness({ popup: true });
+    await settled();
+    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'https://idp.example/login' } });
+    await settled();
+    expect(methods()).not.toContain('Page.resetNavigationHistory');
+  });
+
+  test("CEF's late title for the bootstrap is dropped; the app's page reports its own", async () => {
+    const { page, events, fire, settled } = harness();
+    page.titleChanged('about:blank');
+    page.loadURL('file:///app/a.html');
+    await settled();
+    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/a.html' } });
+    page.titleChanged('A');
+    expect(events.filter((e) => e.type === 'page-title-updated')).toEqual([
+      { type: 'page-title-updated', title: 'A' },
+    ]);
+    expect(page.getTitle()).toBe('A');
+  });
+
+  test("a load that fails before the app's page commits is still reported", async () => {
+    const { page, events, settled } = harness();
+    page.loadURL('http://127.0.0.1:1/');
+    await settled();
+    page.loadFailed(-102, 'net::ERR_CONNECTION_REFUSED', 'http://127.0.0.1:1/');
+    expect(events).toEqual([
+      {
+        type: 'did-fail-load',
+        errorCode: -102,
+        errorDescription: 'net::ERR_CONNECTION_REFUSED',
+        url: 'http://127.0.0.1:1/',
+      },
+    ]);
   });
 });

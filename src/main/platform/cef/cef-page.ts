@@ -56,30 +56,53 @@ export class CefPage {
   #mainIsolatedContext = 0;
   #title = '';
   #url = '';
-  #navigated = false;
+  #booted = false;
+  #arm: () => void = () => undefined;
+  /** The bootstrap about:blank is shown, and history entry 0, until the app's first page commits. */
+  #onBootstrap: boolean;
 
-  constructor(session: CdpSession, options: NativeWindowOptions) {
+  /** A popup's browser starts on its own page, with no bootstrap document before it. */
+  constructor(
+    session: CdpSession,
+    options: NativeWindowOptions,
+    role: { readonly popup?: boolean } = {},
+  ) {
     this.#session = session;
+    this.#onBootstrap = role.popup !== true;
     this.#listen();
     const sources = documentSources(options);
-    this.#ready = Promise.all([
-      session.call('Runtime.enable'),
-      session.call('Page.enable'),
-      session.call('Runtime.addBinding', {
-        name: BINDING,
-        executionContextName: PRELOAD_WORLD_NAME,
-      }),
-      session.call('Page.addScriptToEvaluateOnNewDocument', {
-        source: sources.isolated,
-        worldName: PRELOAD_WORLD_NAME,
-      }),
-      session.call('Page.addScriptToEvaluateOnNewDocument', { source: sources.page }),
-      session.call('Page.getFrameTree').then((tree) => {
-        const frame = (tree['frameTree'] as { frame?: { id?: unknown } } | undefined)?.frame;
-        this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
-      }),
-    ]).then(() => undefined);
+    this.#ready = new Promise<void>((resolve) => {
+      this.#arm = resolve;
+    }).then(() =>
+      Promise.all([
+        session.call('Runtime.enable'),
+        session.call('Page.enable'),
+        session.call('Runtime.addBinding', {
+          name: BINDING,
+          executionContextName: PRELOAD_WORLD_NAME,
+        }),
+        session.call('Page.addScriptToEvaluateOnNewDocument', {
+          source: sources.isolated,
+          worldName: PRELOAD_WORLD_NAME,
+        }),
+        session.call('Page.addScriptToEvaluateOnNewDocument', { source: sources.page }),
+        session.call('Page.getFrameTree').then((tree) => {
+          const frame = (tree['frameTree'] as { frame?: { id?: unknown } } | undefined)?.frame;
+          this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
+        }),
+      ]).then(() => undefined),
+    );
     this.#ready.catch((error: unknown) => log.error('DevTools setup failed', error));
+  }
+
+  /**
+   * The browser's own first document (D048's about:blank, which arms nothing) stopped loading:
+   * arm the session now, so none of that document's events, scripts or IPC pass for the app's
+   * page, and send the loads waiting for it. Idempotent.
+   */
+  boot(): void {
+    this.#booted = true;
+    this.#arm();
   }
 
   #listen(): void {
@@ -96,6 +119,11 @@ export class CefPage {
       if (frame !== undefined && frame.parentId === undefined) {
         this.#url = `${String(frame.url ?? '')}${String(frame.urlFragment ?? '')}`;
         this.#emit({ type: 'did-navigate' });
+        // Else canGoBack() is true on the first page, and goBack() shows the blank bootstrap.
+        if (this.#onBootstrap) {
+          this.#onBootstrap = false;
+          this.#fireAndForget('Page.resetNavigationHistory', {});
+        }
       }
     });
     this.#session.on('Page.navigatedWithinDocument', (p) => {
@@ -138,7 +166,7 @@ export class CefPage {
 
   /** Will-navigate's say over a main-frame navigation; history steps and the app's loads go ahead. */
   allowsMainFrameNavigation(url: string, transition: number): boolean {
-    if (!this.#navigated) {
+    if (!this.#booted) {
       return true;
     }
     const history =
@@ -151,22 +179,23 @@ export class CefPage {
     return true;
   }
 
-  /** CEF's title callback; '' is a page with no title. */
+  /** CEF's title callback; '' is a page with no title. CEF reports the bootstrap's late. */
   titleChanged(title: string): void {
-    this.#title = title;
-    this.#emit({ type: 'page-title-updated', title });
+    if (!this.#onBootstrap) {
+      this.#title = title;
+      this.#emit({ type: 'page-title-updated', title });
+    }
   }
 
   /** CEF's main-frame load error. */
   loadFailed(errorCode: number, errorDescription: string, url: string): void {
-    this.#emit({ type: 'did-fail-load', errorCode, errorDescription, url });
+    if (this.#booted) {
+      this.#emit({ type: 'did-fail-load', errorCode, errorDescription, url });
+    }
   }
 
-  /** Nothing before the app's first load (the internal about:blank) is reported. */
   #emit(event: NativeNavigationEvent): void {
-    if (this.#navigated) {
-      this.#navigationListeners.emit(event);
-    }
+    this.#navigationListeners.emit(event);
   }
 
   /** A DevTools call once the session is set up. */
@@ -180,7 +209,6 @@ export class CefPage {
 
   loadURL(url: string): void {
     this.#appNavigations.expect(url);
-    this.#navigated = true;
     this.#fireAndForget('Page.navigate', { url });
   }
 

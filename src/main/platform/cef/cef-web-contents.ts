@@ -63,7 +63,11 @@ export class CefWebContents implements NativeWebContents {
     });
     const id = Number(callMethod(browser, BROWSER.getIdentifier, [], FFIType.i32));
     registerBrowser(id, {
-      onLoadingStateChange: () => undefined,
+      onLoadingStateChange: (isLoading) => {
+        if (!isLoading) {
+          this.#page.boot();
+        }
+      },
       onMainFrameLoadEnd: () => undefined,
       onMainFrameLoadError: (code, text, url) => this.#page.loadFailed(code, text, url),
       onTitleChange: (title) => this.#page.titleChanged(title),

@@ -86,6 +86,18 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
       }
     }, 20000);
 
+    test('the first page a window loads has nothing to go back to', async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      try {
+        await win.loadFile(page('a.html'));
+        expect(win.webContents.canGoBack()).toBe(false);
+        await win.loadFile(page('b.html'));
+        expect(win.webContents.canGoBack()).toBe(true);
+      } finally {
+        win.close();
+      }
+    }, 20000);
+
     test("an IPC event names its sender frame, read from the sending page's location", async () => {
       ipcMain.handle('nav:who', (event) => ({
         type: event.type,
