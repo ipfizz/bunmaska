@@ -19,6 +19,11 @@ export type WebPreferences = {
   readonly preload?: string;
   /** `false` keeps the inspector shut: `webContents.openDevTools()` does nothing. Defaults to `true`. */
   readonly devTools?: boolean;
+  /**
+   * WebKit ignores it. The Blink engine has no renderer sandbox, so it loads remote http(s) pages
+   * only in a window that turns the sandbox off with `false`, Electron's opt-out.
+   */
+  readonly sandbox?: boolean;
 } & IgnoredWebPreferences;
 
 /** Electron's keys Bunmaska ignores, typed so Electron code compiles: WebKit decides these. */
@@ -27,7 +32,6 @@ type IgnoredWebPreferences = {
   readonly nodeIntegration?: boolean;
   readonly nodeIntegrationInWorker?: boolean;
   readonly nodeIntegrationInSubFrames?: boolean;
-  readonly sandbox?: boolean;
   readonly session?: Session;
   /** Only `''`, the default session: Bunmaska has one, so a named partition throws. */
   readonly partition?: string;
@@ -150,6 +154,7 @@ export const nativeWindowOptions = (options: BrowserWindowOptions): NativeWindow
     ...(options.frame !== undefined ? { frame: options.frame } : {}),
     ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
     ...(options.useContentSize === true ? { useContentSize: true } : {}),
+    ...(options.webPreferences?.sandbox === false ? { sandbox: false } : {}),
   };
 };
 

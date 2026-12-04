@@ -2,34 +2,14 @@ import { createLogger } from '../../../common/logger';
 import type { NativeInputEvent, NativeNavigationEvent, NativeWindowOptions } from '../native';
 import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
 import { dispatchScript, PRELOAD_WORLD_NAME } from '../web-scripts';
-import type { CdpParams, CdpSession } from './cef-devtools';
+import { type CdpParams, type CdpSession, jsonResult, type RemoteObject } from './cef-devtools';
 import { TRANSITION } from './cef-ffi';
 import { toCdpInput } from './cef-input';
 import { BridgeContexts } from './cef-bridge';
+import { ERR_BLOCKED_BY_CLIENT, mayLoad, REMOTE_REFUSED } from './cef-content-policy';
 import { BINDING, CLOSE_BINDING, documentScripts } from './cef-page-scripts';
 
 const log = createLogger('cef-web-contents');
-
-type RemoteObject = {
-  readonly type?: string;
-  readonly value?: unknown;
-  readonly unserializableValue?: string;
-};
-
-/**
- * A by-value result as the seam's JSON copy has it: CDP sends NaN, the infinities, -0 and BigInt
- * as `unserializableValue` and no `value`, which read as undefined.
- */
-const jsonResult = (result: RemoteObject | undefined): unknown => {
-  const unserializable = result?.unserializableValue;
-  if (unserializable === undefined) {
-    return result?.value;
-  }
-  if (result?.type === 'bigint') {
-    throw new Error('result is not JSON-serializable: Do not know how to serialize a BigInt');
-  }
-  return unserializable === '-0' ? 0 : null;
-};
 
 /**
  * A CEF browser's page as its DevTools session sees it: the main frame's navigation events, the
@@ -74,6 +54,9 @@ export class CefPage {
   /** It is still history entry 0, until that page loads. */
   #bootstrapEntry = false;
 
+  /** Electron's `webPreferences.sandbox: false`: Blink may load remote http(s) content. */
+  readonly remoteAllowed: boolean;
+
   /** A popup's browser starts on its own page, with no bootstrap document before it. */
   constructor(
     session: CdpSession,
@@ -81,6 +64,7 @@ export class CefPage {
     role: { readonly popup?: boolean } = {},
   ) {
     this.#session = session;
+    this.remoteAllowed = options.sandbox === false;
     this.#onBootstrap = role.popup !== true;
     this.#listen();
     const scripts = documentScripts(options);
@@ -179,8 +163,16 @@ export class CefPage {
     this.#contexts.nameMainFrame(typeof frame?.id === 'string' ? frame.id : '');
   }
 
+  /** CEF's on_before_browse, for every frame and redirect; `false` cancels the navigation. */
+  allowsNavigation(url: string, isMainFrame: boolean, transition: number, isRedirect: boolean) {
+    if (!this.mayLoad(url)) {
+      return false;
+    }
+    return !isMainFrame || isRedirect || this.#allowsMainFrameNavigation(url, transition);
+  }
+
   /** Will-navigate's say over a main-frame navigation; history steps and the app's loads go ahead. */
-  allowsMainFrameNavigation(url: string, transition: number): boolean {
+  #allowsMainFrameNavigation(url: string, transition: number): boolean {
     if (!this.#booted) {
       return true;
     }
@@ -222,7 +214,23 @@ export class CefPage {
     this.call(method, params).catch((error: unknown) => log.warn(`${method} failed`, error));
   }
 
+  /** Whether this window may load `url` (remote http(s) only with its sandbox off). */
+  mayLoad(url: string): boolean {
+    return mayLoad(url, this.remoteAllowed);
+  }
+
   loadURL(url: string): void {
+    if (!this.mayLoad(url)) {
+      const event = {
+        type: 'did-fail-load',
+        errorCode: ERR_BLOCKED_BY_CLIENT,
+        errorDescription: REMOTE_REFUSED,
+        url,
+      } as const;
+      // A failure reported later, as any load's: the app's load promise exists by then.
+      queueMicrotask(() => this.#emit(event));
+      return;
+    }
     this.#appNavigations.expect(url);
     this.#fireAndForget('Page.navigate', { url });
   }

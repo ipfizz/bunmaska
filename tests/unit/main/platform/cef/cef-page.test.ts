@@ -20,6 +20,7 @@ const harness = (
     readonly answers?: Record<string, unknown>;
     /** Leave Page.getFrameTree unanswered until `answerFrameTree()`. */
     readonly holdFrameTree?: boolean;
+    readonly sandbox?: boolean;
   } = {},
 ) => {
   const sent: Sent[] = [];
@@ -48,6 +49,7 @@ const harness = (
       title: '',
       show: false,
       ...(options.preloadScript !== undefined ? { preloadScript: options.preloadScript } : {}),
+      ...(options.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
     },
     { popup: options.popup === true },
   );
@@ -337,5 +339,36 @@ describe('CefPage', () => {
     });
     await settled();
     expect(page.getURL()).toBe('http://h/popup');
+  });
+
+  test('the app loads remote http(s) pages only with the sandbox off, and loopback ones always', async () => {
+    const { page, events, methods, settled } = harness();
+    page.loadURL('https://example.com/');
+    page.loadURL('http://localhost:5173/');
+    page.loadURL('http://127.0.0.1:8080/');
+    await settled();
+    expect(methods().filter((m) => m === 'Page.navigate').length).toBe(2);
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'did-fail-load',
+        errorCode: -20,
+        url: 'https://example.com/',
+      }),
+    ]);
+    const unsandboxed = harness({ sandbox: false });
+    unsandboxed.page.loadURL('https://example.com/');
+    await unsandboxed.settled();
+    expect(unsandboxed.methods()).toContain('Page.navigate');
+  });
+
+  test("the page's own remote navigations, iframes and redirects are refused the same way", () => {
+    const { page } = harness();
+    const LINK = 0;
+    expect(page.allowsNavigation('https://evil.example/', false, LINK, false)).toBe(false);
+    expect(page.allowsNavigation('http://[::1]:3000/frame', false, LINK, false)).toBe(true);
+    expect(page.allowsNavigation('https://evil.example/', true, LINK, true)).toBe(false);
+    expect(
+      harness({ sandbox: false }).page.allowsNavigation('https://a.example/', false, 0, false),
+    ).toBe(true);
   });
 });

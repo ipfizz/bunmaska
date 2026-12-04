@@ -55,6 +55,11 @@ export type NativeWindowOptions = {
   readonly preloadScript?: string;
   /** Read once: a scheme handled after the window exists is not served by it (Electron's rule too). */
   readonly protocol?: NativeProtocol;
+  /**
+   * Electron's `webPreferences.sandbox`; default `true`. `false` lets an engine with no renderer
+   * sandbox (Blink, D048) load remote http(s) content, which it otherwise refuses.
+   */
+  readonly sandbox?: boolean;
 };
 
 /** Maps 1:1 to the Electron `webContents` event of the main frame. */

@@ -95,10 +95,14 @@ export class CefWebContents implements NativeWebContents {
       onMainFrameLoadEnd: () => undefined,
       onMainFrameLoadError: (code, text, url) => this.#page.loadFailed(code, text, url),
       onTitleChange: (title) => this.#page.titleChanged(title),
+      // A popup may load what its opener may: it inherits a sandbox: false.
       onBeforePopup: (request) =>
-        allowPopup(request, this.#id, this.#onWindowOpen, this.#buildPopup),
+        this.#page.mayLoad(request.url) &&
+        allowPopup(request, this.#id, this.#onWindowOpen, (options) =>
+          this.#buildPopup(this.#page.remoteAllowed ? { ...options, sandbox: false } : options),
+        ),
       onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
-        !isMainFrame || isRedirect || this.#page.allowsMainFrameNavigation(url, transition),
+        this.#page.allowsNavigation(url, isMainFrame, transition, isRedirect),
       onDevToolsMessage: (text) => this.#session.receive(text),
       onPermissionRequest: (request, decide) =>
         this.#permissions === undefined ? decide(undefined) : this.#permissions(request, decide),

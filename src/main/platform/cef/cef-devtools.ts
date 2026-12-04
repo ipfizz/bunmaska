@@ -94,3 +94,25 @@ export class CdpSession {
     }
   }
 }
+
+/** A `Runtime.RemoteObject` asked for by value. */
+export type RemoteObject = {
+  readonly type?: string;
+  readonly value?: unknown;
+  readonly unserializableValue?: string;
+};
+
+/**
+ * A by-value result as the seam's JSON copy has it: CDP sends NaN, the infinities, -0 and BigInt
+ * as `unserializableValue` and no `value`, which read as undefined.
+ */
+export const jsonResult = (result: RemoteObject | undefined): unknown => {
+  const unserializable = result?.unserializableValue;
+  if (unserializable === undefined) {
+    return result?.value;
+  }
+  if (result?.type === 'bigint') {
+    throw new Error('result is not JSON-serializable: Do not know how to serialize a BigInt');
+  }
+  return unserializable === '-0' ? 0 : null;
+};
