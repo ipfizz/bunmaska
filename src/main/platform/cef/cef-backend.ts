@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { UnsupportedPlatformError } from '../../../common/errors';
+import { BunmaskaError, UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { currentPlatform } from '../../../common/platform';
 import { createMacOSApplication } from '../macos/cocoa-backend';
@@ -84,6 +84,13 @@ class CefApplication implements NativeApplication {
       initializeCef({ libDir: this.#libDir, userDataPath: this.#userDataPath });
     } catch (error) {
       this.#startError = error;
+      // A started pump keeps a process that has no engine alive, windowless, in the Dock.
+      void this.#host.quit();
+      // CEF has passed this launch's arguments to the running instance and wants it gone.
+      if (error instanceof BunmaskaError && error.code === 'ERR_BLINK_ALREADY_RUNNING') {
+        log.warn(error.message);
+        process.exit(0);
+      }
       throw error;
     }
     this.#cefRunning = true;

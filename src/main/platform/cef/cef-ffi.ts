@@ -137,6 +137,7 @@ const openCef = (path: string) =>
       args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
       returns: FFIType.i32,
     },
+    cef_get_exit_code: { args: [], returns: FFIType.i32 },
     cef_do_message_loop_work: { args: [], returns: FFIType.void },
     cef_cookie_manager_get_global_manager: { args: [FFIType.ptr], returns: FFIType.ptr },
     cef_preference_manager_get_global: { args: [], returns: FFIType.ptr },

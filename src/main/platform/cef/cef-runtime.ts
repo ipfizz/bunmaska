@@ -197,14 +197,27 @@ export const initializeCef = (options: CefInitOptions): void => {
   writeCefString(settings, SETTINGS.cachePath, profile, keep);
   settings.writeInt32LE(LOG_SEVERITY_ERROR, SETTINGS.logSeverity);
   glue.pumpInit();
-  const ok = lib.symbols.cef_initialize(ptr(mainArgs), ptr(settings), app.at, null);
-  if (ok !== 1 || !contextInitialized) {
-    throw new BunmaskaError(
-      `Blink engine: cef_initialize failed (result ${ok}); is another instance of this app running with the same userData?`,
-      { code: 'ERR_BLINK_INIT' },
-    );
+  if (lib.symbols.cef_initialize(ptr(mainArgs), ptr(settings), app.at, null) !== 1) {
+    throw blinkInitError(lib.symbols.cef_get_exit_code());
+  }
+  if (!contextInitialized) {
+    throw blinkInitError(0);
   }
 };
+
+/** `CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED`: CEF handed this launch to the running one. */
+const PROCESS_NOTIFIED = 24;
+
+/** Why cef_initialize gave up, from `cef_get_exit_code`, the only CEF call allowed after it. */
+export const blinkInitError = (exitCode: number): BunmaskaError =>
+  exitCode === PROCESS_NOTIFIED
+    ? new BunmaskaError(
+        'Blink engine: another instance of this app runs on the same userData, and a Blink app runs one instance per userData',
+        { code: 'ERR_BLINK_ALREADY_RUNNING' },
+      )
+    : new BunmaskaError(`Blink engine: cef_initialize failed (exit code ${exitCode})`, {
+        code: 'ERR_BLINK_INIT',
+      });
 
 /** Run the work CEF scheduled; called on every pump tick. */
 export const doCefWork = (): void => {
