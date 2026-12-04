@@ -46,6 +46,9 @@ jobs:
               exit 0
             echo "apt try $try failed or stalled; retrying"
             sudo dpkg --configure -a || true
+            # A crawling Azure mirror is not a failure apt switches over on: drop it so the
+            # runner's mirror list falls through to Canonical's archive.
+            sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt 2>/dev/null || true
             sleep 10
           done
           exit 1
@@ -136,6 +139,9 @@ jobs:
               exit 0
             echo "apt try $try failed or stalled; retrying"
             sudo dpkg --configure -a || true
+            # A crawling Azure mirror is not a failure apt switches over on: drop it so the
+            # runner's mirror list falls through to Canonical's archive.
+            sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt 2>/dev/null || true
             sleep 10
           done
           exit 1
