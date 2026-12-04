@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
-import { WEB_FRAME_EXECUTE_CHANNEL } from '../../../../src/common/wire-names';
+import {
+  PRELOAD_ERROR_CHANNEL,
+  WEB_FRAME_EXECUTE_CHANNEL,
+} from '../../../../src/common/wire-names';
 import { dispatchIpc, type IpcMainEvent, IpcMainImpl } from '../../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../../src/main/api/web-contents';
 import type { InvokeEnvelope, SendEnvelope } from '../../../../src/main/ipc/ipc-protocol';
@@ -242,5 +245,24 @@ describe('the reserved webFrame.executeJavaScript channel', () => {
 
   test('app code cannot claim it with a handler of its own', () => {
     expect(() => ipc.handle(WEB_FRAME_EXECUTE_CHANNEL, () => 1)).toThrow(/reserved/);
+  });
+});
+
+describe('a preload that threw', () => {
+  test("is logged naming its script, as Electron's main process does", async () => {
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      await dispatchIpc(
+        ipc,
+        invoke(3, PRELOAD_ERROR_CHANNEL, '/app/preload.js', 'Error: boom'),
+        event,
+      );
+    } finally {
+      resetLogger();
+    }
+    expect(records.map((r) => [r.level, r.message])).toEqual([
+      ['error', 'Unable to load preload script /app/preload.js: Error: boom'],
+    ]);
   });
 });

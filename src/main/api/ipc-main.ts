@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { createLogger } from '../../common/logger';
 import { reportCallbackError } from '../../common/report-error';
-import { WEB_FRAME_EXECUTE_CHANNEL } from '../../common/wire-names';
+import { PRELOAD_ERROR_CHANNEL, WEB_FRAME_EXECUTE_CHANNEL } from '../../common/wire-names';
 import type { FrameStamp, InvokeEnvelope, ReplyEnvelope, SendEnvelope } from '../ipc/ipc-protocol';
 import type { WebContents } from './web-contents';
 
@@ -58,6 +58,11 @@ type Handler = (event: IpcMainInvokeEvent, ...args: IpcArgs) => unknown;
 // Served before app handlers: webFrame code must run in the page world, never the preload's (S12-11).
 const RESERVED_HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   [WEB_FRAME_EXECUTE_CHANNEL, (event, code) => event.sender.executeJavaScript(String(code))],
+  [
+    PRELOAD_ERROR_CHANNEL,
+    (_event, path, error) =>
+      log.error(`Unable to load preload script ${String(path)}: ${String(error)}`),
+  ],
 ]);
 
 type Dispatch = (

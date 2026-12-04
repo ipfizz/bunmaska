@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PRELOAD_BUNDLE_MARKER, type PreloadBundler } from '../../../../src/common/preload-bundle';
 import { ELECTRON_COMPAT_VERSION } from '../../../../src/common/version';
+import { PRELOAD_ERROR_CHANNEL } from '../../../../src/common/wire-names';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { loadPreloadScript } from '../../../../src/main/api/preload';
 import { appEnvironmentAt } from '../../../helpers/app-env';
@@ -57,7 +58,7 @@ describe('loadPreloadScript', () => {
     const bundler = recordingBundler('globalThis.seen = { process, same: global === globalThis };');
     const scope = runInjected(loadPreloadScript(path, bundler) ?? '');
     expect(scope['seen']).toEqual({
-      process: {
+      process: expect.objectContaining({
         platform: process.platform,
         arch: process.arch,
         type: 'renderer',
@@ -66,10 +67,37 @@ describe('loadPreloadScript', () => {
         argv: [],
         contextIsolated: process.platform !== 'win32',
         sandboxed: true,
-      },
+      }),
       same: true,
     });
     expect(scope['process']).toBeUndefined();
+  });
+
+  test("runs a preload's setup on process 'loaded', after the preload and before the page", () => {
+    const path = tmpPreload('');
+    const bundler = recordingBundler(
+      "process.once('loaded', () => { globalThis.order.push('loaded'); }); globalThis.order.push('preload');",
+    );
+    const scope: Record<string, unknown> = { order: [] };
+    new Function('globalThis', loadPreloadScript(path, bundler) ?? '')(scope);
+    expect(scope['order']).toEqual(['preload', 'loaded']);
+  });
+
+  test('reports a preload that throws to main by its path, and still emits loaded', () => {
+    const path = tmpPreload('');
+    const bundler = recordingBundler(
+      "process.once('loaded', () => { globalThis.loaded = true; }); throw new Error('boom');",
+    );
+    const reports: unknown[][] = [];
+    const scope: Record<string, unknown> = {
+      __bunmaska: { invoke: (...args: unknown[]) => reports.push(args) },
+    };
+    new Function('globalThis', loadPreloadScript(path, bundler) ?? '')(scope);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.[0]).toBe(PRELOAD_ERROR_CHANNEL);
+    expect(reports[0]?.[1]).toBe(path);
+    expect(String(reports[0]?.[2])).toContain('boom');
+    expect(scope['loaded']).toBe(true);
   });
 
   test('throws naming the path when the preload cannot be read', () => {
