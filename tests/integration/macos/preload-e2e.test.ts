@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createNativeApplication } from '../../../src/main/platform/index';
-import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
+import type { NativeWindow } from '../../../src/main/platform/native';
 import { pump } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
  * End-to-end proof that `webPreferences.preload` runs at document-start AFTER
@@ -20,7 +20,7 @@ import { pump } from '../../helpers/pump';
 
 if (currentPlatform() === 'macos') {
   describe('webPreferences.preload end-to-end over a real webview', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let win: NativeWindow;
     let dir: string;
 
@@ -37,9 +37,8 @@ if (currentPlatform() === 'macos') {
       ].join('\n');
       writeFileSync(join(dir, 'preload.js'), preloadSource);
 
-      app = createNativeApplication();
-      app.start();
-      win = app.createWindow({
+      fixture = startNativeApp();
+      win = fixture.open({
         width: 400,
         height: 300,
         title: 'preload',
@@ -49,7 +48,7 @@ if (currentPlatform() === 'macos') {
     });
 
     afterAll(() => {
-      app.quit();
+      fixture.stop();
       rmSync(dir, { recursive: true, force: true });
     });
 

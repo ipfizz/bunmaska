@@ -3,9 +3,9 @@ import { currentPlatform } from '../../../src/common/platform';
 import { dispatchIpc, IpcMainImpl } from '../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../src/main/api/web-contents';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createNativeApplication } from '../../../src/main/platform/index';
-import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
+import type { NativeWindow } from '../../../src/main/platform/native';
 import { pump } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
  * IPC end-to-end over a real WKWebView.
@@ -19,15 +19,14 @@ import { pump } from '../../helpers/pump';
 
 if (currentPlatform() === 'macos') {
   describe('IPC end-to-end over a real webview', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
 
     beforeAll(() => {
-      app = createNativeApplication();
-      app.start();
+      fixture = startNativeApp();
     });
 
     afterAll(() => {
-      app.quit();
+      fixture.stop();
     });
 
     /**
@@ -65,7 +64,7 @@ if (currentPlatform() === 'macos') {
         "  window.__bunmaska.send('hello', 1, 2);",
         '});',
       ].join('\n');
-      const win = app.createWindow({
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'ipc',
@@ -101,7 +100,7 @@ if (currentPlatform() === 'macos') {
         '});',
       ].join('\n');
 
-      const win = app.createWindow({
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'ipc',

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createNativeApplication } from '../../../src/main/platform/index';
-import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import type { NativeWebContents } from '../../../src/main/platform/native';
 import { pump } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
  * Isolation proof on a real WKWebView.
@@ -22,7 +22,7 @@ import { pump } from '../../helpers/pump';
 
 if (currentPlatform() === 'macos') {
   describe('context isolation end-to-end over a real webview', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let contents: NativeWebContents;
     const received: string[] = [];
 
@@ -39,9 +39,8 @@ if (currentPlatform() === 'macos') {
     ].join('\n');
 
     beforeAll(() => {
-      app = createNativeApplication();
-      app.start();
-      const win = app.createWindow({
+      fixture = startNativeApp();
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'isolation',
@@ -53,7 +52,7 @@ if (currentPlatform() === 'macos') {
     });
 
     afterAll(() => {
-      app.quit();
+      fixture.stop();
     });
 
     const find = (

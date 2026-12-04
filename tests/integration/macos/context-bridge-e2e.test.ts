@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { createNativeApplication } from '../../../src/main/platform/index';
-import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import type { NativeWebContents } from '../../../src/main/platform/native';
 import { pump, withDeadline } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
  * Electron's contextBridge contract on a real WKWebView, through the injected host: page calls
@@ -71,13 +71,12 @@ const PAGE_SCRIPT = `(function () {
 
 if (currentPlatform() === 'macos') {
   describe('contextBridge cross-world proxy end-to-end', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let contents: NativeWebContents;
 
     beforeAll(() => {
-      app = createNativeApplication();
-      app.start();
-      const win = app.createWindow({
+      fixture = startNativeApp();
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'context-bridge',
@@ -88,7 +87,7 @@ if (currentPlatform() === 'macos') {
     });
 
     afterAll(() => {
-      app.quit();
+      fixture.stop();
     });
 
     test('page calls are synchronous, callbacks reach the page and __bunmaska stays hidden', async () => {

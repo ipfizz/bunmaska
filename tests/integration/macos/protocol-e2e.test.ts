@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
-import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import type { NativeWebContents } from '../../../src/main/platform/native';
 import { pumpUntil } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 // A real WKWebView loads app:// pages from protocol.handle, registered before the window.
 
@@ -11,7 +11,7 @@ const SERVED_HTML = '<html><body><h1 id=x>HELLO</h1></body></html>';
 
 if (currentPlatform() === 'macos') {
   describe('custom app:// scheme over a real WKWebView', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let contents: NativeWebContents;
     let didFinish = false;
 
@@ -29,9 +29,8 @@ if (currentPlatform() === 'macos') {
         return new Response('nope', { status: 404 });
       });
 
-      app = createMacOSApplication();
-      app.start();
-      const win = app.createWindow({
+      fixture = startNativeApp();
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'protocol',
@@ -50,7 +49,7 @@ if (currentPlatform() === 'macos') {
     });
 
     afterAll(() => {
-      app.quit();
+      fixture.stop();
       protocol.unhandle('app');
     });
 
