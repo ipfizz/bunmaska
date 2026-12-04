@@ -55,6 +55,12 @@ const harness = (
   return { page, sent, events, fire, settled, methods };
 };
 
+/** The sources the page registered to run at every document start, in order. */
+const registeredSources = (sent: readonly Sent[]): string[] =>
+  sent
+    .filter((message) => message.method === 'Page.addScriptToEvaluateOnNewDocument')
+    .map((message) => String(message.params['source']));
+
 const bridgeContext = (id: number, frameId: string) => ({
   context: { id, uniqueId: `unique-${id}`, name: 'BunmaskaPreload', auxData: { frameId } },
 });
@@ -161,5 +167,47 @@ describe('CefPage', () => {
         url: 'http://127.0.0.1:1/',
       },
     ]);
+  });
+
+  test('no document script runs in a sub-frame, where Electron never runs the preload', async () => {
+    const { sent, settled } = harness({ preloadScript: 'globalThis.preloadRan = true;' });
+    await settled();
+    const sources = registeredSources(sent);
+    expect(sources.length).toBeGreaterThan(2);
+    const untouchable = new Proxy(
+      {},
+      {
+        get: (_target, key) => {
+          throw new Error(`a sub-frame script touched ${String(key)}`);
+        },
+      },
+    );
+    const subFrame = { top: {} };
+    for (const source of sources) {
+      new Function('window', 'globalThis', 'document', source)(subFrame, untouchable, untouchable);
+    }
+  });
+
+  test("the user preload runs in the top frame, and its syntax error cannot take the bridge's scripts down", async () => {
+    const broken = harness({ preloadScript: 'globalThis.preloadRan = (' });
+    await broken.settled();
+    const unparsable = registeredSources(broken.sent).filter((source) => {
+      try {
+        new Function(source);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(unparsable.length).toBe(1);
+    expect(unparsable[0]).toContain('preloadRan');
+    const working = harness({ preloadScript: 'globalThis.preloadRan = true;' });
+    await working.settled();
+    const preload = registeredSources(working.sent).find((s) => s.includes('preloadRan'));
+    const top: { top?: unknown } = {};
+    top.top = top;
+    const world: Record<string, unknown> = {};
+    new Function('window', 'globalThis', String(preload))(top, world);
+    expect(world['preloadRan']).toBe(true);
   });
 });

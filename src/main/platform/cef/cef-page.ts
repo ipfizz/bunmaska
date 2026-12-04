@@ -21,17 +21,32 @@ const BINDING = '__bunmaskaPost';
  */
 const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}}}};})();`;
 
-/** One source per world. `dom-ready` comes from CDP, so no notifier is injected. */
-const documentSources = (options: NativeWindowOptions): { isolated: string; page: string } => {
+/**
+ * CDP runs a document-start script in every frame, so each returns at once in a sub-frame: the
+ * preload and bridge are main-frame only, as Electron's `nodeIntegrationInSubFrames: false`.
+ */
+const topFrameOnly = (source: string): string =>
+  `(function () {\nif (window !== window.top) { return; }\n${source}\n})();`;
+
+/**
+ * Each script is its own registration, in order, so a preload's syntax error cannot take the
+ * bridge down with it. `dom-ready` comes from CDP, so no notifier is injected.
+ */
+const documentScripts = (
+  options: NativeWindowOptions,
+): ReadonlyArray<{ readonly source: string; readonly worldName?: string }> => {
   const scripts = injectedScripts({
     preloadScript: options.preloadScript,
     frame: options.frame,
     domReadyWorld: 'none',
   });
-  return {
-    isolated: [BINDING_SHIM, ...scripts.isolated].join('\n;\n'),
-    page: scripts.page.join('\n;\n'),
-  };
+  return [
+    ...[BINDING_SHIM, ...scripts.isolated].map((source) => ({
+      source: topFrameOnly(source),
+      worldName: PRELOAD_WORLD_NAME,
+    })),
+    ...scripts.page.map((source) => ({ source: topFrameOnly(source) })),
+  ];
 };
 
 /**
@@ -70,7 +85,7 @@ export class CefPage {
     this.#session = session;
     this.#onBootstrap = role.popup !== true;
     this.#listen();
-    const sources = documentSources(options);
+    const scripts = documentScripts(options);
     this.#ready = new Promise<void>((resolve) => {
       this.#arm = resolve;
     }).then(() =>
@@ -81,11 +96,7 @@ export class CefPage {
           name: BINDING,
           executionContextName: PRELOAD_WORLD_NAME,
         }),
-        session.call('Page.addScriptToEvaluateOnNewDocument', {
-          source: sources.isolated,
-          worldName: PRELOAD_WORLD_NAME,
-        }),
-        session.call('Page.addScriptToEvaluateOnNewDocument', { source: sources.page }),
+        ...scripts.map((script) => session.call('Page.addScriptToEvaluateOnNewDocument', script)),
         session.call('Page.getFrameTree').then((tree) => {
           const frame = (tree['frameTree'] as { frame?: { id?: unknown } } | undefined)?.frame;
           this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
@@ -155,7 +166,7 @@ export class CefPage {
       this.#mainIsolatedContext = 0;
       this.#bridge.reset();
     });
-    // CDP injects into every frame, but the preload is main-frame only: iframes never reach IPC.
+    // Sub-frames run none of the scripts, but their isolated worlds have the binding too.
     this.#session.on('Runtime.bindingCalled', (p) => {
       const context = p['executionContextId'];
       if (p['name'] === BINDING && context !== 0 && context === this.#mainIsolatedContext) {
