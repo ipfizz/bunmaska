@@ -3,10 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isCompiledEntry } from '../../common/compiled-entry';
 import { classifyPin, type EngineFamily } from '../../common/engine-id';
 import { isBunCli } from '../../common/preload-bundle';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../../common/platform';
-import { isCompiledEntry } from '../api/app-environment';
 import { linkApp } from '../../common/engine-links';
 import {
   blinkPinProblem,

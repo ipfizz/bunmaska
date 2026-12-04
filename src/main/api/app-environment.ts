@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { isCompiledEntry } from '../../common/compiled-entry';
 import { currentPlatform, type Platform } from '../../common/platform';
 import { findManifest, type Manifest, type ManifestReader, readManifest } from './app-metadata';
 import { normalizeLocale, parsePreferredLanguages } from './app-locale';
@@ -39,12 +40,6 @@ export type AppEnvironment = {
   readonly relaunch: (execPath: string, args: string[]) => void;
 };
 
-/** A `bun build --compile` binary runs its entry from Bun's embedded filesystem. */
-const COMPILED_ENTRY = /^(?:\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/;
-
-/** Whether `mainScript` (`Bun.main`) is a compiled app's entry, not a script run by the Bun CLI. */
-export const isCompiledEntry = (mainScript: string): boolean => COMPILED_ENTRY.test(mainScript);
-
 /** The embedded folder a compiled entry runs from: its `import.meta.dir`. */
 const EMBEDDED_ROOT = /^(?:\/\$bunfs\/root|[A-Za-z]:[\\/]~BUN[\\/]root)(?=[\\/]|$)/;
 
@@ -79,7 +74,7 @@ export const resolveAppFile = (
 
 /** Electron's packaged argv, `[exe, ...args]`, from a compiled binary's `[bun, entry, ...args]`. */
 export const electronArgv = (argv: readonly string[], execPath: string): string[] =>
-  COMPILED_ENTRY.test(argv[1] ?? '') ? [execPath, ...argv.slice(2)] : [...argv];
+  isCompiledEntry(argv[1] ?? '') ? [execPath, ...argv.slice(2)] : [...argv];
 
 /** `$LANGUAGE`/`$LANG` only on Linux: macOS and Windows `Intl` follow the system, not the env. */
 const computePreferredLanguages = (deps: EnvironmentDeps, normalizedLocale: string): string[] => {
@@ -100,7 +95,7 @@ const shippedFilesDir = (execPath: string): string => {
 };
 
 const locateApp = (deps: EnvironmentDeps): { dir: string; manifest: Manifest | undefined } => {
-  if (COMPILED_ENTRY.test(deps.mainScript)) {
+  if (isCompiledEntry(deps.mainScript)) {
     // Walking above it would adopt whatever package.json the install location sits under.
     const dir = shippedFilesDir(deps.execPath);
     return { dir, manifest: readManifest(dir, deps.readFile) };
@@ -138,7 +133,7 @@ export const buildAppEnvironment = (deps: EnvironmentDeps): AppEnvironment => {
     manifest: app.manifest,
     locale,
     preferredLanguages: computePreferredLanguages(deps, locale),
-    isPackaged: COMPILED_ENTRY.test(deps.mainScript),
+    isPackaged: isCompiledEntry(deps.mainScript),
     exit: deps.exit,
     relaunch: deps.relaunch,
   };
