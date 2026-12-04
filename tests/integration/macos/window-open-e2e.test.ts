@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { currentPlatform } from '../../../src/common/platform';
 import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
@@ -42,12 +45,18 @@ if (currentPlatform() === 'macos') {
   describe('window.open over a real BrowserWindow', () => {
     let server: ReturnType<typeof Bun.serve>;
     let base = '';
+    let dir = '';
 
     beforeAll(() => {
       setNativeAppForTesting(undefined);
       resetBootstrapForTesting();
       installSafeAppExit();
       stopKeepAlive = keepAppAlive();
+      dir = mkdtempSync(join(tmpdir(), 'bunmaska-window-open-'));
+      writeFileSync(
+        join(dir, 'popup-preload.js'),
+        "require('electron').contextBridge.exposeInMainWorld('preloaded', 'yes');",
+      );
       server = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
@@ -56,14 +65,17 @@ if (currentPlatform() === 'macos') {
             ? html(
                 "<title>popup</title><script>opener.postMessage('hi from ' + name, '*')</script>",
               )
-            : html(
-                '<title>opener</title><script>addEventListener("message", (e) => { document.title = e.data })</script>',
-              ),
+            : new URL(request.url).pathname === '/preloaded'
+              ? html("<script>opener.postMessage('preload: ' + window.preloaded, '*')</script>")
+              : html(
+                  '<title>opener</title><script>addEventListener("message", (e) => { document.title = e.data })</script>',
+                ),
       });
       base = `http://127.0.0.1:${server.port}`;
     });
 
     afterAll(() => {
+      rmSync(dir, { recursive: true, force: true });
       server.stop(true);
       stopKeepAlive();
       nativeApp().quit();
@@ -100,6 +112,31 @@ if (currentPlatform() === 'macos') {
         expect(child.webContents.getURL()).toBe(`${base}/popup`);
         child.close();
         await until(() => win.webContents.executeJavaScript('window.popup.closed'), true, 'closed');
+      } finally {
+        win.close();
+      }
+    }, 20000);
+
+    test('a popup runs the preload its handler names, from its first page on', async () => {
+      const win = new BrowserWindow({ width: 360, height: 240, show: false });
+      try {
+        await win.loadURL(`${base}/`);
+        win.webContents.setWindowOpenHandler(() => ({
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            show: false,
+            webPreferences: { preload: join(dir, 'popup-preload.js') },
+          },
+        }));
+        const created = next(win.webContents, 'did-create-window');
+        await win.webContents.executeJavaScript("window.open('/preloaded', 'p') !== null");
+        const [popup] = (await created) as [BrowserWindow];
+        await until(
+          () => win.webContents.executeJavaScript('document.title'),
+          'preload: yes',
+          'the post',
+        );
+        popup.close();
       } finally {
         win.close();
       }

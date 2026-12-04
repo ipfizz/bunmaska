@@ -97,7 +97,7 @@ export type NativeWindowOpenRequest = {
    * Builds the popup's window from the engine's own configuration, at most once and only while
    * the callback runs: the engine then loads `url` there itself and the page's WindowProxy and
    * `window.opener` work. Not called, the page's request is refused. Absent where the engine
-   * cannot host a popup (Blink), which refuses every one.
+   * cannot host a popup, which refuses every one.
    */
   readonly createWindow?: (options: NativeWindowOptions) => NativeWindow;
 };

@@ -1,12 +1,16 @@
 import { FFIType, ptr } from 'bun:ffi';
+import type { Handle } from '../macos/objc';
 import type {
   NativeInputEvent,
   NativeNavigationEvent,
   NativeWebContents,
+  NativeWindow,
   NativeWindowOpenRequest,
   NativeWindowOptions,
 } from '../native';
+import { askWindowOpen } from '../seam-state';
 import {
+  type PopupRequest,
   registerBrowser,
   sharedClient,
   sharedDevToolsObserver,
@@ -16,6 +20,7 @@ import { CdpSession } from './cef-devtools';
 import { BROWSER, callMethod, HOST, release, SIZE, setPtr, toAddress } from './cef-ffi';
 import { historyPosition } from './cef-history';
 import { CefPage } from './cef-page';
+import { expectPopup, hostPopupIn } from './cef-popup';
 
 const ZOOM_STEP = 1.2;
 
@@ -28,24 +33,50 @@ export const htmlDataUrl = (html: string, baseUrl?: string): string => {
   return `data:text/html;charset=utf-8;base64,${Buffer.from(base + html).toString('base64')}`;
 };
 
+/** Builds a window.open popup's window, whose contents get CEF's browser once it exists. */
+export type PopupBuilder = (options: NativeWindowOptions) => {
+  readonly window: NativeWindow;
+  readonly contents: CefWebContents;
+  /** The window's content view, which CEF builds the popup's browser in. */
+  readonly view: Handle;
+  readonly width: number;
+  readonly height: number;
+};
+
 /** A Chromium page in a CEF browser, driven over the in-process DevTools protocol. */
 export class CefWebContents implements NativeWebContents {
-  readonly #browser: number;
-  readonly #host: number;
+  #browser = 0;
+  #host = 0;
+  #id = 0;
+  #registration = 0;
+  readonly #session: CdpSession;
   readonly #page: CefPage;
   readonly #closed: Promise<void>;
-  readonly #registration: number;
-  #alive = true;
+  #resolveClosed: () => void = () => undefined;
+  readonly #requestClose: () => void;
+  readonly #buildPopup: PopupBuilder;
+  /** The browser exists: adopted, and not yet destroyed. */
+  #alive = false;
+  #destroyed = false;
   #closing = false;
   #onWindowOpen: ((request: NativeWindowOpenRequest) => void) | undefined;
 
-  /** `requestClose` closes the window for the page's `window.close()`. */
-  constructor(browser: number, options: NativeWindowOptions, requestClose: () => void) {
-    this.#browser = browser;
-    this.#host = toAddress(callMethod(browser, BROWSER.getHost, [], FFIType.ptr));
-    const session = new CdpSession((json) => {
+  /**
+   * `requestClose` closes the window for the page's `window.close()`. A popup's contents exist
+   * before CEF creates its browser, which {@link adopt} hands over.
+   */
+  constructor(
+    options: NativeWindowOptions,
+    requestClose: () => void,
+    buildPopup: PopupBuilder,
+    role: { readonly popup?: boolean } = {},
+  ) {
+    this.#requestClose = requestClose;
+    this.#buildPopup = buildPopup;
+    this.#session = new CdpSession((json) => {
       const bytes = Buffer.from(json);
       return (
+        this.#alive &&
         Number(
           callMethod(
             this.#host,
@@ -58,12 +89,28 @@ export class CefWebContents implements NativeWebContents {
         ) === 1
       );
     });
-    let resolveClosed: () => void = () => undefined;
     this.#closed = new Promise((resolve) => {
-      resolveClosed = resolve;
+      this.#resolveClosed = resolve;
     });
-    const id = Number(callMethod(browser, BROWSER.getIdentifier, [], FFIType.i32));
-    registerBrowser(id, {
+    this.#page = new CefPage(this.#session, options, role);
+    this.#page.onCloseRequest(() => this.#pageClose());
+  }
+
+  /** Resolves once CEF destroyed the browser (after {@link close}), or never made it. */
+  get closed(): Promise<void> {
+    return this.#closed;
+  }
+
+  /**
+   * Takes over CEF's reference to `browser`. A window's own browser starts on a bootstrap
+   * about:blank and arms the page once that stopped loading; a popup's arms at once.
+   */
+  adopt(browser: number, bootstrapped: boolean): void {
+    this.#browser = browser;
+    this.#host = toAddress(callMethod(browser, BROWSER.getHost, [], FFIType.ptr));
+    this.#id = Number(callMethod(browser, BROWSER.getIdentifier, [], FFIType.i32));
+    this.#alive = true;
+    registerBrowser(this.#id, {
       onLoadingStateChange: (isLoading) => {
         if (!isLoading) {
           this.#page.boot();
@@ -72,25 +119,12 @@ export class CefWebContents implements NativeWebContents {
       onMainFrameLoadEnd: () => undefined,
       onMainFrameLoadError: (code, text, url) => this.#page.loadFailed(code, text, url),
       onTitleChange: (title) => this.#page.titleChanged(title),
-      // ponytail: every popup refused; hosting one means filling on_before_popup's windowInfo.
-      onBeforePopup: (url) => this.#onWindowOpen?.({ url }),
+      onBeforePopup: (request) => this.#allowPopup(request),
       onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
         !isMainFrame || isRedirect || this.#page.allowsMainFrameNavigation(url, transition),
-      onDevToolsMessage: (text) => session.receive(text),
-      onDoClose: () => {
-        if (!this.#closing) {
-          requestClose();
-        }
-      },
-      onBeforeClose: () => {
-        this.#alive = false;
-        session.close('the browser closed');
-        unregisterBrowser(id);
-        release(this.#registration);
-        release(this.#host);
-        release(this.#browser);
-        resolveClosed();
-      },
+      onDevToolsMessage: (text) => this.#session.receive(text),
+      onDoClose: () => this.#pageClose(),
+      onBeforeClose: () => this.#destroy(),
     });
     this.#registration = toAddress(
       callMethod(
@@ -101,17 +135,70 @@ export class CefWebContents implements NativeWebContents {
         sharedDevToolsObserver(),
       ),
     );
-    this.#page = new CefPage(session, options);
-    this.#page.onCloseRequest(() => {
-      if (!this.#closing) {
-        requestClose();
-      }
-    });
+    if (!bootstrapped) {
+      this.#page.boot();
+    }
+    if (this.#closing) {
+      this.close();
+    }
   }
 
-  /** Resolves once CEF destroyed the browser (after {@link close}). */
-  get closed(): Promise<void> {
-    return this.#closed;
+  /** CEF gave up on the popup this contents was made for. */
+  abandon(): void {
+    this.#destroyed = true;
+    this.#session.close('the popup was never created');
+    this.#resolveClosed();
+  }
+
+  #destroy(): void {
+    this.#alive = false;
+    this.#destroyed = true;
+    this.#session.close('the browser closed');
+    unregisterBrowser(this.#id);
+    release(this.#registration);
+    release(this.#host);
+    release(this.#browser);
+    this.#resolveClosed();
+  }
+
+  #pageClose(): void {
+    if (!this.#closing) {
+      this.#requestClose();
+    }
+  }
+
+  /** The page's window.open through the app's handler; on allow, CEF builds it in our window. */
+  #allowPopup(request: PopupRequest): boolean {
+    let built: ReturnType<PopupBuilder> | undefined;
+    const view = askWindowOpen(
+      this.#onWindowOpen,
+      { url: request.url, features: request.features, disposition: request.disposition },
+      (options) => {
+        built = this.#buildPopup(options);
+        return { window: built.window, view: built.view };
+      },
+    );
+    if (view === undefined || built === undefined) {
+      return false;
+    }
+    const popup = built;
+    try {
+      hostPopupIn(request.windowInfo, popup.view, popup.width, popup.height);
+      expectPopup({
+        opener: this.#id,
+        popupId: request.popupId,
+        view: popup.view,
+        adopt: (browser) => popup.contents.adopt(browser, false),
+        abort: () => {
+          popup.contents.abandon();
+          popup.window.destroy();
+        },
+      });
+    } catch (error) {
+      popup.window.destroy();
+      throw error;
+    }
+    return true;
   }
 
   loadURL(url: string): void {
@@ -240,7 +327,7 @@ export class CefWebContents implements NativeWebContents {
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (this.#alive) {
+    if (!this.#destroyed) {
       this.#page.sendEnvelopeToRenderer(envelopeJson);
     }
   }
@@ -261,7 +348,7 @@ export class CefWebContents implements NativeWebContents {
     this.#onWindowOpen = callback;
   }
 
-  /** Force-close the browser (no unload handlers); {@link closed} settles after. */
+  /** Force-close the browser (no unload handlers), now or once adopted; {@link closed} settles after. */
   close(): void {
     this.#closing = true;
     if (this.#alive) {

@@ -18,9 +18,12 @@ const harness = (
     readonly boot?: boolean;
     readonly popup?: boolean;
     readonly answers?: Record<string, unknown>;
+    /** Leave Page.getFrameTree unanswered until `answerFrameTree()`. */
+    readonly holdFrameTree?: boolean;
   } = {},
 ) => {
   const sent: Sent[] = [];
+  let answerFrameTree = (): void => undefined;
   const answers: Record<string, unknown> = {
     'Page.getFrameTree': { frameTree: { frame: { id: MAIN, url: 'about:blank' } } },
     ...options.answers,
@@ -28,9 +31,13 @@ const harness = (
   const session = new CdpSession((json) => {
     const message = JSON.parse(json) as Sent;
     sent.push(message);
-    queueMicrotask(() =>
-      session.receive(JSON.stringify({ id: message.id, result: answers[message.method] ?? {} })),
-    );
+    const answer = (): void =>
+      session.receive(JSON.stringify({ id: message.id, result: answers[message.method] ?? {} }));
+    if (options.holdFrameTree === true && message.method === 'Page.getFrameTree') {
+      answerFrameTree = answer;
+    } else {
+      queueMicrotask(answer);
+    }
     return true;
   });
   const page = new CefPage(
@@ -54,7 +61,7 @@ const harness = (
   /** Every call sent so far has been answered. */
   const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
   const methods = (): string[] => sent.map((message) => message.method);
-  return { page, sent, events, fire, settled, methods };
+  return { page, sent, events, fire, settled, methods, answerFrameTree: () => answerFrameTree() };
 };
 
 /** The sources the page registered to run at every document start, in order. */
@@ -303,5 +310,32 @@ describe('CefPage', () => {
     await expect(run({ type: 'bigint', unserializableValue: '1n' })).rejects.toThrow(
       'result is not JSON-serializable',
     );
+  });
+
+  test("a popup's bridge made before its main frame is named still carries the first IPC", async () => {
+    const { page, fire, settled, answerFrameTree } = harness({ popup: true, holdFrameTree: true });
+    const received: string[] = [];
+    page.onRendererEnvelope((json) => received.push(json));
+    await settled();
+    // Its scripts run at once in the window it inherits, before the frame tree arrives.
+    fire('Runtime.executionContextCreated', bridgeContext(7, 'CHILD'));
+    fire('Runtime.executionContextCreated', bridgeContext(5, MAIN));
+    fire('Runtime.bindingCalled', { name: '__bunmaskaPost', executionContextId: 7, payload: 'a' });
+    fire('Runtime.bindingCalled', { name: '__bunmaskaPost', executionContextId: 5, payload: 'b' });
+    expect(received).toEqual([]);
+    answerFrameTree();
+    await settled();
+    expect(received).toEqual(['b']);
+  });
+
+  test('a popup that committed before its session armed reads its URL from the frame tree', async () => {
+    const { page, settled } = harness({
+      popup: true,
+      answers: {
+        'Page.getFrameTree': { frameTree: { frame: { id: MAIN, url: 'http://h/popup' } } },
+      },
+    });
+    await settled();
+    expect(page.getURL()).toBe('http://h/popup');
   });
 });

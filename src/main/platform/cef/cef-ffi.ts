@@ -63,7 +63,24 @@ export const CLIENT = {
   getLoadHandler: 152,
   getRequestHandler: 176,
 };
-export const LIFE_SPAN = { onBeforePopup: 40, onAfterCreated: 64, doClose: 72, onBeforeClose: 80 };
+export const LIFE_SPAN = {
+  onBeforePopup: 40,
+  onBeforePopupAborted: 48,
+  onAfterCreated: 64,
+  doClose: 72,
+  onBeforeClose: 80,
+} as const;
+/** `cef_popup_features_t`: each value counts only when its `*Set` flag is non-zero. */
+export const POPUP_FEATURES = {
+  x: 8,
+  xSet: 12,
+  y: 16,
+  ySet: 20,
+  width: 24,
+  widthSet: 28,
+  height: 32,
+  heightSet: 36,
+} as const;
 export const LOAD = { onLoadingStateChange: 40, onLoadEnd: 56, onLoadError: 64 } as const;
 export const DISPLAY = { onAddressChange: 40, onTitleChange: 48 } as const;
 // Offsets from include/cef_request_handler.h and cef_request.h at branch 8037 (API 15400): the C
@@ -90,6 +107,7 @@ export const BROWSER = {
 export const HOST = {
   closeBrowser: 48,
   setFocus: 72,
+  getWindowHandle: 80,
   setZoomLevel: 160,
   showDevTools: 224,
   closeDevTools: 232,

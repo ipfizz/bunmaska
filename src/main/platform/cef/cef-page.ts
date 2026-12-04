@@ -1,66 +1,16 @@
 import { createLogger } from '../../../common/logger';
 import type { NativeInputEvent, NativeNavigationEvent, NativeWindowOptions } from '../native';
 import { AppNavigations, Listeners, RendererBridge } from '../seam-state';
-import {
-  dispatchScript,
-  IPC_HANDLER_NAME,
-  injectedScripts,
-  PRELOAD_WORLD_NAME,
-} from '../web-scripts';
+import { dispatchScript, PRELOAD_WORLD_NAME } from '../web-scripts';
 import type { CdpParams, CdpSession } from './cef-devtools';
 import { TRANSITION } from './cef-ffi';
 import { toCdpInput } from './cef-input';
+import { BINDING, CLOSE_BINDING, documentScripts } from './cef-page-scripts';
 
 const log = createLogger('cef-web-contents');
 
-const BINDING = '__bunmaskaPost';
-const CLOSE_BINDING = '__bunmaskaClose';
-const CLOSE_EVENT = '__bunmaska_close';
-
-/**
- * Chromium has no WKScriptMessageHandler: the isolated world gets a CDP binding instead,
- * behind the `webkit.messageHandlers` shape the shared bootstrap captures, so it runs first.
- */
-const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}}}};})();`;
-
-/**
- * Blink marks a page closing at its first window.close(), so after a `close` listener's veto every
- * later call would do nothing: the page's close() asks main through the bridge instead, each time.
- */
-const CLOSE_PAGE = `var d = document, E = CustomEvent, send = EventTarget.prototype.dispatchEvent;
-window.close = function close() { send.call(d, new E(${JSON.stringify(CLOSE_EVENT)})); };`;
-const CLOSE_ISOLATED = `var g = globalThis, ask = g.${CLOSE_BINDING};
-var close = function () { ask(''); };
-document.addEventListener(${JSON.stringify(CLOSE_EVENT)}, close);
-g.close = close;`;
-
-/**
- * CDP runs a document-start script in every frame, so each returns at once in a sub-frame: the
- * preload and bridge are main-frame only, as Electron's `nodeIntegrationInSubFrames: false`.
- */
-const topFrameOnly = (source: string): string =>
-  `(function () {\nif (window !== window.top) { return; }\n${source}\n})();`;
-
-/**
- * Each script is its own registration, in order, so a preload's syntax error cannot take the
- * bridge down with it. `dom-ready` comes from CDP, so no notifier is injected.
- */
-const documentScripts = (
-  options: NativeWindowOptions,
-): ReadonlyArray<{ readonly source: string; readonly worldName?: string }> => {
-  const scripts = injectedScripts({
-    preloadScript: options.preloadScript,
-    frame: options.frame,
-    domReadyWorld: 'none',
-  });
-  return [
-    ...[BINDING_SHIM, CLOSE_ISOLATED, ...scripts.isolated].map((source) => ({
-      source: topFrameOnly(source),
-      worldName: PRELOAD_WORLD_NAME,
-    })),
-    ...[CLOSE_PAGE, ...scripts.page].map((source) => ({ source: topFrameOnly(source) })),
-  ];
-};
+type Context = { readonly id: number; readonly uniqueId: string };
+type BindingCall = { readonly context: unknown; readonly name: unknown; readonly payload: unknown };
 
 type RemoteObject = {
   readonly type?: string;
@@ -107,7 +57,11 @@ export class CefPage {
   #willNavigate: ((url: string) => boolean) | undefined;
   #onCloseRequest: (() => void) | undefined;
   #mainFrameId = '';
-  #bridgeContext: { readonly id: number; readonly uniqueId: string } | undefined;
+  /** Every bridge-world context by frame: a popup's runs before its main frame is named. */
+  readonly #bridgeWorlds = new Map<string, Context>();
+  #bridgeContext: Context | undefined;
+  /** Binding calls made before the main frame is named, replayed from its context only. */
+  readonly #earlyCalls: BindingCall[] = [];
   #title = '';
   #url = '';
   #booted = false;
@@ -129,20 +83,27 @@ export class CefPage {
     const scripts = documentScripts(options);
     this.#ready = new Promise<void>((resolve) => {
       this.#arm = resolve;
-    }).then(() =>
-      Promise.all([
-        session.call('Runtime.enable'),
-        session.call('Page.enable'),
-        ...[BINDING, CLOSE_BINDING].map((name) =>
-          session.call('Runtime.addBinding', { name, executionContextName: PRELOAD_WORLD_NAME }),
-        ),
-        ...scripts.map((script) => session.call('Page.addScriptToEvaluateOnNewDocument', script)),
-        session.call('Page.getFrameTree').then((tree) => {
-          const frame = (tree['frameTree'] as { frame?: { id?: unknown } } | undefined)?.frame;
-          this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
-        }),
-      ]).then(() => undefined),
-    );
+    })
+      .then(() =>
+        Promise.all([
+          session.call('Page.getFrameTree').then((tree) => this.#nameMainFrame(tree, role)),
+          session.call('Runtime.enable'),
+          session.call('Page.enable'),
+          ...[BINDING, CLOSE_BINDING].map((name) =>
+            session.call('Runtime.addBinding', { name, executionContextName: PRELOAD_WORLD_NAME }),
+          ),
+          // A same-origin popup keeps its initial empty document's window, so no new document
+          // starts: its scripts run in that window now. Never a bootstrap's: it would run the
+          // preload there.
+          ...scripts.map((script) =>
+            session.call('Page.addScriptToEvaluateOnNewDocument', {
+              ...script,
+              ...(role.popup === true ? { runImmediately: true } : {}),
+            }),
+          ),
+        ]),
+      )
+      .then(() => undefined);
     this.#ready.catch((error: unknown) => log.error('DevTools setup failed', error));
   }
 
@@ -199,46 +160,78 @@ export class CefPage {
       }
     });
     this.#session.on('Runtime.executionContextCreated', (p) => {
-      const context = p['context'] as {
-        id: number;
-        uniqueId: string;
-        name: string;
-        auxData?: { frameId?: string };
-      };
-      if (context.name === PRELOAD_WORLD_NAME && context.auxData?.frameId === this.#mainFrameId) {
-        this.#bridgeContext = { id: context.id, uniqueId: context.uniqueId };
-        this.#bridge.markReady();
+      const context = p['context'] as Context & { name: string; auxData?: { frameId?: string } };
+      const frame = context.auxData?.frameId;
+      if (context.name === PRELOAD_WORLD_NAME && frame !== undefined) {
+        this.#bridgeWorlds.set(frame, { id: context.id, uniqueId: context.uniqueId });
+        this.#adoptBridge();
       }
     });
     this.#session.on('Runtime.executionContextDestroyed', (p) => {
       const unique = p['executionContextUniqueId'];
-      const context = this.#bridgeContext;
-      if (
-        context !== undefined &&
-        (unique === undefined
-          ? p['executionContextId'] === context.id
-          : unique === context.uniqueId)
-      ) {
-        this.#bridgeContext = undefined;
-        this.#bridge.reset();
+      for (const [frame, context] of this.#bridgeWorlds) {
+        if (
+          unique === undefined
+            ? p['executionContextId'] === context.id
+            : unique === context.uniqueId
+        ) {
+          this.#bridgeWorlds.delete(frame);
+          if (context === this.#bridgeContext) {
+            this.#bridgeContext = undefined;
+            this.#bridge.reset();
+          }
+        }
       }
     });
     this.#session.on('Runtime.executionContextsCleared', () => {
+      this.#bridgeWorlds.clear();
       this.#bridgeContext = undefined;
       this.#bridge.reset();
     });
-    // Sub-frames run none of the scripts, but their isolated worlds have the binding too. The
-    // event names its context only by number.
     this.#session.on('Runtime.bindingCalled', (p) => {
-      if (p['executionContextId'] !== this.#bridgeContext?.id) {
-        return;
-      }
-      if (p['name'] === BINDING) {
-        this.#envelopeListeners.emit(String(p['payload']));
-      } else if (p['name'] === CLOSE_BINDING) {
-        this.#onCloseRequest?.();
+      const call = { context: p['executionContextId'], name: p['name'], payload: p['payload'] };
+      if (this.#mainFrameId === '') {
+        this.#earlyCalls.push(call);
+      } else {
+        this.#onBindingCall(call);
       }
     });
+  }
+
+  #nameMainFrame(tree: CdpParams, role: { readonly popup?: boolean }): void {
+    const frame = (
+      tree['frameTree'] as { frame?: { id?: unknown; url?: unknown; urlFragment?: unknown } }
+    )?.frame;
+    this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
+    // A popup may have committed its page before the session could see it.
+    if (role.popup === true && this.#url === '' && typeof frame?.url === 'string') {
+      this.#url = `${frame.url}${String(frame.urlFragment ?? '')}`;
+    }
+    this.#adoptBridge();
+    for (const call of this.#earlyCalls.splice(0)) {
+      this.#onBindingCall(call);
+    }
+  }
+
+  #adoptBridge(): void {
+    const context = this.#bridgeWorlds.get(this.#mainFrameId);
+    if (context !== undefined && context !== this.#bridgeContext) {
+      this.#bridgeContext = context;
+      this.#bridge.markReady();
+    }
+  }
+
+  // Sub-frames run none of the scripts, but their isolated worlds have the binding too. The
+  // event names its context only by number.
+  #onBindingCall(call: BindingCall): void {
+    if (call.context !== this.#bridgeContext?.id) {
+      return;
+    }
+    if (call.name === BINDING) {
+      this.#envelopeListeners.emit(String(call.payload));
+    } else if (call.name === CLOSE_BINDING) {
+      this.#onCloseRequest?.();
+    }
   }
 
   /** Will-navigate's say over a main-frame navigation; history steps and the app's loads go ahead. */

@@ -1,4 +1,5 @@
 import { FFIType, type Pointer, toArrayBuffer } from 'bun:ffi';
+import type { WindowOpenDisposition } from '../native';
 import { uiCallback } from './cef-callback';
 import {
   allocImmortal,
@@ -20,6 +21,18 @@ import {
   toAddress,
 } from './cef-ffi';
 import { cefGlue } from './cef-glue';
+import { dispositionOf, popupAborted, popupCreated, popupFeatures } from './cef-popup';
+
+/** A page's window.open, target=_blank link or form, as on_before_popup describes it. */
+export type PopupRequest = {
+  readonly url: string;
+  readonly features: string;
+  readonly disposition: WindowOpenDisposition;
+  /** Identifies the popup to on_before_popup_aborted. */
+  readonly popupId: number;
+  /** CEF's `cef_window_info_t*` for the popup, written before allowing it. */
+  readonly windowInfo: number;
+};
 
 /** What one browser's owner wants to hear. Every callback runs on the UI (= Bun main) thread. */
 export type BrowserListener = {
@@ -27,7 +40,8 @@ export type BrowserListener = {
   readonly onMainFrameLoadEnd: (httpStatus: number) => void;
   readonly onMainFrameLoadError: (code: number, text: string, url: string) => void;
   readonly onTitleChange: (title: string) => void;
-  readonly onBeforePopup: (url: string) => void;
+  /** The page asks for a window; `true` allows it, once `windowInfo` hosts the popup. */
+  readonly onBeforePopup: (request: PopupRequest) => boolean;
   /** Before any navigation, redirects included; `false` cancels it. */
   readonly onBeforeBrowse: (
     url: string,
@@ -52,12 +66,15 @@ export const unregisterBrowser = (id: number): void => {
   listeners.delete(id);
 };
 
-/** The listener for a callback's `browser` argument; releases the reference CEF passed. */
-const listenerFor = (browser: number): BrowserListener | undefined => {
+/** A callback's `browser` argument by its id; releases the reference CEF passed. */
+const browserId = (browser: number): number => {
   const id = Number(callMethod(browser, BROWSER.getIdentifier, [], FFIType.i32));
   release(browser);
-  return listeners.get(id);
+  return id;
 };
+
+const listenerFor = (browser: number): BrowserListener | undefined =>
+  listeners.get(browserId(browser));
 
 const isMainFrame = (frame: number): boolean => {
   const main = Number(callMethod(frame, FRAME.isMain, [], FFIType.i32)) === 1;
@@ -83,14 +100,36 @@ const buildClient = (): Pointer => {
       'on_before_popup',
       [P, P, P, FFIType.i32, P, P, FFIType.i32, FFIType.i32, P, P, P, P, P, P],
       FFIType.i32,
-      (_self, browser, frame, _id, url) => {
+      (_self, browser, frame, popupId, url, _name, disposition, _gesture, features, info) => {
         release(frame);
-        listenerFor(browser)?.onBeforePopup(readCefString(url));
-        return 1;
+        const allowed = listenerFor(browser)?.onBeforePopup({
+          url: readCefString(url) || 'about:blank',
+          features: popupFeatures(features),
+          disposition: dispositionOf(disposition),
+          popupId,
+          windowInfo: info,
+        });
+        return allowed === true ? 0 : 1;
       },
       // 0 lets CEF open its own native window, outside every BrowserWindow policy.
       1,
     ),
+  );
+  setPtr(
+    lifeSpan.buf,
+    LIFE_SPAN.onBeforePopupAborted,
+    uiCallback('on_before_popup_aborted', [P, P, FFIType.i32], FFIType.void, (_self, b, id) => {
+      popupAborted(browserId(b), id);
+      return undefined;
+    }),
+  );
+  setPtr(
+    lifeSpan.buf,
+    LIFE_SPAN.onAfterCreated,
+    uiCallback('on_after_created', [P, P], FFIType.void, (_self, browser) => {
+      popupCreated(browser);
+      return undefined;
+    }),
   );
   setPtr(
     lifeSpan.buf,

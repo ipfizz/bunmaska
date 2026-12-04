@@ -19,7 +19,7 @@ import {
   flushCookies,
   initializeCef,
 } from './cef-runtime';
-import { CefWebContents } from './cef-web-contents';
+import { CefWebContents, type PopupBuilder } from './cef-web-contents';
 
 const log = createLogger('cef-backend');
 
@@ -112,20 +112,35 @@ class CefApplication implements NativeApplication {
         `protocol.handle schemes are not served by the Blink engine yet: ${schemes.join(', ')}`,
       );
     }
-    return withAutoreleasePool(() =>
-      createMacOSWindow(options, (window, _options, requestClose) => {
+    return this.#window(options, false).window;
+  }
+
+  readonly #buildPopup: PopupBuilder = (options) => this.#window(options, true);
+
+  /** An NSWindow around a CefWebContents; a popup's browser is CEF's to create, later. */
+  #window(options: NativeWindowOptions, popup: boolean): ReturnType<PopupBuilder> {
+    const parts: { built?: Omit<ReturnType<PopupBuilder>, 'window'> } = {};
+    const window = withAutoreleasePool(() =>
+      createMacOSWindow(options, (nsWindow, _options, requestClose) => {
         const rt = cocoa();
-        const contentView = rt.msgSend(window, rt.selectors.get('contentView'));
-        const { width, height } = contentSize(window);
-        const browser = createCefBrowser(contentView, width, height);
-        const contents = new CefWebContents(browser, options, requestClose);
+        const view = rt.msgSend(nsWindow, rt.selectors.get('contentView'));
+        const { width, height } = contentSize(nsWindow);
+        const contents = new CefWebContents(options, requestClose, this.#buildPopup, { popup });
         this.#live.add(contents);
         void contents.closed.then(() => this.#live.delete(contents));
+        if (!popup) {
+          contents.adopt(createCefBrowser(view, width, height), true);
+        }
+        parts.built = { contents, view, width, height };
         // do_close returns 1: the browser is destroyed when CEF's host view deallocs with the
         // window, which needs the drain's rolling autorelease pool.
         return { contents, teardown: () => contents.close(), release: () => undefined };
       }),
     );
+    if (parts.built === undefined) {
+      throw new Error('the window was built without its web contents');
+    }
+    return { window, ...parts.built };
   }
 
   /** Close every browser and flush cookies while the pump still runs, then stop it. */
