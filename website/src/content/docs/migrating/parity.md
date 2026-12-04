@@ -24,7 +24,7 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 
 | Module | macOS | Linux | Windows | Notes |
 | --- | :---: | :---: | :---: | --- |
-| `app` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Lifecycle, quit, paths and locale work everywhere. Linux's about dialog is blank, and Windows has none.](#app) |
+| `app` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Lifecycle, quit, paths and locale work everywhere. The about panel shows the name and version only (`setAboutPanelOptions` is inert); Windows shows it in a message box.](#app) |
 | `BrowserWindow` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [On Linux your app can't position its windows or tell when the user minimizes one. Windows reports moves and resizes only when a drag ends.](#browserwindow) |
 | `webContents` (core) | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Loading, navigation, scripts and IPC work everywhere. Windows has no DevTools yet, and its popups are untested.](#webcontents-core) |
 | `webContents.printToPDF` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [macOS and Linux. Engine-blocked on Windows.](#webcontentsprinttopdf) |
@@ -63,8 +63,8 @@ Quitting follows Electron's order. `app.quit()` fires `before-quit`, then closes
 
 - **macOS:** everything above, plus `app.dock`, the badge count, `hide`/`show`, the about panel, and the `activate`, `open-url` and `open-file` events (`open-url` for the URL schemes a build declares in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements)).
 - **Every OS:** URL schemes and launch at login are not registered at runtime. `setAsDefaultProtocolClient` and its two siblings return `false`, and `setLoginItemSettings` does nothing, each with one warning; `getLoginItemSettings` reports an app that is not a login item. On macOS, declare schemes in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements) instead. Main's `process` has Electron's `getSystemVersion`, `getSystemMemoryInfo`, `getProcessMemoryInfo`, `getCPUUsage`, `getHeapStatistics` and `getCreationTime`, in Electron's shapes and units. The numbers come from Bun's own counters, so a few fields Bun cannot see (shared memory, idle wakeups, the heap limit) are `0` or an estimate.
-- **Linux:** `showAboutPanel()` opens a plain GTK about dialog. Your app's name and version are not filled in on it yet.
-- **Windows:** Windows has no standard about panel, so `showAboutPanel()` does nothing.
+- **Linux:** `showAboutPanel()` opens a GTK about dialog with your app's name and version.
+- **Windows:** Windows has no standard about panel, so `showAboutPanel()` shows a message box with your app's name and version, as Electron does.
 - **Linux and Windows:**
   - `app.dock` is `undefined`, as in Electron.
   - `setBadgeCount` shows nothing and returns `false`, though `getBadgeCount` still returns what you set.
