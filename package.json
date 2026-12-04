@@ -94,6 +94,7 @@
     "test:coverage:gate": "bun scripts/check-coverage.ts",
     "validate": "bun run format:check && bun run lint && bun run type-check && bun run api:check && bun run test:budget && bun run test:coverage:gate",
     "pack:check": "npm pack --dry-run",
+    "e2e": "bun scripts/e2e.ts",
     "prepublishOnly": "bun run validate",
     "setup:hooks": "git config core.hooksPath .githooks",
     "validate:linux": "sh scripts/validate-linux.sh"

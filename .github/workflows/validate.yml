@@ -109,3 +109,68 @@ jobs:
           name: coverage-lcov
           path: coverage/lcov.info
           retention-days: 14
+
+  # The new-user path (scripts/e2e.ts): pack, init, install, dev, build, launch the built app.
+  e2e:
+    name: e2e (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Install Linux native deps (GTK 4 + WebKitGTK 6.0 + libnotify + libsecret + XTest + Xvfb)
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: |
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for try in 1 2 3; do
+            sudo timeout 240 apt-get "${apt_opts[@]}" update &&
+              sudo timeout 240 apt-get "${apt_opts[@]}" install -y libgtk-4-1 libwebkitgtk-6.0-4 libnotify4 libsecret-1-0 libxtst6 xvfb &&
+              exit 0
+            echo "apt try $try failed or stalled; retrying"
+            sudo dpkg --configure -a || true
+            sleep 10
+          done
+          exit 1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        timeout-minutes: 5
+        with:
+          bun-version-file: .bun-version
+
+      - name: Restore the Windows engine
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}\engines\${{ env.WINDOWS_ENGINE_ID }}
+          key: engine-${{ env.WINDOWS_ENGINE_ID }}
+
+      - name: New app end to end (macOS, the .app's binary)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: bun scripts/e2e.ts
+
+      - name: New app end to end (Linux, the .tar.gz app under Xvfb and the .deb)
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GDK_BACKEND: x11
+        run: xvfb-run -a bun scripts/e2e.ts
+
+      - name: New app end to end (Windows, an embedded engine build)
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        env:
+          BUNMASKA_ENGINES_PATH: ${{ runner.temp }}\engines
+        run: bun scripts/e2e.ts --engine ${{ env.WINDOWS_ENGINE_ID }}
