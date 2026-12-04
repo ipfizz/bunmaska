@@ -61,16 +61,16 @@ export abstract class AppShell extends EventEmitter {
 
   /** The OS about panel; Windows has none, so a box with the name and version, as Electron's. */
   showAboutPanel(): void {
+    const about = { name: this.getName(), version: this.getVersion() };
     const native = nativeApp();
     if (native.showAboutPanel !== undefined) {
-      native.showAboutPanel();
+      native.showAboutPanel(about);
       return;
     }
-    const name = this.getName();
     void dialog.showMessageBox({
       type: 'info',
-      title: `About ${name}`,
-      message: `${name} ${this.getVersion()}`,
+      title: `About ${about.name}`,
+      message: `${about.name} ${about.version}`,
       buttons: ['OK'],
     });
   }

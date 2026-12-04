@@ -86,6 +86,14 @@ export const GTK_FFI_SYMBOLS = {
     args: [],
     returns: FFIType.pointer,
   },
+  gtk_about_dialog_set_program_name: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
+  gtk_about_dialog_set_version: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
   gtk_window_set_decorated: {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,

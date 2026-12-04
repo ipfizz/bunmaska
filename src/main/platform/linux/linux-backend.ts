@@ -4,6 +4,7 @@ import type { NativeApplication, NativeWindow, NativeWindowOptions } from '../na
 import { ReadyLatch } from '../seam-state';
 import { readBorrowedString } from './glib-ffi';
 import { loadGObjectFFI } from './gobject-ffi';
+import { cstr } from '../cstr';
 import { loadGtkFFI } from './gtk-ffi';
 import { createLinuxDrain } from './gtk-run-loop';
 import { LinuxWindow } from './linux-window';
@@ -35,11 +36,13 @@ export class LinuxApplication implements NativeApplication {
     this.#ready.onReady(callback);
   }
 
-  showAboutPanel(): void {
-    const gtk = loadGtkFFI();
-    const dialog = gtk.symbols.gtk_about_dialog_new(); // ponytail: no name, version or parent; needs gtk_about_dialog_set_* in gtk-ffi
+  showAboutPanel(about: { readonly name: string; readonly version: string }): void {
+    const gtk = loadGtkFFI().symbols;
+    const dialog = gtk.gtk_about_dialog_new(); // ponytail: no parent window
     if (dialog !== null) {
-      gtk.symbols.gtk_window_present(dialog);
+      gtk.gtk_about_dialog_set_program_name(dialog, cstr(about.name));
+      gtk.gtk_about_dialog_set_version(dialog, cstr(about.version));
+      gtk.gtk_window_present(dialog);
     }
   }
 

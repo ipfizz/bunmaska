@@ -118,8 +118,8 @@ class CefApplication implements NativeApplication {
     this.#host.onQuitRequest?.(callback);
   }
 
-  showAboutPanel(): void {
-    this.#host.showAboutPanel?.();
+  showAboutPanel(about: { readonly name: string; readonly version: string }): void {
+    this.#host.showAboutPanel?.(about);
   }
 
   createWindow(options: NativeWindowOptions): NativeWindow {

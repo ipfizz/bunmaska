@@ -279,8 +279,8 @@ export interface NativeApplication {
   /** The OS asked the app to quit (macOS Cmd+Q, Dock Quit, logout); register before {@link start}. */
   onQuitRequest?(callback: () => void): void;
   readonly appKit?: NativeAppKit;
-  /** macOS and Linux. */
-  showAboutPanel?(): void;
+  /** macOS (from the bundle's Info.plist) and Linux (from `about`). */
+  showAboutPanel?(about: { readonly name: string; readonly version: string }): void;
   /** Where the engine keeps the app's web data (`app.getPath('userData')`); set before {@link start}. */
   setUserDataPath?(path: string): void;
   /** Windows: the process's taskbar and notification identity (AppUserModelID). */
