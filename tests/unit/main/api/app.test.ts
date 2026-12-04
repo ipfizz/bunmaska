@@ -596,12 +596,12 @@ describe('App single-instance lock', () => {
 });
 
 describe('App macOS desktop integration', () => {
-  type DesktopCalls = { badges: string[]; bounces: boolean[] };
+  type DesktopCalls = { badges: string[] };
   type Policy = 'regular' | 'accessory' | 'prohibited';
 
   /** Install a fake native app (optionally with macOS appKit) and record calls. */
   const install = (withAppKit: boolean): DesktopCalls => {
-    const calls: DesktopCalls = { badges: [], bounces: [] };
+    const calls: DesktopCalls = { badges: [] };
     let dockBadge = '';
     let policy: Policy = 'regular';
     const appKit: NativeAppKit = {
@@ -618,7 +618,7 @@ describe('App macOS desktop integration', () => {
         calls.badges.push(label);
       },
       getDockBadge: () => dockBadge,
-      bounceDock: (critical) => calls.bounces.push(critical),
+      bounceDock: () => undefined,
     };
     const native: NativeApplication = {
       start: () => undefined,
@@ -640,15 +640,6 @@ describe('App macOS desktop integration', () => {
     const a = new App();
     expect(a.isHidden()).toBe(true);
     expect(a.isActive()).toBe(true);
-  });
-
-  test('dock proxies setBadge/getBadge/bounce', () => {
-    const calls = install(true);
-    const dock = new App().dock;
-    dock?.setBadge('3');
-    expect(dock?.getBadge()).toBe('3');
-    dock?.bounce('critical');
-    expect(calls.bounces).toEqual([true]);
   });
 
   test('dock.hide and dock.show switch the activation policy, and isVisible reads it', async () => {

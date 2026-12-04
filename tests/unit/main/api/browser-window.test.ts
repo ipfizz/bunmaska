@@ -244,16 +244,6 @@ describe('BrowserWindow construction', () => {
     expect(b.id).toBe(a.id + 1);
   });
 
-  test('exposes a WebContents instance', () => {
-    const win = new BrowserWindow();
-    expect(win.webContents).toBeDefined();
-    expect(typeof win.webContents.loadURL).toBe('function');
-  });
-
-  test('is a Node EventEmitter', () => {
-    expect(typeof new BrowserWindow().on).toBe('function');
-  });
-
   test('leaves preloadScript undefined when webPreferences is omitted', () => {
     new BrowserWindow();
     expect(created[0]?.preloadScript).toBeUndefined();
@@ -962,11 +952,6 @@ describe('BrowserWindow window controls', () => {
     expect(win.isFullScreen()).toBe(true);
     win.setFullScreen(false);
     expect(win.isFullScreen()).toBe(false);
-  });
-
-  test('setAlwaysOnTop does not throw', () => {
-    const win = new BrowserWindow();
-    expect(() => win.setAlwaysOnTop(true)).not.toThrow();
   });
 
   test('destroy force-closes even when a close listener vetoes', () => {

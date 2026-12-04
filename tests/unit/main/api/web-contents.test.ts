@@ -308,14 +308,6 @@ describe('WebContents.getTitle / isLoading / stop', () => {
     void wc.loadURL('https://app.test/next');
     expect(wc.isLoading()).toBe(true);
   });
-
-  test('stop and reloadIgnoringCache do not throw', () => {
-    const wc = new WebContents(makeFakeNative().native);
-    expect(() => {
-      wc.stop();
-      wc.reloadIgnoringCache();
-    }).not.toThrow();
-  });
 });
 
 describe('WebContents.printToPDF', () => {

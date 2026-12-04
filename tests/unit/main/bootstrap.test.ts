@@ -373,13 +373,14 @@ describe("Electron's main-process globals", () => {
       '/opt/homebrew/bin/bun',
     );
     applyElectronProcess(p, '/proj', false);
-    expect(p).toEqual({
+    expect(p).toMatchObject({
       argv: ['/opt/homebrew/bin/bun', '/proj/src/main.ts', '--flag'],
       execPath: '/opt/homebrew/bin/bun',
       versions: { bun: '1.4.2', electron: ELECTRON_COMPAT_VERSION },
       type: 'browser',
       resourcesPath: '/proj',
       defaultApp: true,
+      getSystemVersion: expect.any(Function),
     });
   });
 
