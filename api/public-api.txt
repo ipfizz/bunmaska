@@ -2,8 +2,8 @@
 
 ## src/index.ts
 const app: App
-class App extends EventEmitter<any>
-  new(options?: EventEmitter.EventEmitterOptions) => App
+class App extends AppShell
+  new(options?: EventEmitterOptions) => App
   applicationMenu: Menu | null
   badgeCount: number
   commandLine: CommandLine

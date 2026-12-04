@@ -1,17 +1,16 @@
-import { EventEmitter } from 'node:events';
 import { isAbsolute } from 'node:path';
 import { InvalidArgumentError } from '../../common/errors';
-import { warnInert } from '../member-shims';
 import { CommandLine } from './app-command-line';
 import { type AppEnvironment, defaultAppEnvironment } from './app-environment';
 import { exitApp, isAppReady, quitApp, resetAppQuitting, whenAppReady } from './app-lifecycle';
 import { localeCountryCode } from './app-locale';
 import { resolveAppName, resolveAppVersion } from './app-metadata';
 import { type AppPathName, isAppPathName, resolveAppPath } from './app-paths';
-import { type Dock, displayBadgeCount, getDock } from './app-desktop';
+import { displayBadgeCount } from './app-desktop';
+import { AppShell } from './app-shell';
 import { Menu } from './menu';
 import { installAppHooks } from './menu-roles';
-import { engineUserAgent, nativeApp } from '../native-app';
+import { engineUserAgent } from '../native-app';
 import {
   exitAfterAppHandOff,
   hasAppInstanceLock,
@@ -41,7 +40,7 @@ type TestAccess = {
 let testAccess: TestAccess;
 
 /** Electron's `app`; an EventEmitter so the full listener API matches (D023). */
-export class App extends EventEmitter {
+export class App extends AppShell {
   #badgeCount = 0;
   #env: AppEnvironment | undefined;
   #nameOverride: string | undefined;
@@ -174,91 +173,10 @@ export class App extends EventEmitter {
     Menu.setApplicationMenu(menu);
   }
 
-  /** No-op off macOS. */
-  setActivationPolicy(policy: 'regular' | 'accessory' | 'prohibited'): void {
-    nativeApp().appKit?.setActivationPolicy(policy);
-  }
-
-  /** No-op off macOS. */
-  hide(): void {
-    nativeApp().appKit?.hide();
-  }
-
-  /** No-op off macOS. */
-  show(): void {
-    nativeApp().appKit?.show();
-  }
-
-  /** `false` off macOS. */
-  isHidden(): boolean {
-    return nativeApp().appKit?.isHidden() ?? false;
-  }
-
-  /** `false` off macOS. */
-  isActive(): boolean {
-    return nativeApp().appKit?.isActive() ?? false;
-  }
-
-  /** No-op where the platform has no standard about panel. */
-  showAboutPanel(): void {
-    nativeApp().showAboutPanel?.();
-  }
-
-  /** Inert, warned once: the about panel cannot be customized. */
-  setAboutPanelOptions(_options: Readonly<Record<string, unknown>>): void {
-    warnInert('app.setAboutPanelOptions');
-  }
-
   /** The launch switches plus appended ones, read back but never applied (Chromium's own). */
   get commandLine(): CommandLine {
     this.#commandLine ??= new CommandLine(process.argv);
     return this.#commandLine;
-  }
-
-  /** Inert, warned once: WebKit decides on GPU use itself. */
-  disableHardwareAcceleration(): void {
-    warnInert('app.disableHardwareAcceleration');
-  }
-
-  /** Inert, warned once: pages never get Node in Bunmaska. */
-  enableSandbox(): void {
-    warnInert('app.enableSandbox');
-  }
-
-  /** Windows: the taskbar and notification identity. A no-op elsewhere, as in Electron. */
-  setAppUserModelId(id: string): void {
-    nativeApp().setAppUserModelId?.(id);
-  }
-
-  /** `false`, warned once: a scheme is registered at build time, as Electron's packagers do. */
-  setAsDefaultProtocolClient(
-    _protocol: string,
-    _path?: string,
-    _args?: readonly string[],
-  ): boolean {
-    warnInert('app.setAsDefaultProtocolClient');
-    return false;
-  }
-
-  /** `false`, warned once, like {@link setAsDefaultProtocolClient}. */
-  removeAsDefaultProtocolClient(
-    _protocol: string,
-    _path?: string,
-    _args?: readonly string[],
-  ): boolean {
-    warnInert('app.removeAsDefaultProtocolClient');
-    return false;
-  }
-
-  /** `false`, warned once: the OS's default handler is not readable here. */
-  isDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): boolean {
-    warnInert('app.isDefaultProtocolClient');
-    return false;
-  }
-
-  /** `undefined` off macOS. */
-  get dock(): Dock | undefined {
-    return getDock();
   }
 
   /** Always cached for {@link getBadgeCount}; returns whether the dock showed it (macOS only). */
