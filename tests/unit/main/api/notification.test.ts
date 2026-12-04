@@ -105,6 +105,23 @@ describe('Notification.show', () => {
     expect(fired).toBe(1);
   });
 
+  test('reports failed, never show, where notifications cannot appear', () => {
+    setNotificationBackendForTesting({
+      isSupported: () => false,
+      present: (spec) => {
+        presented.push(spec);
+        return makeHandle();
+      },
+    });
+    const n = new Notification({ title: 'T' });
+    const events: string[] = [];
+    n.on('show', () => events.push('show'));
+    n.on('failed', (_event, error: string) => events.push(`failed: ${error}`));
+    n.show();
+    expect(events).toEqual([expect.stringMatching(/^failed: /)]);
+    expect(presented).toEqual([]);
+  });
+
   test('reflects mutated fields at show time', () => {
     const n = new Notification({ title: 'old' });
     n.title = 'new';
