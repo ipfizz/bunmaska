@@ -14,7 +14,7 @@ From your project root:
 bunmaska build
 ```
 
-The entry comes from your `bunmaska.config.ts` (pass it explicitly - `bunmaska build src/main.ts` - if you prefer). By default this targets **the operating system you run it on**; `--target macos|linux|windows` cross-builds from another host (a macOS `.app` still needs a macOS host for codesign, and a Linux package a macOS or Linux one: Windows has no executable bit to archive). A build is "your compiled code + the Bun runtime" - on macOS and Linux there is no engine to ship at all. Each target builds into its own `<os>-<arch>/` folder under `--out` (default: the current directory), such as `macos-arm64/` or `linux-x64/`, so one `--out` holds every target without their files mixing. Each build replaces its earlier output, so a file you deleted stops shipping, and it refuses to replace a folder it did not write. A name with no Latin letter or digit, like `Заметки`, needs an `id` (`--id` or the config): the `.deb` package and the default bundle id are named after the id's last part, since every such name would otherwise become `app`.
+The entry comes from your `bunmaska.config.ts` (pass it explicitly - `bunmaska build src/main.ts` - if you prefer). By default this targets **the operating system you run it on**; `--target macos|linux|windows` cross-builds from another host (a macOS `.app` needs a macOS host, because every macOS build is code-signed, and a Linux package a macOS or Linux one: Windows has no executable bit to archive). A build is "your compiled code + the Bun runtime" - on macOS and Linux there is no engine to ship at all. Each target builds into its own `<os>-<arch>/` folder under `--out` (default: the current directory), such as `macos-arm64/` or `linux-x64/`, so one `--out` holds every target without their files mixing. Each build replaces its earlier output, so a file you deleted stops shipping, and it refuses to replace a folder it did not write. A name with no Latin letter or digit, like `Заметки`, needs an `id` (`--id` or the config): the `.deb` package and the default bundle id are named after the id's last part, since every such name would otherwise become `app`.
 
 ### What ships with the executable
 
@@ -31,7 +31,7 @@ export default defineConfig({
 });
 ```
 
-Every script beside or below your entry whose path contains `preload` - `preload.js`, `preload.ts`, `src/preload/index.ts`, `settings-preload.mjs`, but never a test, a `.d.ts` or anything in `node_modules` - is bundled on the way, to the same relative path, so `require('electron')` and its own imports are already resolved when it ships, and `process.env.NODE_ENV` reads `production`, as in the renderer build (`development` under `bunmaska dev`). A `.ts` preload ships too, bundled under its own name, so `join(dir, 'preload.ts')` keeps working. Name any other preload in your config: `preload: ['src/bridge.js']`. A packaged app can still bundle a preload at runtime, but there `electron` cannot resolve (Bunmaska's renderer sources are not inside the executable), so a preload the build missed fails at `new BrowserWindow` with an error naming those two fixes.
+Every script beside or below your entry whose path contains `preload` - `preload.js`, `preload.ts`, `src/preload/index.ts`, `settings-preload.mjs`, but never a test, a `.d.ts` or anything in `node_modules` - is bundled on the way, to the same relative path, so `require('electron')` and its own imports are already resolved when it ships, and `process.env.NODE_ENV` reads `production`, as in the renderer build (`development` under `bunmaska dev`). A `.ts` preload ships too, bundled under its own name, so `join(dir, 'preload.ts')` keeps working. Name any other preload in your config: `preload: ['src/bridge.js']`. A packaged app can still bundle a preload at runtime, but there `electron` cannot resolve (Bunmaska's renderer sources are not inside the executable), so a preload the build missed is logged on stderr with an error naming those two fixes, and its window opens without it.
 
 Every build also writes a small `package.json` there with your project's name and version, which is where [`app.getName()`](/docs/api/app) and `app.getVersion()` look in a packaged app.
 
@@ -43,6 +43,7 @@ Electron's path idioms work unchanged after `bunmaska build`, however the app is
 - A compiled binary sees `__dirname` as your entry's folder on the build machine and `import.meta.dir` as Bun's embedded `/$bunfs/root`. `loadFile` and `webPreferences.preload` map paths built from either, like `path.join(__dirname, 'preload.js')`, onto the shipped copy. Your own `fs` calls get the raw path, so resolve the files you read yourself against `app.getAppPath()`.
 - `process.resourcesPath` is the same folder, so `app.isPackaged ? process.resourcesPath : __dirname` finds a file that sits beside your entry.
 - Inside a `.app`, each `.dylib` moves to `Contents/Frameworks`, the one folder where codesign signs libraries, and a link keeps its old path working: `dlopen(join(app.getAppPath(), 'native', 'libfoo.dylib'))` loads it. Give your libraries distinct file names: `Frameworks` is flat, and a build with two `libfoo.dylib` stops and names both.
+- A page loaded with `loadFile` gets Electron's `file://` rules: it may load other `file://` URLs, so module scripts, `fetch('./data.json')` and canvas reads of local images work, while requests to `http(s)` origins still follow CORS. See [`loadFile`](/docs/api/web-contents#contentsloadfilefilepath-options).
 - Only what sits beside or below your entry ships. A path that climbs out of its folder, like `path.join(__dirname, '../renderer/index.html')`, works in dev and is missing once packaged: keep the entry at the top of what you ship, or let the [`renderer` block](#bundling-your-renderer) build and ship the page.
 
 ## macOS
@@ -57,6 +58,7 @@ You get:
 - **`.app` bundle** - named from `--name`, else `name` in `bunmaska.config.ts`, else the entry file's stem - with a `.icns` icon converted from your PNG. Its `Info.plist` carries your `package.json` version and requires **macOS 13 or later**, the oldest macOS a Bun-compiled binary loads on.
 - **A code signature, always.** Without `--sign` the build seals the bundle ad hoc (no certificate), so a downloaded copy reaches Gatekeeper's unidentified-developer prompt instead of being called damaged. `--sign -` signs ad hoc with the hardened runtime, as a Developer ID build is signed; an ad-hoc app has no Team ID, so the hardened runtime's library validation then refuses your own `.dylib` files, which load in a Developer ID build.
 - **`.dmg`** - the drag-to-Applications disk image. With `--notarize` it is built after notarization, so it wraps the stapled app.
+- **Launch it the way users will:** `open macos-arm64/MyApp.app`, or a double-click in Finder. Started as a raw binary from a terminal (`MyApp.app/Contents/MacOS/MyApp`), the app can paint a white window until you click it to bring it to the front; a launch through Finder or `open` brings it up drawn.
 - **Code signing & notarization** (optional but recommended for distribution):
 
 ```sh
@@ -114,7 +116,7 @@ The build targets the host architecture: an `x64` box produces `x64`, an **ARM64
 
 ## Windows
 
-`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `windows-x64/<Name>/` directory and zips it. Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A build that would ship no engine stops before compiling. One that bakes a pin without embedding it warns: that app runs only where its pinned engine is installed in the store; `BUNMASKA_WEBKIT_PATH` works under `bunmaska dev` and `run` only. Only a Windows host can stamp the `.exe` icon and version info (the app name as its description, your `package.json` author as its company); a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
+`bunmaska build --target windows` compiles a self-contained `.exe` into a portable `windows-x64/<Name>/` directory and zips it. Because Windows ships no system WebKit, the app needs a **WinCairo `WebKit2.dll`**, and without one it refuses to start. To ship one, embed it: `--embed-engine <dir>`, or `engine.embed: true` with an installed engine pin (`bunmaska engine install <id>` first). A build that would ship no engine stops before compiling. One that bakes a pin without embedding it warns: that app runs only where its pinned engine is installed in the store. Only a Windows host can stamp the `.exe` icon and version info (the app name as its description, your `package.json` author as its company); a cross-build from macOS or Linux leaves them out and says so. The stable-train build and ARM64 are next. See [Platform Support](/docs/platforms) and the [roadmap](/roadmap).
 
 ## The engine pin
 
@@ -140,7 +142,7 @@ export default defineConfig({
 
 With that block in place:
 
-- **`bunmaska dev`** builds the renderer up front, then **rebuilds and live-reloads** the open windows when you edit anything under the renderer entry's directory - a React component edit no longer restarts the whole app. A broken edit prints the bundler error and keeps the dev loop alive.
+- **`bunmaska dev`** builds the renderer up front, then **rebuilds and live-reloads** the open windows when you edit anything the renderer entry imports (inside its folder or not), any file in that folder, or a `renderer.copy` source - a React component edit no longer restarts the whole app. A broken edit prints the bundler error and keeps the dev loop alive.
 - **`bunmaska build`** builds the renderer first and ships the output as a `renderer/` directory with the app's other files, on all three platforms. In dev the output stays in `outDir` (`dist/renderer` by default) under the project, so point `loadFile` at whichever applies:
 
 ```ts
