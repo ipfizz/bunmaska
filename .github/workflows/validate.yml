@@ -32,9 +32,19 @@ jobs:
 
       - name: Install Linux native deps (GTK 4 + WebKitGTK 6.0 + libnotify + libsecret + XTest + Xvfb)
         if: runner.os == 'Linux'
+        timeout-minutes: 15
+        # A stalled mirror once held apt for 40 minutes: bound each try and retry.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libnotify4 libsecret-1-0 libxtst6 xvfb
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for try in 1 2 3; do
+            sudo timeout 240 apt-get "${apt_opts[@]}" update &&
+              sudo timeout 240 apt-get "${apt_opts[@]}" install -y libgtk-4-1 libwebkitgtk-6.0-4 libnotify4 libsecret-1-0 libxtst6 xvfb &&
+              exit 0
+            echo "apt try $try failed or stalled; retrying"
+            sudo dpkg --configure -a || true
+            sleep 10
+          done
+          exit 1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
