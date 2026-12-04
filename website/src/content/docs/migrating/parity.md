@@ -5,7 +5,7 @@ seoTitle: "Electron API parity matrix - per module, per platform"
 order: 2
 ---
 
-We're allergic to lying in tables, so here's the honest map. Bunmaska implements **~21 of Electron's main-process modules**, which covers most of what a typical webview app uses. It runs on **three platforms**, and none of them bundles Chromium:
+We're allergic to lying in tables, so here's the honest map. Electron's main process has 41 modules; Bunmaska implements **23 of them**, which covers most of what a typical webview app uses. Of the other 18, four are [not built yet](#not-implemented-yet) and fourteen are [out of scope by design](#out-of-scope-by-design). It runs on **three platforms**, and none of them bundles Chromium (the opt-in [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) on macOS is a separate, experimental install):
 
 - **macOS** uses AppKit and the system's own WebKit (`WKWebView`).
 - **Linux** uses GTK 4 and the system's WebKitGTK 6.
@@ -24,9 +24,9 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 
 | Module | macOS | Linux | Windows | Notes |
 | --- | :---: | :---: | :---: | --- |
-| `app` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Lifecycle, quit, paths and locale work everywhere. Windows has no about panel.](#app) |
+| `app` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Lifecycle, quit, paths and locale work everywhere. Linux's about dialog is blank, and Windows has none.](#app) |
 | `BrowserWindow` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [On Linux your app can't position its windows or tell when the user minimizes one. Windows reports moves and resizes only when a drag ends.](#browserwindow) |
-| `webContents` (core) | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Loading, navigation, scripts and IPC work everywhere. Windows has no DevTools or pop-up handler yet.](#webcontents-core) |
+| `webContents` (core) | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Loading, navigation, scripts and IPC work everywhere. Windows has no DevTools yet, and its popups are untested.](#webcontents-core) |
 | `webContents.printToPDF` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [macOS and Linux. Engine-blocked on Windows.](#webcontentsprinttopdf) |
 | `webContents.capturePage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [macOS and Linux. Not possible on Windows today.](#webcontentscapturepage) |
 | `webContents.sendInputEvent` | <span class="st st-none" role="img" aria-label="not implemented"></span> | <span class="st st-none" role="img" aria-label="not implemented"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Windows only, without modifier keys.](#webcontentssendinputevent) |
@@ -37,10 +37,10 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 | `clipboard` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Text, HTML and images everywhere. Reads return Promises.](#clipboard) |
 | `Tray` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Context menus work on all three. Linux needs a panel that speaks StatusNotifierItem.](#tray) |
 | `Notification` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [macOS needs a packaged `.app`. `click` works on all three.](#notification) |
-| `nativeImage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Windows ignores JPEG quality.](#nativeimage) |
+| `nativeImage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Works everywhere. Windows ignores JPEG quality.](#nativeimage) |
 | `nativeTheme` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Forcing light or dark with `themeSource` restyles the page on macOS only.](#nativetheme) |
-| `globalShortcut` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Linux works under X11 only. Media keys work on Windows and Linux, not macOS.](#globalshortcut) |
-| `shell` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Linux can't highlight the file in its folder.](#shell) |
+| `globalShortcut` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Linux works under X11 only. Media keys work on Windows and Linux, not macOS.](#globalshortcut) |
+| `shell` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Works everywhere. Linux can't highlight the file in its folder.](#shell) |
 | `protocol` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-blocked" role="img" aria-label="engine-blocked"></span> | [Custom schemes like `app://` serve on macOS and Linux. Not possible on Windows today.](#protocol) |
 | `screen` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Hot-plug events fire. Linux can't read the cursor or work area.](#screen) |
 | `powerMonitor` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Idle, battery, sleep and lock. Linux idle time is always 0; sleep/lock need logind.](#powermonitor) |
@@ -48,7 +48,8 @@ Support is not the same on every platform, and we won't pretend it is. Start wit
 | `safeStorage` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [One key per `app.getName()`. Linux needs a running keyring.](#safestorage) |
 | `systemPreferences` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Media permissions, accessibility trust, user defaults and the accent color on macOS.](#systempreferences) |
 | `session` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [One default session. Cookies on macOS and Linux only.](#session) |
-| `autoUpdater` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Signed updates download, install and relaunch on all three. Unlike Electron, you start the download yourself, and `.deb` installs can't update themselves.](#autoupdater) |
+| `autoUpdater` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Signed updates download, install and relaunch on all three. The feed is Bunmaska's own, and `.deb` installs can't update themselves.](#autoupdater) |
+| `crashReporter` | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Accepted so startup code runs, but no crash report is ever collected.](#accepted-but-ignored-or-refused) |
 | Accelerator strings, `app.getPath` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | [Parse and resolve the same on all three.](#accelerator-strings-and-appgetpath) |
 | `requestSingleInstanceLock` | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> | [Not yet tested on Windows.](#requestsingleinstancelock) |
 
@@ -61,6 +62,7 @@ Works like Electron on all three: `whenReady`, the quit sequence, `getPath`, nam
 Quitting follows Electron's order. `app.quit()` fires `before-quit`, then closes every window, then fires `will-quit` and `quit`. Any window's `close` listener can cancel the quit, and so can `before-quit` and `will-quit`. Page `beforeunload` handlers don't run and can't cancel it. The `quit` menu role runs the same sequence on every OS. On macOS, Cmd+Q, the Dock's Quit and logging out run it too.
 
 - **macOS:** everything above, plus `app.dock`, the badge count, `hide`/`show`, the about panel, and the `activate`, `open-url` and `open-file` events (`open-url` for the URL schemes a build declares in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements)).
+- **Every OS:** URL schemes and launch at login are not registered at runtime. `setAsDefaultProtocolClient` and its two siblings return `false`, and `setLoginItemSettings` does nothing, each with one warning; `getLoginItemSettings` reports an app that is not a login item. On macOS, declare schemes in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements) instead. Main's `process` has Electron's `getSystemVersion`, `getSystemMemoryInfo`, `getProcessMemoryInfo`, `getCPUUsage`, `getHeapStatistics` and `getCreationTime`, in Electron's shapes and units. The numbers come from Bun's own counters, so a few fields Bun cannot see (shared memory, idle wakeups, the heap limit) are `0` or an estimate.
 - **Linux:** `showAboutPanel()` opens a plain GTK about dialog. Your app's name and version are not filled in on it yet.
 - **Windows:** Windows has no standard about panel, so `showAboutPanel()` does nothing.
 - **Linux and Windows:**
@@ -94,9 +96,11 @@ Native parent, child and modal windows (`parent` / `modal` constructor options) 
 
 ### `webContents` (core)
 
-Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do. On Windows that needs a WinCairo engine with `WKPageCallAsyncJavaScript` (the shipped one has it); with an older engine a script of several statements still needs `'unsafe-eval'` (one expression never does).
+Loading pages, navigation events, `executeJavaScript`, zoom, `insertCSS` and `send` work on all three. `loadURL` and `loadFile` return Electron's promise, and `executeJavaScript` and `insertCSS` ignore the page's Content-Security-Policy as Electron's do. On Windows that goes through WinCairo's `WKPageCallAsyncJavaScript`, not yet verified on a real Windows machine; with an engine that lacks it, a script of several statements still needs `'unsafe-eval'` (one expression never does).
 
 `will-navigate` fires for a main-frame navigation the page starts and `event.preventDefault()` keeps the page, on every OS, so Electron's [navigation lock](https://www.electronjs.org/docs/latest/tutorial/security#13-disable-or-limit-navigation) works. macOS and Blink ask before the request goes out; Linux and Windows as the load starts, stopping a refused page before it runs, and they also ask about history steps. `did-start-navigation`, `page-title-updated` and `destroyed` fire as in Electron, `did-fail-load` passes the URL that failed and Chromium's error codes, and `getURL()` is the committed URL, never one still loading. The page's `window.close()` closes its window (a `close` listener can veto it); on Windows that is unverified.
+
+Pages run in WebKit's own web process on every OS, as Chromium's renderers do. When that process dies, macOS emits `render-process-gone` and leaves the page blank until you load it again, as Electron does; Linux and Windows don't report it yet.
 
 `setWindowOpenHandler` is called for `window.open()` and for `target="_blank"` links and forms, and with no handler every popup opens, as in Electron. `{ action: 'allow' }` opens a real popup: the page gets its window object back, the popup keeps `window.opener` (OAuth popups work), `did-create-window` fires, and the popup closes with its opener unless you return `outlivesOpener: true`. `frameName` is always `''`, and only on macOS (WebKit and Blink) can the page's `features` size the popup. On Windows popups are unverified. To send the URL to the browser instead, check its scheme (`https:`, `mailto:`), call `shell.openExternal(url)` and return `{ action: 'deny' }`.
 
@@ -133,7 +137,7 @@ Limits on Windows:
 
 ### `ipcMain` and `ipcRenderer`
 
-Works on all three: `ipcMain.handle` and `on`, `event.reply`, `ipcRenderer.invoke`, `send` and `on`, and `webContents.send`. A preload written for Electron runs unchanged: `require('electron')` and `import ... from 'electron'` both resolve to Bunmaska's renderer, and the preload sees Electron's sandboxed `process`. `ipcMain` is an `EventEmitter`, as in Electron. `invoke` has no timeout, a failing handler is logged in main, and the page's `invoke` rejects with Electron's `Error invoking remote method '<channel>': <Name>: <message>`.
+Works on all three: `ipcMain.handle` and `on`, `event.reply`, `ipcRenderer.invoke`, `send` and `on`, and `webContents.send`. A preload written for Electron runs unchanged: `require('electron')` and `import ... from 'electron'` both resolve to Bunmaska's renderer, and the preload sees Electron's sandboxed `process`, `loaded` event included. A preload that throws, or that cannot be read or bundled, is logged on main's stderr as `Unable to load preload script <path>: ...` and the window opens without it, as in Electron. `ipcMain` is an `EventEmitter`, as in Electron. `invoke` has no timeout, a failing handler is logged in main, and the page's `invoke` rejects with Electron's `Error invoking remote method '<channel>': <Name>: <message>`.
 
 Differences on every OS:
 
@@ -159,7 +163,7 @@ Who can reach your handlers:
 On every OS:
 
 - Electron's rules hold: calls are synchronous, functions are proxied in both directions (so `window.api.onSomething(callback)` works), promises and errors cross, and nested objects keep their functions. Exposing `ipcRenderer` itself gives the page an empty object, as in Electron.
-- Everything else is copied with structured-clone rules. Unlike Electron, a circular structure or a symbol throws, an object passed twice arrives as two copies, and DOM elements and `Blob`s cannot cross. See [contextBridge](/docs/api/context-bridge#contextbridgeexposeinmainworldapikey-api).
+- Everything else is copied with structured-clone rules. Unlike Electron, a circular structure or a symbol throws, an object passed twice arrives as two copies, and DOM elements and `Blob`s arrive as empty objects. See [contextBridge](/docs/api/context-bridge#contextbridgeexposeinmainworldapikey-api).
 - Calls have no timeout, as in Electron.
 - The preload and the bridge run in the top frame only, not in iframes.
 
@@ -189,7 +193,7 @@ Keyboard shortcuts (`accelerator`) work on macOS only. On Linux and Windows the 
 
 Open, save, message and error dialogs work on all three, in both Electron forms: the `Promise` methods and the blocking `*Sync` ones.
 
-- **macOS:** pass a window as the first argument and the dialog is a sheet on it, as in Electron. While a sheet or a window-less open or save panel is up, your main process keeps running. A message box without a window, `showErrorBox` and the `*Sync` forms wait for the user, as Electron's do.
+- **macOS:** pass a window as the first argument and the dialog is a sheet on it, as in Electron. While a sheet or a window-less open or save panel is up, your main process keeps running. `showErrorBox` and the `*Sync` forms wait for the user, as Electron's do. A `showMessageBox` with no visible window (none passed, or one hidden or minimized) runs app-modal and pauses the main process too, timers, IPC and signal handlers included, until the user answers, where Electron's keeps it running: pass a visible window to get a sheet that does not block.
 - **Linux:** a window passed first is accepted but ignored: the dialog opens as a separate window.
 - **Windows:** every dialog, `showErrorBox` included, blocks the main process until it closes. It is modal to the window passed first, as in Electron, else to the app's active window, so the page can't open a second dialog while one is up. On Linux `showErrorBox` doesn't wait for the user, where Electron's does.
 - **Linux:** file dialogs take `title` and `buttonLabel`. `showHiddenFiles` is GTK's own Ctrl+H toggle, and a message box shows no title or checkbox, because GTK's alert dialog has neither; `checkboxChecked` comes back as you passed it. `signal` closes any message box.
@@ -251,7 +255,7 @@ Loading an image (from a path, a buffer or a data URL), encoding it as PNG or JP
 
 System-wide shortcuts that fire even when your app is not focused.
 
-- **macOS:** works, even when the app is not packaged.
+- **macOS:** works, even when the app is not packaged. `register` returns `false` for `PrintScreen`, the lock keys, `F21`-`F24` and characters typed with Shift (`!`, `?`), which have no key code there, and for the media keys (below).
 - **Windows:** works, `PrintScreen` and the lock keys included. A character typed with Shift (`!`, `?`, `Plus`) registers as Shift plus its key on a US keyboard, as in Electron.
 - **Linux:** works under X11 only. Linux desktops run on one of two display systems, X11 or Wayland, and Ubuntu and Fedora default to Wayland. Under Wayland, `isSupported()` is `false`, `register` returns `false` and nothing is grabbed, even through XWayland. Supporting Wayland means asking the desktop for permission through its global-shortcuts portal, which Bunmaska doesn't do yet. Check the return value of `register` and offer an in-app shortcut as a fallback. Under X11, shortcuts fire regardless of NumLock and CapsLock.
 - **Every OS:** media and volume keys (`MediaPlayPause`, `VolumeUp` and friends) parse. Windows (`RegisterHotKey` media VKs) and Linux X11 (`XF86Audio*` keysyms) can grab them. Carbon cannot grab those NX_SYSDEFINED keys, so `register` returns `false` for them on macOS. The numpad keys and `Insert` work. An accelerator that can't be parsed makes `register` return `false` instead of throwing.
@@ -345,7 +349,8 @@ On every OS:
 
 There is one session, `session.defaultSession`. `fromPartition('')` returns it; any other partition throws rather than share its cookies, and `fromPath` is not implemented. Reading `session.webRequest` throws too: WebKit has no request interception, so set a Content-Security-Policy with a `<meta>` tag instead.
 
-- **Permissions:** `setPermissionRequestHandler` decides camera and microphone requests on macOS; without one, WebKit prompts. On Linux and Windows the engine never asks the app (WebKitGTK denies by default), so the handler goes unheard and Bunmaska logs that once. `setPermissionCheckHandler` is accepted and never called.
+- **Permissions:** `setPermissionRequestHandler` decides camera and microphone requests on macOS, and every request on the [Blink engine](/docs/concepts/engine#the-blink-engine-experimental); without one, WebKit prompts. On Linux and Windows the engine never asks the app (WebKitGTK denies by default), so the handler goes unheard and Bunmaska logs that once. `setPermissionCheckHandler` is accepted and never called.
+- **Preloads:** `registerPreloadScript({ type: 'frame', filePath })` and Electron's older `setPreloads` add preloads that run in every window created afterwards, before its own, as electron-log's `log.initialize()` expects. A `service-worker` registration is kept but never runs.
 
 - **Every OS:** `setUserAgent` sets the User-Agent for windows created after the call. Use `webContents.setUserAgent` for a window that already exists. `getUserAgent()` returns the engine's own User-Agent until you set one, as Electron does, so `${ses.getUserAgent()} MyApp/1.2` keeps WebKit's tokens.
 - **macOS and Linux:** `cookies.get`, `set` and `remove` work, matching cookies the way browsers do (RFC 6265).
@@ -355,7 +360,7 @@ There is one session, `session.defaultSession`. `fromPartition('')` returns it; 
 - **Windows:** every `cookies` method rejects with `UnsupportedPlatformError`. WinCairo has no way to read or write a single cookie; it can only delete them all.
 - **`clearStorageData()`:**
   - macOS and Linux clear all website data: cookies, caches, local storage, IndexedDB and the rest. Pages that are still open keep their in-memory cache until they reload.
-  - Windows clears cookies, local storage, IndexedDB, service workers, Cache API storage (`caches`) and the HTTP cache, but not the session storage of windows still open.
+  - Windows clears cookies and Cache API storage (`caches`), plus local storage, IndexedDB, service workers and the HTTP cache through WinCairo's removers for them, which are not yet verified on a real Windows machine (an engine without them clears only the first two). The session storage of windows still open is not cleared.
   - On every OS, passing the `origin` or `storages` options rejects rather than quietly clearing everything.
 - **macOS, in development:** every Bunmaska app you run unpackaged (`bunmaska dev`, `bun main.ts`) shares one cookie jar and one set of web storage, across all your projects, because they all run as the same `bun` process. Logins and `localStorage` from one project show up in another. A packaged `.app` gets its own.
 - **Windows:** cookies and web storage live in a `WebKit` folder under `app.getPath('userData')`, one per app, as Electron keeps them under `userData`. As in Electron, set a custom `userData` path before the app is ready.
@@ -436,15 +441,15 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 - A real `getSystemIdleTime` (today it is always `0`).
 - Global shortcuts under Wayland (today `register` returns `false` there).
 - Menu keyboard shortcuts.
-- The minimized state, and the `minimize` and `restore` events.
 - The cursor position and the work area in `screen`.
 - Your app's name and version in the about dialog.
+- `render-process-gone` when a page's web process dies.
 
 **Windows**
 
 - A test of `window.open` popups and the page's `window.close()`.
-- DevTools (engine-blocked: no verified WinCairo inspector symbol).
-- Live dark-mode changes in `nativeTheme`.
+- DevTools (not wired up yet).
+- `render-process-gone` when a page's web process dies.
 - Menu keyboard shortcuts.
 - An isolated world for the preload (engine-blocked: WinCairo has no content-world API).
 - JPEG quality in `nativeImage`.
@@ -458,7 +463,10 @@ Gaps inside modules that already ship. We're filling them. Gaps mentioned above 
 Differences in behavior today, on every OS unless noted. Some are by design, like async clipboard reads. Others are on the list to fix. Each is also documented on its API page.
 
 - **IPC copies like structured clone, but without identity.** A value sent twice in one message arrives as two copies, and a circular structure is refused. `ipcRenderer.sendSync` throws. See [ipcRenderer](/docs/api/ipc-renderer#ipcrenderersendchannel-args).
-- **`contextBridge` can't copy circular structures, symbols, DOM elements or `Blob`s**, and `ipcRenderer` exists only in the preload on macOS and Linux.
+- **`contextBridge` can't copy circular structures or symbols, and DOM elements and `Blob`s arrive as empty objects**, and `ipcRenderer` exists only in the preload on macOS and Linux.
+- **Pages and preloads never get Node.** `nodeIntegration: true` is ignored with a warning, and every preload runs sandboxed, whatever `sandbox` says. On macOS and Linux `contextIsolation: false` is ignored too; on Windows the preload always shares the page's world.
+- **`process.versions.chrome` is `undefined`**, in main and in preloads: there is no Chromium to report.
+- **`executeJavaScript` results are copied as JSON copies them**, so a `Map` arrives as `{}`, where IPC values are structured-cloned.
 - **`protocol.handle` serves custom schemes only**, and reads a `Response` body whole instead of streaming it. Electron can intercept `http`, `https` and `file`.
 - **The default application menu exists on macOS only.** Linux and Windows get no menu bar until you set one.
 - **`app.quit()` runs no `beforeunload` handlers.** Only main-process listeners and window `close` listeners can cancel it.
@@ -466,8 +474,12 @@ Differences in behavior today, on every OS unless noted. Some are by design, lik
 - **`app.setPath` does not require the folder to exist.**
 - **On macOS and Windows, `getPreferredSystemLanguages()` returns a single entry**, the same value as `getLocale()`.
 - **`BrowserWindow.fromId` returns `undefined`** for an unknown id, not `null`.
+- **`width` and `height` size the outer window on macOS and Windows**, as in Electron, but `useContentSize` works on macOS only: Linux always sizes the content area, and Windows always the outer window.
+- **A frameless window drags from `--app-region: drag`**, a CSS custom property, because WebKit drops Electron's `-webkit-app-region`. Declare both. See [Frameless windows](/docs/concepts/frameless-windows).
+- **URL schemes and launch at login are registered at build time, not at runtime.** `app.setAsDefaultProtocolClient` returns `false` and `app.setLoginItemSettings` does nothing; on macOS declare schemes in `mac.protocols`.
 - **`process.resourcesPath` is `app.getAppPath()`**, the folder your files ship to, not a `resources` folder holding `app.asar`. A packaged app's `__dirname` is your entry's folder on the build machine: `loadFile` and preloads map it onto the shipped files, your own `fs` calls do not. See [Paths in a packaged app](/docs/building#paths-in-a-packaged-app).
 - **`dialog` methods ignore the parent window on Linux.** On Linux `showErrorBox` doesn't block. On Windows a save dialog's `defaultPath` can't be a bare folder.
+- **On macOS, a message box with no visible window pauses the main process** until the user answers it, timers and IPC included; Electron keeps running. Pass a visible window to get a sheet, which does not block.
 - **`clipboard`, `shell` and `nativeImage` work in the main process only.** Call them there and expose what the page needs through IPC. Clipboard reads return Promises.
 - **`shell.openExternal` resolves `true` or `false`** instead of rejecting on failure.
 - **`cookies.set` defaults `path` to `/`**, not the URL's directory.
@@ -487,17 +499,29 @@ So that Electron startup code runs, a few calls are accepted and do nothing. Eac
 
 - `app.commandLine.appendSwitch` and `appendArgument`. They are Chromium switches; `hasSwitch` and `getSwitchValue` still read them back.
 - `app.disableHardwareAcceleration()`, `app.enableSandbox()` and `app.setAboutPanelOptions()`.
-- `win.setIcon()` (a window shows the packaged app's icon) and `webContents.setVisualZoomLevelLimits()` (pinch zoom follows WebKit's default).
+- `app.setAsDefaultProtocolClient()`, `removeAsDefaultProtocolClient()` and `isDefaultProtocolClient()`, which return `false`: schemes are registered when the app is built (`mac.protocols` on macOS).
+- `app.setLoginItemSettings()`; `getLoginItemSettings()` reports an app that is not a login item.
+- `win.setIcon()` (a window shows the packaged app's icon), `win.setMenu(menu)` on Linux and Windows (a window shows the application menu, never one of its own) and `webContents.setVisualZoomLevelLimits()` (pinch zoom follows WebKit's default).
+- `session.setPermissionRequestHandler()` on Linux and Windows, where the engine never asks the app, and `session.setPermissionCheckHandler()` everywhere.
 - `crashReporter.start()`. The rest of `crashReporter` answers as if no crash ever happened.
 - `protocol.registerSchemesAsPrivileged()`.
 
-Hooks that would leave your app exposed or broken if they silently did nothing throw a `BunmaskaError` with code `ERR_NOT_SUPPORTED` instead: `session.webRequest`, `session.fromPartition()` with a named partition, and `app.setAsDefaultProtocolClient()`.
+Hooks that would leave your app exposed or broken if they silently did nothing throw a `BunmaskaError` with code `ERR_NOT_SUPPORTED` instead: `session.webRequest`, and a named partition in `session.fromPartition()` or `webPreferences.partition`.
+
+## Not implemented yet
+
+Four of Electron's modules are not built yet, though nothing rules them out. They import, so code that only reaches them on some platforms runs, and using one throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`:
+
+- `MessageChannelMain` (message ports between main and pages). Use `ipcMain` and `ipcRenderer` channels.
+- `webFrameMain` (a page's frames as main-process objects). Each view has one frame; an IPC event's `senderFrame` gives its `url` and `origin`.
+- `ServiceWorkerMain` (a page's service workers from main).
+- `ShareMenu` (the macOS share menu).
 
 ## Out of scope by design
 
 Bunmaska doesn't bundle Chromium, and these features are not planned. Most belong to Chromium itself. That's deliberate:
 
-`BaseWindow` / `BrowserView` / `WebContentsView` / `View` / `ImageView` (several views inside one window) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · crash reports (`crashReporter` is accepted and does nothing) · `contentTracing` · `sharedTexture` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
+`BaseWindow` / `BrowserView` / `WebContentsView` / `View` / `ImageView` and the `<webview>` tag (several views inside one window) · Node in the page (`nodeIntegration`, `@electron/remote`) · `desktopCapturer` · `net` / `netLog` · `webRequest` / proxy · crash reports (`crashReporter` is accepted and does nothing) · `contentTracing` · `sharedTexture` · `utilityProcess` · `TouchBar` · `inAppPurchase` · Chrome extensions · `pushNotifications` · Web Serial / WebHID / WebUSB.
 
 For two of them, Bun already has the replacement. Instead of `net`, use `fetch` in the main process. Instead of `utilityProcess`, use `Bun.spawn` or a `Worker`. Using one of these modules throws an error that says so, with the replacement when there is one.
 
