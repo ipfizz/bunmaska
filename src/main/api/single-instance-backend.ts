@@ -12,6 +12,7 @@ type UnixSocketListener = { stop(closeActiveConnections?: boolean): void };
 export const createLockBackend = (): LockBackend => {
   let server: UnixSocketListener | undefined;
   let removeLockOnExit: (() => void) | undefined;
+  let socketOnExit: string | undefined;
 
   const removeFile = (path: string): void => {
     try {
@@ -29,7 +30,13 @@ export const createLockBackend = (): LockBackend => {
         writeFileSync(lockPath, String(pid), { flag: 'wx' });
         // A lock left behind names a pid the OS will reuse, blocking every later launch.
         // Prepended so it runs before the Windows TerminateProcess exit hook (D043).
-        removeLockOnExit = () => removeFile(lockPath);
+        // The socket goes too: Chromium leaves no singleton file behind a clean exit.
+        removeLockOnExit = () => {
+          removeFile(lockPath);
+          if (socketOnExit !== undefined) {
+            removeFile(socketOnExit);
+          }
+        };
         process.prependOnceListener('exit', removeLockOnExit);
         return true;
       } catch {
@@ -65,6 +72,7 @@ export const createLockBackend = (): LockBackend => {
     startServer(socketPath, onMessage) {
       // A leftover socket file from a crashed primary would block bind.
       removeFile(socketPath);
+      socketOnExit = socketPath;
       const chunks = new WeakMap<object, Uint8Array[]>();
       server = Bun.listen<undefined>({
         unix: socketPath,

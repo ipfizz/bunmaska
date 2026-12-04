@@ -73,9 +73,13 @@ describe('createLockBackend - pidfile', () => {
     return Bun.spawnSync([process.execPath, '-e', script]).exitCode;
   };
 
-  test('a lock still held when the process exits is removed', () => {
-    expect(runChild('backend.tryCreateLock(lockPath, process.pid);')).toBe(0);
-    expect(existsSync(lockPath)).toBe(false);
+  test('a lock and its socket still held when the process exits are removed, as Chromium does', () => {
+    const body = [
+      'backend.tryCreateLock(lockPath, process.pid);',
+      `backend.startServer(lockPath + '.sock', () => undefined);`,
+    ].join('\n');
+    expect(runChild(body)).toBe(0);
+    expect([existsSync(lockPath), existsSync(`${lockPath}.sock`)]).toEqual([false, false]);
   });
 
   test("exit leaves alone a lock another instance took after this one's release", () => {
