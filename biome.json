@@ -73,6 +73,33 @@
   },
   "overrides": [
     {
+      "includes": [
+        "src/main/**",
+        "src/common/**",
+        "src/renderer/**",
+        "src/index.ts",
+        "src/electron.ts",
+        "src/config.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/main/api/**"],
       "linter": {
         "rules": {
@@ -89,6 +116,10 @@
                       "**/platform/cef/**"
                     ],
                     "message": "D024: api/ reaches a backend only through platform/index.ts, native.ts and services.ts."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
@@ -109,6 +140,10 @@
                   {
                     "group": ["../api/**", "../../api/**", "**/bootstrap", "**/native-app"],
                     "message": "D024: platform/ never imports api/; contracts live in platform/services.ts and native.ts."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
@@ -133,6 +168,10 @@
                   {
                     "group": ["**/linux/**", "**/windows/**", "**/cef/**"],
                     "message": "D024: a backend never imports another backend; share through a platform/ root file."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
@@ -157,6 +196,10 @@
                   {
                     "group": ["**/macos/**", "**/windows/**", "**/cef/**"],
                     "message": "D024: a backend never imports another backend; share through a platform/ root file."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
@@ -181,6 +224,10 @@
                   {
                     "group": ["**/linux/**", "**/windows/**"],
                     "message": "D024: the Blink backend reuses only the macOS window code (D048); share the rest through a platform/ root file."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
@@ -205,6 +252,10 @@
                   {
                     "group": ["**/macos/**", "**/linux/**", "**/cef/**"],
                     "message": "D024: a backend never imports another backend; share through a platform/ root file."
+                  },
+                  {
+                    "group": ["**/cli/**"],
+                    "message": "Runtime code never imports src/cli: the CLI's spawning and packaging code would ship in every built app."
                   }
                 ]
               }
