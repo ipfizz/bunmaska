@@ -132,6 +132,6 @@ export const milestones: readonly Milestone[] = [
 export const snapshot = [
   { value: '23 of 41', label: "Electron's main-process modules" },
   { value: '~70-80%', label: 'weighted API parity' },
-  { value: '~1,900', label: 'tests passing · 3-OS CI matrix' },
+  { value: '~2,450', label: 'tests passing · 3-OS CI matrix' },
   { value: '0', label: 'prebuilt native binaries' },
 ] as const;
