@@ -62,6 +62,27 @@ const documentScripts = (
   ];
 };
 
+type RemoteObject = {
+  readonly type?: string;
+  readonly value?: unknown;
+  readonly unserializableValue?: string;
+};
+
+/**
+ * A by-value result as the seam's JSON copy has it: CDP sends NaN, the infinities, -0 and BigInt
+ * as `unserializableValue` and no `value`, which read as undefined.
+ */
+const jsonResult = (result: RemoteObject | undefined): unknown => {
+  const unserializable = result?.unserializableValue;
+  if (unserializable === undefined) {
+    return result?.value;
+  }
+  if (result?.type === 'bigint') {
+    throw new Error('result is not JSON-serializable: Do not know how to serialize a BigInt');
+  }
+  return unserializable === '-0' ? 0 : null;
+};
+
 /**
  * A CEF browser's page as its DevTools session sees it: the main frame's navigation events, the
  * bridge's isolated context and IPC, the app's loads. No CEF pointer, so it is unit-tested.
@@ -290,7 +311,7 @@ export class CefPage {
     if (details !== undefined) {
       throw new Error(details.exception?.description ?? details.text ?? 'executeJavaScript failed');
     }
-    return (response['result'] as { value?: unknown } | undefined)?.value;
+    return jsonResult(response['result'] as RemoteObject | undefined);
   }
 
   setUserAgent(userAgent: string): void {

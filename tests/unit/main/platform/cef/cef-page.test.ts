@@ -17,11 +17,13 @@ const harness = (
     readonly preloadScript?: string;
     readonly boot?: boolean;
     readonly popup?: boolean;
+    readonly answers?: Record<string, unknown>;
   } = {},
 ) => {
   const sent: Sent[] = [];
   const answers: Record<string, unknown> = {
     'Page.getFrameTree': { frameTree: { frame: { id: MAIN, url: 'about:blank' } } },
+    ...options.answers,
   };
   const session = new CdpSession((json) => {
     const message = JSON.parse(json) as Sent;
@@ -288,5 +290,18 @@ describe('CefPage', () => {
     page.sendEnvelopeToRenderer('{"kind":"send"}');
     await settled();
     expect(sent.filter((m) => m.method === 'Runtime.evaluate')).toEqual([]);
+  });
+
+  test('executeJavaScript copies a result as JSON would, and rejects a BigInt as WebKit does', async () => {
+    const run = (result: Record<string, unknown>): Promise<unknown> =>
+      harness({ answers: { 'Runtime.evaluate': { result } } }).page.evaluate('x');
+    expect(await run({ type: 'number', value: 42 })).toBe(42);
+    expect(await run({ type: 'number', unserializableValue: 'NaN' })).toBeNull();
+    expect(await run({ type: 'number', unserializableValue: '-Infinity' })).toBeNull();
+    expect(Object.is(await run({ type: 'number', unserializableValue: '-0' }), 0)).toBe(true);
+    expect(await run({ type: 'undefined' })).toBeUndefined();
+    await expect(run({ type: 'bigint', unserializableValue: '1n' })).rejects.toThrow(
+      'result is not JSON-serializable',
+    );
   });
 });
