@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
  * End-to-end proof that `webPreferences.preload` runs at document-start AFTER

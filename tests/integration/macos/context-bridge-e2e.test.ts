@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump, withDeadline } from '../../helpers/pump';
 
 /**
  * Electron's contextBridge contract on a real WKWebView, through the injected host: page calls
@@ -9,14 +10,6 @@ import type { NativeApplication, NativeWebContents } from '../../../src/main/pla
  * their functions, errors and promises cross, a key the window has is refused, and the page
  * still cannot reach `__bunmaska`.
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const withDeadline = <T>(promise: Promise<T>, ms: number): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timed out')), ms)),
-  ]);
 
 // Isolated world: the REAL injected exposeInMainWorld, with every shape the page checks.
 const ISOLATED_PRELOAD = `var listeners = [];
@@ -103,10 +96,12 @@ if (currentPlatform() === 'macos') {
       const deadline = Date.now() + 8000;
       let result: unknown = null;
       while (result === null && Date.now() < deadline) {
-        await delay(100);
-        result = await withDeadline(contents.executeJavaScript(PAGE_SCRIPT), 3000).catch(
-          () => null,
-        );
+        await pump(100);
+        result = await withDeadline(
+          contents.executeJavaScript(PAGE_SCRIPT),
+          3000,
+          'the page script',
+        ).catch(() => null);
       }
       expect(result).toEqual({
         sum: 42,

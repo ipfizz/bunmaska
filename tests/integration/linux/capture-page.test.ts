@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
  * `webContents.capturePage` on a real WebKitGTK view: snapshot the visible

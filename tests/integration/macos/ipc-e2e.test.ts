@@ -5,6 +5,7 @@ import type { WebContents } from '../../../src/main/api/web-contents';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
 
 /**
  * IPC end-to-end over a real WKWebView.
@@ -15,8 +16,6 @@ import type { NativeApplication, NativeWindow } from '../../../src/main/platform
  * the isolated world). Page-world `executeJavaScript` can no longer reach
  * `__bunmaska` - that is the isolation guarantee, proven in `isolation-e2e.test.ts`.
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (currentPlatform() === 'macos') {
   describe('IPC end-to-end over a real webview', () => {
@@ -48,7 +47,7 @@ if (currentPlatform() === 'macos') {
         win.webContents.sendEnvelopeToRenderer(
           encodeEnvelope({ kind: 'send', channel: triggerChannel, args: [] }),
         );
-        await delay(100);
+        await pump(100);
         for (const json of received) {
           const env = decodeEnvelope(json);
           if (predicate(env)) {

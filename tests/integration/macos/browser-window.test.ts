@@ -7,8 +7,7 @@ import { msgSendReturnsU8 } from '../../../src/main/platform/macos/cocoa-msgsend
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { webViewTitled } from '../../helpers/macos-window';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+import { pump } from '../../helpers/pump';
 
 let stopKeepAlive = (): void => undefined;
 
@@ -44,7 +43,7 @@ if (currentPlatform() === 'macos') {
       const win = new BrowserWindow({ width: 400, height: 300, title: 'Load', show: true });
       try {
         win.loadURL('about:blank');
-        await delay(250);
+        await pump(250);
         expect(win.webContents.getURL()).toBe('about:blank');
       } finally {
         win.close();
@@ -57,7 +56,7 @@ if (currentPlatform() === 'macos') {
         win.loadURL('about:blank');
         let seen: unknown = '';
         for (let waited = 0; seen === '' && waited < 5000; waited += 50) {
-          await delay(50);
+          await pump(50);
           seen = await win.webContents.executeJavaScript('navigator.userAgent').catch(() => '');
         }
         expect(seen).toBe(win.webContents.session.getUserAgent());
@@ -74,7 +73,7 @@ if (currentPlatform() === 'macos') {
       });
       try {
         win.webContents.openDevTools();
-        await delay(300);
+        await pump(300);
         const rt = cocoa();
         const webview = webViewTitled('no-devtools');
         const inspector = rt.msgSend(webview, rt.selectors.get('_inspector'));

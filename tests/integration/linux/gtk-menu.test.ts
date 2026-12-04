@@ -16,7 +16,7 @@ import { loadGMenuFFI, loadGtkMenuFFI } from '../../../src/main/platform/linux/g
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
-import { pump } from '../../helpers/gtk-pump';
+import { pump } from '../../helpers/pump';
 
 /**
  * Linux-only. The REAL verification of the GTK 4 menu backend against live

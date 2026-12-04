@@ -3,6 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
 
 /**
  * Isolation proof on a real WKWebView.
@@ -18,8 +19,6 @@ import type { NativeApplication, NativeWebContents } from '../../../src/main/pla
  * The page world genuinely has no bridge handle, so the only channel both worlds
  * share is the DOM — exactly the Phase B cross-world mechanism.
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (currentPlatform() === 'macos') {
   describe('context isolation end-to-end over a real webview', () => {
@@ -88,7 +87,7 @@ if (currentPlatform() === 'macos') {
         // Run the page-world probe; the isolated preload relays the DOM event.
         // Fire-and-forget; swallow a late teardown rejection.
         contents.executeJavaScript(pageProbe).catch(() => undefined);
-        await delay(120);
+        await pump(120);
         isolated = find((e) => e.kind === 'send' && e.channel === 'iso-typeof');
         pageTypeof = find((e) => e.kind === 'send' && e.channel === 'page-typeof');
       }

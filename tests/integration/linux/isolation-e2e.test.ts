@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
  * Linux isolation proof on real GTK4 + WebKitGTK 6.0. Closes the

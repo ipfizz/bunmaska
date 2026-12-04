@@ -12,8 +12,7 @@ import { createNavigationDelegate } from '../../../src/main/platform/macos/cocoa
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import type { Handle } from '../../../src/main/platform/macos/objc';
 import type { NativeApplication, NativeNavigationEvent } from '../../../src/main/platform/native';
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+import { pump } from '../../helpers/pump';
 
 const FAILED = 'https://gone.test/page';
 
@@ -96,7 +95,7 @@ if (currentPlatform() === 'macos') {
       win.webContents.loadHTML('<html><body>nav</body></html>', 'about:blank');
       const deadline = Date.now() + 4000;
       while (loads === 0 && Date.now() < deadline) {
-        await delay(50);
+        await pump(50);
       }
       win.close();
       expect(loads).toBeGreaterThan(0);

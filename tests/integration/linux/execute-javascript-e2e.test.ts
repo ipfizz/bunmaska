@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 import { settled } from '../../helpers/settled';
 
 /**

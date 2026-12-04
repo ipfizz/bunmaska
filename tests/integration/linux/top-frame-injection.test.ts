@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
-import { pumpUntil } from '../../helpers/gtk-pump';
+import { pumpUntil } from '../../helpers/pump';
 
 /** Electron runs preloads and dom-ready in the main frame only (nodeIntegrationInSubFrames off). */
 

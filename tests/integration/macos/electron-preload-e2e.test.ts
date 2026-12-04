@@ -10,6 +10,7 @@ import { ipcMain } from '../../../src/main/api/ipc-main';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
+import { withDeadline } from '../../helpers/pump';
 
 // Electron's documented preload, unchanged: require('electron'), the sandbox `process`, a bridge.
 const PRELOAD = `const { contextBridge, ipcRenderer, webFrame } = require('electron');
@@ -55,12 +56,6 @@ const PAGE_ROUND_TRIP = `(async () => {
     pageGlobals: [typeof window.__bunmaska, typeof window.process, typeof window.require],
   };
 })()`;
-
-const withDeadline = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out`)), ms)),
-  ]);
 
 let stopKeepAlive = (): void => undefined;
 

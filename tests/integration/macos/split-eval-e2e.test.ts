@@ -3,6 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
 
 /**
  * Split-eval proof on a real WKWebView: the PUBLIC `executeJavaScript` runs in
@@ -11,8 +12,6 @@ import type { NativeApplication, NativeWebContents } from '../../../src/main/pla
  * globals: a global set by `executeJavaScript` is invisible to the isolated
  * preload, and vice versa.
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (currentPlatform() === 'macos') {
   describe('split eval semantics over a real webview', () => {
@@ -72,12 +71,12 @@ if (currentPlatform() === 'macos') {
         // Set a global in the PAGE world via the public API (fire-and-forget;
         // swallow a late teardown rejection).
         contents.executeJavaScript('window.__pageMarker = "from-page";').catch(() => undefined);
-        await delay(60);
+        await pump(60);
         // Ask the ISOLATED world to report; dispatch lands in the isolated world.
         contents.sendEnvelopeToRenderer(
           JSON.stringify({ kind: 'send', channel: 'report', args: [] }),
         );
-        await delay(120);
+        await pump(120);
         report = find((e) => e.kind === 'send' && e.channel === 'report-result');
       }
 

@@ -3,7 +3,7 @@ import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 // Real WebKitGTK loads app:// pages from protocol.handle (CI: xvfb-run, software GL).
 

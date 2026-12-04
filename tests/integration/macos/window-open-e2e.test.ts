@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,19 +7,7 @@ import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
-
-const withDeadline = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out`)), ms)),
-  ]);
-
-const next = (emitter: EventEmitter, event: string): Promise<unknown[]> =>
-  withDeadline(
-    new Promise<unknown[]>((resolve) => emitter.once(event, (...args) => resolve(args))),
-    8000,
-    event,
-  );
+import { nextEvent } from '../../helpers/pump';
 
 /** Polls `read` until it gives `expected`, for state only the page can report. */
 const until = async (read: () => Promise<unknown>, expected: unknown, what: string) => {
@@ -89,7 +76,7 @@ if (currentPlatform() === 'macos') {
           action: 'allow',
           overrideBrowserWindowOptions: { show: false },
         }));
-        const created = next(win.webContents, 'did-create-window');
+        const created = nextEvent(win.webContents, 'did-create-window');
         const opened = await win.webContents.executeJavaScript(
           "window.popup = window.open('/popup', 'auth', 'width=320,height=200'); window.popup !== null",
         );
@@ -128,7 +115,7 @@ if (currentPlatform() === 'macos') {
             webPreferences: { preload: join(dir, 'popup-preload.js') },
           },
         }));
-        const created = next(win.webContents, 'did-create-window');
+        const created = nextEvent(win.webContents, 'did-create-window');
         await win.webContents.executeJavaScript("window.open('/preloaded', 'p') !== null");
         const [popup] = (await created) as [BrowserWindow];
         await until(
@@ -149,16 +136,16 @@ if (currentPlatform() === 'macos') {
         overrideBrowserWindowOptions: { show: false },
       }));
       await win.loadURL(`${base}/`);
-      const first = next(win.webContents, 'did-create-window');
+      const first = nextEvent(win.webContents, 'did-create-window');
       await win.webContents.executeJavaScript("window.first = window.open('/popup', 'one'); true");
       const [closing] = (await first) as [BrowserWindow];
-      const closed = next(closing, 'closed');
+      const closed = nextEvent(closing, 'closed');
       void win.webContents.executeJavaScript('window.first.close()');
       await closed;
-      const second = next(win.webContents, 'did-create-window');
+      const second = nextEvent(win.webContents, 'did-create-window');
       await win.webContents.executeJavaScript("window.open('/popup', 'two') !== null");
       const [orphan] = (await second) as [BrowserWindow];
-      const gone = next(orphan, 'closed');
+      const gone = nextEvent(orphan, 'closed');
       win.close();
       await gone;
       expect(BrowserWindow.getAllWindows()).toEqual([]);

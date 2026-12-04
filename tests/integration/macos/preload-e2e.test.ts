@@ -6,6 +6,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createNativeApplication } from '../../../src/main/platform/index';
 import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
 
 /**
  * End-to-end proof that `webPreferences.preload` runs at document-start AFTER
@@ -16,8 +17,6 @@ import type { NativeApplication, NativeWindow } from '../../../src/main/platform
  * proving both bridge-before-preload ordering and that the preload shares the
  * isolated world with the bridge.
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (currentPlatform() === 'macos') {
   describe('webPreferences.preload end-to-end over a real webview', () => {
@@ -65,7 +64,7 @@ if (currentPlatform() === 'macos') {
         win.webContents.sendEnvelopeToRenderer(
           encodeEnvelope({ kind: 'send', channel: triggerChannel, args: [] }),
         );
-        await delay(100);
+        await pump(100);
         for (const json of received) {
           const env = decodeEnvelope(json);
           if (predicate(env)) {

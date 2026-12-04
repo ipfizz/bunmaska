@@ -7,6 +7,7 @@ import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
+import { withDeadline } from '../../helpers/pump';
 
 // A Vite build's output: a crossorigin module script, its import, a fetched JSON and a canvas
 // image, all over file:// (Electron's grantFileProtocolExtraPrivileges default).
@@ -42,12 +43,6 @@ const POLL_RESULT = `(async () => {
   }
   return window.result ?? { error: 'no result' };
 })()`;
-
-const withDeadline = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out`)), ms)),
-  ]);
 
 let stopKeepAlive = (): void => undefined;
 

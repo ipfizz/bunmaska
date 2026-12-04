@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,19 +9,7 @@ import { ipcMain } from '../../../src/main/api/ipc-main';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
-
-const withDeadline = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} timed out`)), ms)),
-  ]);
-
-const next = (emitter: EventEmitter, event: string): Promise<unknown[]> =>
-  withDeadline(
-    new Promise<unknown[]>((resolve) => emitter.once(event, (...args) => resolve(args))),
-    8000,
-    event,
-  );
+import { nextEvent, withDeadline } from '../../helpers/pump';
 
 let stopKeepAlive = (): void => undefined;
 
@@ -75,11 +62,11 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
       try {
         await win.loadFile(page('a.html'));
         const slow = `http://127.0.0.1:${server.port}/slow`;
-        const started = next(win.webContents, 'did-start-loading');
+        const started = nextEvent(win.webContents, 'did-start-loading');
         void win.webContents.executeJavaScript(`location.href = ${JSON.stringify(slow)}`);
         await started;
         expect(win.webContents.getURL()).toBe(pathToFileURL(page('a.html')).href);
-        await next(win.webContents, 'did-navigate');
+        await nextEvent(win.webContents, 'did-navigate');
         expect(win.webContents.getURL()).toBe(slow);
       } finally {
         win.close();
@@ -141,18 +128,18 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
     test("the window takes the page's title unless a listener prevents it", async () => {
       const win = new BrowserWindow({ width: 360, height: 240, show: false, title: 'Own' });
       try {
-        const titled = next(win, 'page-title-updated');
+        const titled = nextEvent(win, 'page-title-updated');
         await win.loadFile(page('a.html'));
         expect((await titled).slice(1)).toEqual(['A', true]);
         expect(win.getTitle()).toBe('A');
         win.once('page-title-updated', (event: { preventDefault(): void }) =>
           event.preventDefault(),
         );
-        const kept = next(win.webContents, 'page-title-updated');
+        const kept = nextEvent(win.webContents, 'page-title-updated');
         await win.webContents.executeJavaScript("document.title = 'B'");
         expect((await kept)[1]).toBe('B');
         expect(win.getTitle()).toBe('A');
-        const changed = next(win, 'page-title-updated');
+        const changed = nextEvent(win, 'page-title-updated');
         await win.webContents.executeJavaScript("document.title = 'C'");
         await changed;
         expect(win.getTitle()).toBe('C');
@@ -164,13 +151,13 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
     test("the page's window.close() closes its window, through a close listener's veto", async () => {
       const win = new BrowserWindow({ width: 360, height: 240, show: false });
       await win.loadFile(page('a.html'));
-      const vetoed = next(win, 'close');
+      const vetoed = nextEvent(win, 'close');
       win.once('close', (event: { preventDefault(): void }) => event.preventDefault());
       void win.webContents.executeJavaScript('window.close()');
       await vetoed;
       await Bun.sleep(100);
       expect(win.isDestroyed()).toBe(false);
-      const closed = next(win, 'closed');
+      const closed = nextEvent(win, 'closed');
       void win.webContents.executeJavaScript('window.close()');
       await closed;
       expect(win.isDestroyed()).toBe(true);
@@ -198,8 +185,8 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
         await win.webContents.executeJavaScript("location.hash = 'section'");
         await win.loadFile(page('b.html'));
         expect(win.webContents.getURL()).toBe(bUrl);
-        const started = next(win.webContents, 'did-start-navigation');
-        const navigated = next(win.webContents, 'did-navigate');
+        const started = nextEvent(win.webContents, 'did-start-navigation');
+        const navigated = nextEvent(win.webContents, 'did-navigate');
         void win.webContents.executeJavaScript("location.href = 'a.html'");
         expect((await started)[1]).toBe(aUrl);
         await navigated;
@@ -218,7 +205,7 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
           event.preventDefault();
           void win.loadFile(page('b.html'));
         });
-        const loaded = next(win.webContents, 'did-finish-load');
+        const loaded = nextEvent(win.webContents, 'did-finish-load');
         void win.webContents.executeJavaScript("location.href = 'a.html?elsewhere'");
         await loaded;
         expect(win.webContents.getURL()).toBe(pathToFileURL(page('b.html')).href);
@@ -235,7 +222,7 @@ contextBridge.exposeInMainWorld('api', { who: () => ipcRenderer.invoke('nav:who'
         win.webContents.on('will-navigate', (_event: unknown, url: string) => asked.push(url));
         await win.loadURL(`${origin}/redirect`);
         expect(win.webContents.getURL()).toBe(`${origin}/landing`);
-        const navigated = next(win.webContents, 'did-finish-load');
+        const navigated = nextEvent(win.webContents, 'did-finish-load');
         void win.webContents.executeJavaScript("location.href = '/redirect?again'");
         await navigated;
         expect(asked).toEqual([`${origin}/redirect?again`]);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
-import { pumpUntil } from '../../helpers/gtk-pump';
+import { pumpUntil } from '../../helpers/pump';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 
 // CI runs under LANG=C, so this proves the file printer is found and read, not a translated name.

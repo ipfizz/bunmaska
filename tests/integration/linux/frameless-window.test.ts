@@ -4,7 +4,7 @@ import { dlopenLinux } from '../../../src/main/platform/linux/glib-ffi';
 import { resetCurrentAppMenuForTesting } from '../../../src/main/platform/linux/gtk-menu';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
-import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { pump, pumpUntil } from '../../helpers/pump';
 import {
   closeXClient,
   openXClient,

@@ -3,17 +3,9 @@ import { currentPlatform } from '../../../src/common/platform';
 import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pumpUntil } from '../../helpers/pump';
 
 // A real WKWebView loads app:// pages from protocol.handle, registered before the window.
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await delay(step);
-  }
-};
 
 const SERVED_HTML = '<html><body><h1 id=x>HELLO</h1></body></html>';
 

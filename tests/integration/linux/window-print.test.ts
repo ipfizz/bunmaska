@@ -2,7 +2,7 @@ import { FFIType, JSCallback, type Pointer } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import { dlopenLinux } from '../../../src/main/platform/linux/glib-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
-import { pumpUntil } from '../../helpers/gtk-pump';
+import { pumpUntil } from '../../helpers/pump';
 import { gtkProbe, gtkToplevels } from '../../helpers/gtk-window';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 

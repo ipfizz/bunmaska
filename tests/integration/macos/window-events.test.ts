@@ -5,6 +5,7 @@ import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
 import { settled } from '../../helpers/settled';
+import { pump } from '../../helpers/pump';
 
 /**
  * BrowserWindow lifecycle events + the close-path teardown on a REAL NSWindow.
@@ -19,8 +20,6 @@ import { settled } from '../../helpers/settled';
  *    executeJavaScript settles and a post-close one rejects WITHOUT touching a
  *    freed WKWebView (no crash).
  */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 let stopKeepAlive = (): void => undefined;
 
@@ -48,7 +47,7 @@ if (currentPlatform() === 'macos') {
           shown += 1;
         });
         win.show();
-        await delay(50);
+        await pump(50);
         expect(shown).toBeGreaterThan(0);
       } finally {
         win.close();
@@ -67,7 +66,7 @@ if (currentPlatform() === 'macos') {
         win.setSize(500, 400);
         const deadline = Date.now() + 2000;
         while (resized === 0 && Date.now() < deadline) {
-          await delay(40);
+          await pump(40);
         }
         expect(resized).toBeGreaterThan(0);
       } finally {
@@ -89,7 +88,7 @@ if (currentPlatform() === 'macos') {
       });
 
       win.close();
-      await delay(50);
+      await pump(50);
       expect(win.isDestroyed()).toBe(false);
       expect(closed).toBe(0);
       expect(BrowserWindow.fromId(win.id)).toBe(win);
@@ -97,7 +96,7 @@ if (currentPlatform() === 'macos') {
       // A subsequent non-prevented close actually closes.
       prevent = false;
       win.close();
-      await delay(50);
+      await pump(50);
       expect(win.isDestroyed()).toBe(true);
       expect(closed).toBe(1);
     });
@@ -105,7 +104,7 @@ if (currentPlatform() === 'macos') {
     test('a normal close fires closed and runs the close-path teardown', async () => {
       const win = new BrowserWindow({ width: 360, height: 240, title: 'teardown', show: true });
       win.loadURL('about:blank');
-      await delay(200);
+      await pump(200);
 
       // A pre-close exec settles normally.
       expect(await win.webContents.executeJavaScript('21 + 21')).toBe(42);
@@ -115,7 +114,7 @@ if (currentPlatform() === 'macos') {
         closed += 1;
       });
       win.close();
-      await delay(50);
+      await pump(50);
       expect(closed).toBe(1);
       expect(win.isDestroyed()).toBe(true);
 
@@ -130,17 +129,17 @@ if (currentPlatform() === 'macos') {
       // (windowShouldClose: then windowWillClose:), so teardown is not JS-only.
       const win = new BrowserWindow({ width: 360, height: 240, title: 'native-close', show: true });
       win.loadURL('about:blank');
-      await delay(200);
+      await pump(200);
       let closed = 0;
       win.on('closed', () => {
         closed += 1;
       });
       win.close();
-      await delay(50);
+      await pump(50);
       expect(closed).toBe(1);
       // A second close throws (Electron parity) instead of reaching the freed NSWindow.
       expect(() => win.close()).toThrow('Object has been destroyed');
-      await delay(20);
+      await pump(20);
       expect(closed).toBe(1);
     });
   });

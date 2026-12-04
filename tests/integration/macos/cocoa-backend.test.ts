@@ -21,8 +21,7 @@ import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
 import type { NativeWebContents } from '../../../src/main/platform/native';
 import { loadPage, nsWindowTitled, waitFor, webViewTitled } from '../../helpers/macos-window';
 import { settled } from '../../helpers/settled';
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+import { pump } from '../../helpers/pump';
 
 const weakRefs = (): {
   readonly observe: (object: bigint) => BigUint64Array;
@@ -106,7 +105,7 @@ onMac('MacOSApplication', () => {
     });
     app.start();
     try {
-      await delay(100);
+      await pump(100);
       expect(ticks).toBeGreaterThan(0);
     } finally {
       app.quit();
@@ -137,7 +136,7 @@ onMac('createMacOSWindow with a hosted view', () => {
       expect(nsWindowTitled('hosted')).toBe(hostWindow);
       win.onClosed(() => calls.push('closed'));
       win.close();
-      await delay(50);
+      await pump(50);
       expect(calls).toEqual(['teardown', 'closed', 'release']);
     } finally {
       app.quit();
@@ -312,7 +311,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       );
       win.webContents.loadHTML('<p>x</p>', 'about:blank');
       await waitFor(() => received.length > 0);
-      await delay(100);
+      await pump(100);
       expect(received.map(decodeEnvelope)).toEqual([
         {
           kind: 'send',
@@ -351,7 +350,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       });
       win.webContents.loadHTML('<title>two</title>', 'about:blank');
       await waitFor(() => received.length > 0);
-      await delay(100);
+      await pump(100);
       expect(received.map(decodeEnvelope)).toMatchObject([
         { kind: 'send', channel: 'pong', args: ['two'] },
       ]);
@@ -409,10 +408,10 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     const win = app.createWindow({ width: 320, height: 240, title: 't', show: true });
     await loadPage(win, '<p>render</p>');
     // Let earlier tests' fired blocks finish their deferred cleanup before counting.
-    await delay(50);
+    await pump(50);
     // No pump while timers are faked, so WebKit cannot complete the render first.
     app.quit();
-    const pump = createMacOSApplication();
+    const pumpApp = createMacOSApplication();
     const baseline = retainedBlockCount();
     jest.useFakeTimers();
     try {
@@ -428,13 +427,13 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     } finally {
       jest.useRealTimers();
     }
-    pump.start();
+    pumpApp.start();
     try {
       win.destroy();
       await waitFor(() => retainedBlockCount() === baseline);
       expect(retainedBlockCount()).toBe(baseline);
     } finally {
-      pump.quit();
+      pumpApp.quit();
     }
   });
 
