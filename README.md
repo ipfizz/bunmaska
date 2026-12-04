@@ -142,7 +142,7 @@ The docs site lives in [`website/`](./website); the framework is this repo's roo
 
 ## Status
 
-**Alpha** - `0.1.0-alpha.9`. It genuinely works on macOS, Linux, and Windows (x64), it's on npm, and everything deeper lives at **[bunmaska.org](https://bunmaska.org)**. If it's still 2027 and this file still opens with "alpha," feel free to open an issue titled *"are you OK."*
+**Beta** - `0.2.0-beta.1`. Real Electron apps run on it after a dependency swap, on macOS, Linux, and Windows (x64), and everything deeper lives at **[bunmaska.org](https://bunmaska.org)**. If it's still 2027 and this file still opens with "beta," feel free to open an issue titled *"are you OK."*
 
 ## License
 

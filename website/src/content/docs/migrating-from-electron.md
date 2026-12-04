@@ -84,6 +84,7 @@ We ran these on macOS with Bunmaska aliased as `electron`:
 - [electron-react-boilerplate](https://github.com/electron-react-boilerplate/electron-react-boilerplate) runs, built with `ELECTRON_MAJOR_VER=45 electron-vite build`.
 - [todometer](https://github.com/cassidoo/todometer) runs fully, including its `better-sqlite3` storage behind IPC.
 - [The electron-vite React template](https://github.com/electron-vite/electron-vite-react) runs.
+- [Electron Forge's Vite template](https://www.electronforge.io/templates/vite) runs. Forge's own Vite build (the first step of `electron-forge package`) needs the real `electron` package, so build with it installed, then alias it and start with `bunmaska .`.
 - [Stretchly](https://github.com/hovancik/stretchly) runs its main process, but its preloads call Node (`fs`, `shell`) under `sandbox: false`, which Bunmaska's sandboxed preloads cannot, so its windows need those calls moved to main.
 - [Markdownify](https://github.com/amitmerchant1990/electron-markdownify) needs `nodeIntegration`, so its renderer has to move its Node use behind a preload first.
 

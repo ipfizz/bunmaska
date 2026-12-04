@@ -87,10 +87,10 @@ export const milestones: readonly Milestone[] = [
     version: 'v0.2.0-beta.1',
     status: 'now',
     title: 'Real Electron apps, after a dependency swap',
-    note: 'what we are finishing now. The next release is the beta; there is no alpha.10.',
+    note: 'the beta, with two boxes of the bar below still open: stable-train engines hosted with a real update shipped through them, and two weeks of daily use without a crash.',
     items: [
       "Alias `electron` to bunmaska and keep your code: Electron's preloads with `require('electron')` and the sandboxed `process`, structured-clone IPC, a synchronous `contextBridge` with callbacks, load promises, packaged-app paths, `will-navigate` and real `window.open` popups.",
-      "Ported for real on macOS with the alias: Electron's minimal-repro, electron-react-boilerplate, todometer (its `better-sqlite3` included) and the electron-vite React template run. Apps that put Node in their pages need that code moved to main first.",
+      "Ported for real on macOS with the alias: Electron's minimal-repro, electron-react-boilerplate, todometer (its `better-sqlite3` included), the electron-vite React template and Electron Forge's Vite template run. Apps that put Node in their pages need that code moved to main first.",
       'A second review of every module against Electron: 374 verified findings, fixed one work package at a time, from dialogs, menus and tray to protocol handlers and each platform.',
       'Windows grows up: per-monitor DPI in Electron units, frameless windows that resize and snap, `executeJavaScript` past a strict CSP, web storage kept per app, and the update helper proven on a real swap and relaunch in CI.',
       'An experimental Blink engine on macOS, for apps that need a Chromium-only API, run from the engine store under `dev` and `run`.',

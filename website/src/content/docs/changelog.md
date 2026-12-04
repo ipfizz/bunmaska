@@ -4,9 +4,9 @@ description: Every published release gets an entry here - what shipped, what bro
 order: 2
 ---
 
-The current version is **`0.1.0-alpha.9`** (`npm i bunmaska` installs the latest published release). Newest first; still a curated snapshot rather than a per-commit log.
+The current version is **`0.2.0-beta.1`** (`npm i bunmaska` installs the latest published release). Newest first; still a curated snapshot rather than a per-commit log.
 
-## Unreleased: `0.2.0-beta.1`
+## `0.2.0-beta.1`
 
 The beta: real Electron apps run after a dependency swap. A second review read every module against Electron's contract and fixed what it found, one work package at a time. There is no alpha.10. The [migration guide](/docs/migrating-from-electron) lists the apps we ran.
 
