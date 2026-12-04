@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { fileURLToPath } from 'node:url';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setNativeImageBackendForTesting } from '../../../../src/main/api/native-image';
 import { type IpcMainInvokeEvent, ipcMain } from '../../../../src/main/api/ipc-main';
 import {
   decidePermissionRequest,
@@ -23,6 +24,7 @@ import type {
   NativeWebContents,
   NativeWindowOpenRequest,
 } from '../../../../src/main/platform/native';
+import { makeTinyPng, TINY_PNG_HEIGHT, TINY_PNG_WIDTH } from '../../../fixtures/tiny-png';
 import { appEnvironmentAt } from '../../../helpers/app-env';
 import { settled } from '../../../helpers/settled';
 
@@ -320,11 +322,36 @@ describe('WebContents.printToPDF', () => {
 });
 
 describe('WebContents.capturePage', () => {
-  test('resolves a NativeImage from the native PNG bytes', async () => {
-    const wc = new WebContents(makeFakeNative().native);
-    const image = await wc.capturePage();
-    expect(typeof image.toPNG).toBe('function');
-    expect(typeof image.isEmpty).toBe('function');
+  afterEach(() => {
+    setNativeImageBackendForTesting(undefined);
+  });
+
+  test('resolves an image decoded from the PNG bytes the engine captured', async () => {
+    const unused = (): never => {
+      throw new Error('unused');
+    };
+    // Reads only the IHDR size: enough to show the captured bytes reached the decoder.
+    setNativeImageBackendForTesting({
+      decode: (source) => {
+        const bytes = Buffer.from(source);
+        return {
+          handle: 0n,
+          width: bytes.readUInt32BE(16),
+          height: bytes.readUInt32BE(20),
+          empty: false,
+        };
+      },
+      encodePng: unused,
+      encodeJpeg: unused,
+      resize: unused,
+      crop: unused,
+    });
+    const native = {
+      ...makeFakeNative().native,
+      capturePage: () => Promise.resolve(makeTinyPng()),
+    };
+    const image = await new WebContents(native).capturePage();
+    expect(image.getSize()).toEqual({ width: TINY_PNG_WIDTH, height: TINY_PNG_HEIGHT });
   });
 });
 
@@ -962,30 +989,11 @@ describe('WebContents navigation', () => {
   test('delegates reload, goBack and goForward to the native view', () => {
     const calls: string[] = [];
     const native: NativeWebContents = {
-      loadURL: () => undefined,
-      loadHTML: () => undefined,
-      getURL: () => '',
-      getTitle: () => '',
+      ...makeFakeNative().native,
       reload: () => calls.push('reload'),
-      reloadIgnoringCache: () => calls.push('reloadIgnoringCache'),
-      stop: () => calls.push('stop'),
       goBack: () => calls.push('goBack'),
       goForward: () => calls.push('goForward'),
       canGoBack: () => true,
-      canGoForward: () => false,
-      executeJavaScript: () => Promise.resolve(undefined),
-      printToPDF: () => Promise.resolve(new Uint8Array(0)),
-      capturePage: () => Promise.resolve(new Uint8Array(0)),
-      openDevTools: () => undefined,
-      closeDevTools: () => undefined,
-      setZoomFactor: () => undefined,
-      setUserAgent: () => undefined,
-      sendEnvelopeToRenderer: () => undefined,
-      onRendererEnvelope: () => undefined,
-      onNavigation: () => undefined,
-      onWillNavigate: () => undefined,
-      onWindowOpen: () => undefined,
-      sendInputEvent: () => undefined,
     };
     const wc = new WebContents(native);
     wc.reload();

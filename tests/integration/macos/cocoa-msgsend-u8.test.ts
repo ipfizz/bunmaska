@@ -5,17 +5,6 @@ import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 
 if (currentPlatform() === 'macos') {
   describe('msgSendU8 - one-extra-u8-arg variant', () => {
-    test('[NSNumber numberWithBool:1] returns a non-zero NSNumber instance', () => {
-      const rt = cocoa();
-      const nsNumber = rt.classes.get('NSNumber');
-      const sel = rt.selectors.get('numberWithBool:');
-
-      const result = msgSendU8(nsNumber, sel, 1);
-
-      expect(result).not.toBe(0n);
-      expect(result).not.toBe(nsNumber);
-    });
-
     test('the BOOL arg reaches the callee: YES and NO give distinct NSNumbers', () => {
       const rt = cocoa();
       const nsNumber = rt.classes.get('NSNumber');

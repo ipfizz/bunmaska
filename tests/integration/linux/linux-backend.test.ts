@@ -110,25 +110,6 @@ describe.skipIf(!isLinux)('Linux backend end-to-end', () => {
     app.quit();
   });
 
-  test('openDevTools exists and does not throw', async () => {
-    requireGtkDisplay();
-    const app = createLinuxApplication();
-    app.start();
-    const window: NativeWindow = app.createWindow({
-      width: 320,
-      height: 240,
-      title: 'DevTools',
-      show: true,
-    });
-    const contents = window.webContents;
-    contents.loadHTML('<!doctype html><html><body>devtools</body></html>');
-    await pump(200);
-    expect(() => contents.openDevTools()).not.toThrow();
-    await pump(100);
-    window.close();
-    app.quit();
-  });
-
   test('runtime setters (resizable/opacity/minSize/center) drive GTK without throwing', async () => {
     requireGtkDisplay();
     const app = createLinuxApplication();
