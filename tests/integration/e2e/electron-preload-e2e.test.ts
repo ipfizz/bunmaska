@@ -9,16 +9,19 @@ import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { ipcMain } from '../../../src/main/api/ipc-main';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
+import { pump, withDeadline } from '../../helpers/pump';
+import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
-import { withDeadline } from '../../helpers/pump';
 
-// Electron's documented preload, unchanged: require('electron'), the sandbox `process`, a bridge.
+// Electron's documented preload, unchanged: require('electron'), the sandbox `process`, a bridge,
+// and the IPC tutorial's onUpdateCounter callback. The drop-in contract on every backend CI drives.
 const PRELOAD = `const { contextBridge, ipcRenderer, webFrame } = require('electron');
 const kinds = (values) => values.map((v) => Object.prototype.toString.call(v).slice(8, -1));
 contextBridge.exposeInMainWorld('api', {
   roundTrip: (...values) => ipcRenderer.invoke('e2e:round-trip', ...values),
   failing: () => ipcRenderer.invoke('e2e:failing'),
   run: (code) => webFrame.executeJavaScript(code),
+  onCounter: (callback) => ipcRenderer.on('e2e:counter', (_event, value) => callback(value)),
   contextIsolated: process.contextIsolated,
   electron: process.versions.electron,
 });
@@ -59,7 +62,10 @@ const PAGE_ROUND_TRIP = `(async () => {
 
 let stopKeepAlive = (): void => undefined;
 
-if (currentPlatform() === 'macos') {
+// A cold WebKitGTK under software-GL Xvfb can take several seconds to load a page.
+const DEADLINE_MS = 20000;
+
+if (currentPlatform() === 'macos' || currentPlatform() === 'linux') {
   describe('an Electron-written preload over a real BrowserWindow', () => {
     let dir: string;
     let win: BrowserWindow;
@@ -67,6 +73,9 @@ if (currentPlatform() === 'macos') {
     const logs: LogRecord[] = [];
 
     beforeAll(async () => {
+      if (currentPlatform() === 'linux') {
+        requireGtkDisplay();
+      }
       setLogSink((record) => logs.push(record));
       setNativeAppForTesting(undefined);
       resetBootstrapForTesting();
@@ -92,8 +101,8 @@ if (currentPlatform() === 'macos') {
         win.webContents.once('did-finish-load', resolve),
       );
       win.loadFile(join(dir, 'index.html'));
-      await withDeadline(loaded, 8000, 'the page load');
-    });
+      await withDeadline(loaded, DEADLINE_MS, 'the page load');
+    }, 30000);
 
     afterAll(() => {
       ipcMain.removeHandler('e2e:round-trip');
@@ -108,7 +117,7 @@ if (currentPlatform() === 'macos') {
     test('page -> preload -> main -> page keeps undefined, Date, Map, bytes and Error', async () => {
       const result = await withDeadline(
         win.webContents.executeJavaScript(PAGE_ROUND_TRIP),
-        8000,
+        DEADLINE_MS,
         'the page round trip',
       );
       expect(result).toEqual({
@@ -133,7 +142,7 @@ if (currentPlatform() === 'macos') {
       expect(logs.map((record) => record.message)).toContain(
         "Error occurred in handler for 'e2e:failing':",
       );
-    }, 20000);
+    }, 30000);
 
     test('main -> preload: webContents.send delivers the same types to ipcRenderer.on', async () => {
       const pushed = new Promise<unknown>((resolve) => {
@@ -147,7 +156,7 @@ if (currentPlatform() === 'macos') {
         Buffer.from([4, 5]),
         new RangeError('far'),
       );
-      expect(await withDeadline(pushed, 8000, 'the push')).toEqual({
+      expect(await withDeadline(pushed, DEADLINE_MS, 'the push')).toEqual({
         senderIsIpcRenderer: true,
         kinds: ['Undefined', 'Date', 'Map', 'Uint8Array', 'Error'],
         date: 1700000000000,
@@ -155,6 +164,26 @@ if (currentPlatform() === 'macos') {
         bytes: [4, 5],
         error: ['RangeError', 'far'],
       });
-    }, 20000);
+    }, 30000);
+
+    test('a page callback handed through contextBridge runs when main sends', async () => {
+      const counted = (): Promise<unknown> =>
+        withDeadline(win.webContents.executeJavaScript('window.counted'), DEADLINE_MS, 'a read');
+      await withDeadline(
+        win.webContents.executeJavaScript(
+          'window.counted = []; window.api.onCounter((value) => window.counted.push(value)); true',
+        ),
+        DEADLINE_MS,
+        'the subscription',
+      );
+      win.webContents.send('e2e:counter', 1);
+      win.webContents.send('e2e:counter', 2);
+      let seen = await counted();
+      for (let tries = 0; tries < 100 && JSON.stringify(seen) !== '[1,2]'; tries += 1) {
+        await pump(50);
+        seen = await counted();
+      }
+      expect(seen).toEqual([1, 2]);
+    }, 30000);
   });
 }
