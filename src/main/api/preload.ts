@@ -4,10 +4,13 @@ import {
   type PreloadBundler,
   readPreloadSource,
 } from '../../common/preload-bundle';
+import { createLogger } from '../../common/logger';
 import { BUNMASKA_VERSION, ELECTRON_COMPAT_VERSION } from '../../common/version';
 import { PRELOAD_ERROR_CHANNEL } from '../../common/wire-names';
 import { app } from './app';
 import { resolveAppFile } from './app-environment';
+
+const log = createLogger('preload');
 
 /** The `process` a sandboxed Electron preload sees; only Windows shares the page's world. */
 const sandboxedProcess = (): Record<string, unknown> => ({
@@ -85,11 +88,22 @@ export const loadPreloadScript = (
   );
 };
 
-/** A window's scripts: its session's frame preloads, then its own, each wrapped on its own. */
+/**
+ * A window's scripts: its session's frame preloads, then its own, each wrapped on its own. As in
+ * Electron, a preload that cannot be read or bundled is logged and the window opens without it.
+ */
 export const loadWindowPreloads = (
   paths: readonly (string | undefined)[],
   bundler: PreloadBundler = defaultPreloadBundler,
 ): string | undefined => {
-  const scripts = paths.flatMap((path) => loadPreloadScript(path, bundler) ?? []);
+  const scripts = paths.flatMap((path) => {
+    try {
+      return loadPreloadScript(path, bundler) ?? [];
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      log.error(`Unable to load preload script ${String(path)}: ${reason}`);
+      return [];
+    }
+  });
   return scripts.length > 0 ? scripts.join('\n') : undefined;
 };

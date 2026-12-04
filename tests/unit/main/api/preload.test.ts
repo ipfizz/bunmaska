@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
 import { PRELOAD_BUNDLE_MARKER, type PreloadBundler } from '../../../../src/common/preload-bundle';
 import { ELECTRON_COMPAT_VERSION } from '../../../../src/common/version';
 import { PRELOAD_ERROR_CHANNEL } from '../../../../src/common/wire-names';
@@ -109,6 +110,20 @@ describe('loadPreloadScript', () => {
     new Function('globalThis', loadWindowPreloads([sessionPreload, own]) ?? '')(scope);
     expect(scope['order']).toEqual(['session', 'window']);
     expect(loadWindowPreloads([undefined])).toBeUndefined();
+  });
+
+  test("opens the window without a preload that cannot load, logging it as Electron's main does", () => {
+    const good = tmpPreload(`${PRELOAD_BUNDLE_MARKER}globalThis.ran = true;\n`);
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      const scope = runInjected(loadWindowPreloads(['/no/such/preload.js', good]) ?? '');
+      expect(scope['ran']).toBe(true);
+    } finally {
+      resetLogger();
+    }
+    expect(records.map((r) => r.level)).toEqual(['error']);
+    expect(records[0]?.message).toStartWith('Unable to load preload script /no/such/preload.js');
   });
 
   test('throws naming the path when the preload cannot be read', () => {

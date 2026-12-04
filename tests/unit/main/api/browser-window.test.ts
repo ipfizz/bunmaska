@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InvalidArgumentError } from '../../../../src/common/errors';
-import { resetLogger, setLogSink } from '../../../../src/common/logger';
+import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
 import { reportCallbackError } from '../../../../src/common/report-error';
 import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
 import { setAppErrorReporter } from '../../../../src/main/api/app-lifecycle';
@@ -322,12 +321,19 @@ describe('BrowserWindow webPreferences.preload', () => {
     expect(runInjected(created[0]?.preloadScript)['ran']).toBe(true);
   });
 
-  test('throws InvalidArgumentError naming the path when the preload is missing', () => {
+  test('opens the window without a missing preload and logs its path, as Electron does', () => {
     const missing = join(dir, 'does-not-exist.js');
-    expect(() => new BrowserWindow({ webPreferences: { preload: missing } })).toThrow(
-      InvalidArgumentError,
-    );
-    expect(() => new BrowserWindow({ webPreferences: { preload: missing } })).toThrow(missing);
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      new BrowserWindow({ webPreferences: { preload: missing } });
+    } finally {
+      resetLogger();
+    }
+    expect(created.at(-1)?.preloadScript).toBeUndefined();
+    expect(records.map((r) => r.message)).toEqual([
+      expect.stringContaining(`Unable to load preload script ${missing}`),
+    ]);
   });
 });
 
