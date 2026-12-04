@@ -60,7 +60,8 @@
     "./electron": {
       "types": "./src/electron.ts",
       "default": "./src/electron.ts"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "src",
