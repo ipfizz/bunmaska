@@ -6,7 +6,7 @@ order: 3
 
 ## Requirements
 
-- **[Bun](https://bun.sh) ≥ 1.4.5.** Bunmaska runs on Bun, not Node. This is not negotiable; it's the foundation. The `bunmaska` command and your app both refuse an older Bun (`bun upgrade` fixes it).
+- **[Bun](https://bun.sh) ≥ 1.4.5.** Bunmaska runs on Bun, not Node. This is not negotiable; it's the foundation. Bunmaska tracks the latest stable Bun, so this floor moves up with Bun's releases. The `bunmaska` command and your app both refuse an older Bun (`bun upgrade` fixes it); an app started on one throws `ERR_BUN_VERSION`.
 - **macOS, Linux, or Windows.** Each drives WebKit, so no Chromium ships with your app.
   - macOS 13 or later uses AppKit + `WKWebView` via `objc_msgSend`.
   - Linux uses GTK 4 + WebKitGTK 6 via `dlopen` (so `libgtk-4` 4.10+ and `libwebkitgtk-6.0` 2.42+ need to be present - they are on most modern desktops).
@@ -26,21 +26,22 @@ That's the whole install. No native build step runs. No `node-gyp`. No Python. I
 
 ## The CLI comes with it
 
-Installing the package gives you the `bunmaska` command - scaffold, dev, run, and package:
+The package carries the `bunmaska` command - scaffold, dev, run, and package. A project install puts it in `node_modules/.bin`, which is not on your `PATH`, so run it through `bunx` or a package script:
 
 ```sh
-bunmaska init my-app     # scaffold a runnable starter
-bunmaska dev             # run with file-watch + auto-restart
-bunmaska build           # a .app (add --dmg for a disk image) or AppDir/.deb
+bunx bunmaska init my-app     # scaffold a runnable starter (no install needed first)
+bun run dev                   # in the scaffold: run with file-watch + auto-restart
+bun run build                 # in the scaffold: a .app or AppDir/.deb in out/
+bunx bunmaska --help          # every command
 ```
 
-Install it globally if you want the command everywhere:
+Install it globally if you want a bare `bunmaska` command everywhere:
 
 ```sh
 bun add -g bunmaska
 bunmaska --help
 ```
 
-> Heads up: it's alpha, so pin the exact version (`bun add bunmaska@0.1.0-alpha.9`) and expect the surface to move between releases. A range like `0.1.x` skips prereleases, so it matches none of the versions published so far. We'll tell you what changed in the [changelog](/docs/changelog).
+> Heads up: until 1.0, a minor version can change the API. The scaffold depends on a `^` range of the version that made it, which never crosses into the next minor line, so an update cannot pull a breaking release in. A range without a prerelease tag (`0.2.x`, say) matches no beta, so keep the `-beta` tag in a range you write yourself. We'll tell you what changed in the [changelog](/docs/changelog).
 
 Next: [Quickstart](/docs/quickstart).

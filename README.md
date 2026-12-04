@@ -64,16 +64,19 @@ Most "lighter Electron" projects are just better at gzipping. Anyone can gzip a 
 Requires [Bun](https://bun.sh) - that's the entire point.
 
 ```sh
-npm i bunmaska     # or: bun add bunmaska
+bun add bunmaska   # or: npm i bunmaska
 ```
 
 Then scaffold, run, and package with the CLI:
 
 ```sh
-bunmaska init my-app     # a runnable starter: main + preload + renderer + config
-bunmaska dev             # run with file-watch + live reload
-bunmaska build           # a standalone .app / .deb / .exe your users double-click
+bunx bunmaska init my-app   # a runnable starter: main + preload + renderer + config
+cd my-app && bun install
+bun run dev                 # run with file-watch + live reload
+bun run build               # a standalone .app / .deb / .exe your users double-click
 ```
+
+In a project the CLI lives in `node_modules`, so run it as `bunx bunmaska <command>` or from a package script; `bun add -g bunmaska` puts it on your `PATH`.
 
 The CLI is *your* dev tool - it never ships inside your app. macOS and Linux run on the system WebKit with nothing to install; Windows (x64) is in beta on a from-source WinCairo build (never WebView2 - that's Chromium). The honest, per-platform status lives on the [platform support page](https://bunmaska.org/docs/platforms).
 

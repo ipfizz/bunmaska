@@ -2,19 +2,21 @@
 import { HEAD } from "../styles/constants";
 import CodeBlock from "./ui/CodeBlock.astro";
 
-const cliCommands = `# scaffold · develop · ship
-bunmaska init my-app     # starter: main + preload + renderer + config
-bunmaska dev             # run with hot reload
-bunmaska build           # standalone .app / .deb / .exe
-bunmaska build --update  # + update.json + .tar.zst, a .sig each
+const cliCommands = `# bunx runs the project's bunmaska (bun add -g bunmaska for a bare one)
+# scaffold · develop · ship
+bunx bunmaska init my-app    # starter: main + preload + renderer + config
+bunx bunmaska dev            # run with live reload
+bunx bunmaska build          # standalone .app / .deb / .exe
+bunx bunmaska keygen         # the key that signs your update feed
+bunx bunmaska build --update --update-key <key>   # + signed feed
 
 # engine management
-bunmaska engine list     # installed engines, side by side
-bunmaska engine which    # engine this project resolves to
-bunmaska engine install  # id, local dir, or signed URL
+bunx bunmaska engine list    # installed engines, side by side
+bunx bunmaska engine which   # engine this project resolves to
+bunx bunmaska engine install # id, local dir, or signed URL
 
 # sanity check
-bunmaska doctor          # runtime, store, and resolved engine`;
+bunx bunmaska doctor         # runtime, store, and resolved engine`;
 ---
 
 <section class="section-border">

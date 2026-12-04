@@ -7,17 +7,17 @@ order: 4
 ## Scaffold a project
 
 ```sh
-bunmaska init my-app
+bunx bunmaska init my-app
 cd my-app
 bun install
 ```
 
-This writes a runnable starter: a main process, a preload, a renderer, and a `bunmaska.config.ts`.
+`bunx` runs the CLI without installing anything globally. This writes a runnable starter: a main process, a preload, a renderer, a `bunmaska.config.ts`, and a `package.json` that depends on `bunmaska` and has `dev`, `start` and `build` scripts.
 
 ## Run it
 
 ```sh
-bunmaska dev
+bun run dev
 ```
 
 A real native window opens, rendered by the system WebKit. No 150 MB of Chromium in sight. Edit a file and it reloads.
@@ -36,7 +36,7 @@ app.whenReady().then(() => {
 });
 ```
 
-Run it with `bun run src/main.ts` (or `bunmaska run src/main.ts`). A window appears. We are as surprised as you are.
+Run it with `bun run src/main.ts` (or `bunx bunmaska run src/main.ts`). A window appears. We are as surprised as you are.
 
 ## Wire up IPC
 
@@ -62,8 +62,10 @@ Now `window.api.add(20, 22)` resolves to `42`, round-tripped through real WebKit
 ## Ship it
 
 ```sh
-bunmaska build          # .app on macOS (--dmg for a disk image), AppDir + .deb on Linux
-bunmaska build --update # also emit the auto-update feed
+bun run build                 # .app on macOS, AppDir + .deb on Linux, into out/
+bunx bunmaska build --dmg     # macOS: a disk image too
 ```
+
+Shipping updates as well? Make a signing key once with `bunx bunmaska keygen`, then build with `bunx bunmaska build --update --update-key <the private key path it printed>`. A feed built without the key is unsigned, and installed apps refuse it; the whole flow is in [Auto-updates](/docs/building#auto-updates).
 
 That's the loop: `init > dev > build`. Tell your laptop fan it can sit this one out.

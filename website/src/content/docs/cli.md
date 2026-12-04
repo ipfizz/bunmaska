@@ -5,7 +5,7 @@ seoTitle: "The bunmaska CLI - init, dev, build, engine store"
 order: 2
 ---
 
-Installing the package gives you the `bunmaska` command - your **developer tool**. The whole development loop lives here: scaffold, run, package. It is not bundled into your app and your users never install it; what they get is a standalone executable (see [Shipping Your App](/docs/shipping)). Everything below is for you, not them. `bunmaska <command> --help` prints the usage for any of them. A command rejects flags and extra arguments it does not take, and a failure prints one line, not a stack trace.
+The package carries the `bunmaska` command - your **developer tool**. In a project it lives in `node_modules/.bin`, so run it as `bunx bunmaska <command>` or from a package script (the scaffold's `bun run dev` and `bun run build`); `bun add -g bunmaska` puts a bare `bunmaska` on your `PATH`. The whole development loop lives here: scaffold, run, package. It is not bundled into your app and your users never install it; what they get is a standalone executable (see [Shipping Your App](/docs/shipping)). Everything below is for you, not them. `bunmaska <command> --help` prints the usage for any of them. A command rejects flags and extra arguments it does not take, and a failure prints one line, not a stack trace.
 
 ## `bunmaska init [dir]`
 
