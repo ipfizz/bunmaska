@@ -1,26 +1,18 @@
 import { FFIType, ptr } from 'bun:ffi';
-import type { Handle } from '../macos/objc';
 import type {
   NativeInputEvent,
   NativeNavigationEvent,
   NativeWebContents,
-  NativeWindow,
   NativeWindowOpenRequest,
   NativeWindowOptions,
 } from '../native';
-import { askWindowOpen } from '../seam-state';
-import {
-  type PopupRequest,
-  registerBrowser,
-  sharedClient,
-  sharedDevToolsObserver,
-  unregisterBrowser,
-} from './cef-client';
+import { registerBrowser, sharedDevToolsObserver, unregisterBrowser } from './cef-client';
 import { CdpSession } from './cef-devtools';
-import { BROWSER, callMethod, HOST, release, SIZE, setPtr, toAddress } from './cef-ffi';
+import { BROWSER, callMethod, HOST, release, toAddress } from './cef-ffi';
 import { historyPosition } from './cef-history';
 import { CefPage } from './cef-page';
-import { expectPopup, hostPopupIn } from './cef-popup';
+import { allowPopup, type PopupBuilder } from './cef-popup';
+import { showDevTools } from './cef-runtime';
 
 const ZOOM_STEP = 1.2;
 
@@ -31,16 +23,6 @@ export const htmlDataUrl = (html: string, baseUrl?: string): string => {
       ? `<base href="${baseUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`
       : '';
   return `data:text/html;charset=utf-8;base64,${Buffer.from(base + html).toString('base64')}`;
-};
-
-/** Builds a window.open popup's window, whose contents get CEF's browser once it exists. */
-export type PopupBuilder = (options: NativeWindowOptions) => {
-  readonly window: NativeWindow;
-  readonly contents: CefWebContents;
-  /** The window's content view, which CEF builds the popup's browser in. */
-  readonly view: Handle;
-  readonly width: number;
-  readonly height: number;
 };
 
 /** A Chromium page in a CEF browser, driven over the in-process DevTools protocol. */
@@ -119,7 +101,8 @@ export class CefWebContents implements NativeWebContents {
       onMainFrameLoadEnd: () => undefined,
       onMainFrameLoadError: (code, text, url) => this.#page.loadFailed(code, text, url),
       onTitleChange: (title) => this.#page.titleChanged(title),
-      onBeforePopup: (request) => this.#allowPopup(request),
+      onBeforePopup: (request) =>
+        allowPopup(request, this.#id, this.#onWindowOpen, this.#buildPopup),
       onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
         !isMainFrame || isRedirect || this.#page.allowsMainFrameNavigation(url, transition),
       onDevToolsMessage: (text) => this.#session.receive(text),
@@ -165,40 +148,6 @@ export class CefWebContents implements NativeWebContents {
     if (!this.#closing) {
       this.#requestClose();
     }
-  }
-
-  /** The page's window.open through the app's handler; on allow, CEF builds it in our window. */
-  #allowPopup(request: PopupRequest): boolean {
-    let built: ReturnType<PopupBuilder> | undefined;
-    const view = askWindowOpen(
-      this.#onWindowOpen,
-      { url: request.url, features: request.features, disposition: request.disposition },
-      (options) => {
-        built = this.#buildPopup(options);
-        return { window: built.window, view: built.view };
-      },
-    );
-    if (view === undefined || built === undefined) {
-      return false;
-    }
-    const popup = built;
-    try {
-      hostPopupIn(request.windowInfo, popup.view, popup.width, popup.height);
-      expectPopup({
-        opener: this.#id,
-        popupId: request.popupId,
-        view: popup.view,
-        adopt: (browser) => popup.contents.adopt(browser, false),
-        abort: () => {
-          popup.contents.abandon();
-          popup.window.destroy();
-        },
-      });
-    } catch (error) {
-      popup.window.destroy();
-      throw error;
-    }
-    return true;
   }
 
   loadURL(url: string): void {
@@ -281,23 +230,9 @@ export class CefWebContents implements NativeWebContents {
   }
 
   openDevTools(): void {
-    if (!this.#alive) {
-      return;
+    if (this.#alive) {
+      showDevTools(this.#host);
     }
-    const windowInfo = Buffer.alloc(SIZE.windowInfo);
-    setPtr(windowInfo, 0, SIZE.windowInfo);
-    const settings = Buffer.alloc(SIZE.browserSettings);
-    setPtr(settings, 0, SIZE.browserSettings);
-    callMethod(
-      this.#host,
-      HOST.showDevTools,
-      [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
-      FFIType.void,
-      ptr(windowInfo),
-      sharedClient(),
-      ptr(settings),
-      null,
-    );
   }
 
   closeDevTools(): void {

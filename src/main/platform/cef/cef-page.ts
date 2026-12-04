@@ -5,12 +5,10 @@ import { dispatchScript, PRELOAD_WORLD_NAME } from '../web-scripts';
 import type { CdpParams, CdpSession } from './cef-devtools';
 import { TRANSITION } from './cef-ffi';
 import { toCdpInput } from './cef-input';
+import { BridgeContexts } from './cef-bridge';
 import { BINDING, CLOSE_BINDING, documentScripts } from './cef-page-scripts';
 
 const log = createLogger('cef-web-contents');
-
-type Context = { readonly id: number; readonly uniqueId: string };
-type BindingCall = { readonly context: unknown; readonly name: unknown; readonly payload: unknown };
 
 type RemoteObject = {
   readonly type?: string;
@@ -43,7 +41,7 @@ export class CefPage {
   // Readiness is the main frame's isolated context: gone at a commit, back with the new bridge.
   // Its numeric id is a per-renderer counter, which after a process swap can name another context.
   readonly #bridge = new RendererBridge((json) => {
-    const context = this.#bridgeContext;
+    const context = this.#contexts.current;
     if (context !== undefined) {
       this.#fireAndForget('Runtime.evaluate', {
         expression: dispatchScript(json),
@@ -56,12 +54,17 @@ export class CefPage {
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
   #onCloseRequest: (() => void) | undefined;
-  #mainFrameId = '';
-  /** Every bridge-world context by frame: a popup's runs before its main frame is named. */
-  readonly #bridgeWorlds = new Map<string, Context>();
-  #bridgeContext: Context | undefined;
-  /** Binding calls made before the main frame is named, replayed from its context only. */
-  readonly #earlyCalls: BindingCall[] = [];
+  readonly #contexts = new BridgeContexts({
+    ready: () => this.#bridge.markReady(),
+    gone: () => this.#bridge.reset(),
+    call: (name, payload) => {
+      if (name === BINDING) {
+        this.#envelopeListeners.emit(String(payload));
+      } else if (name === CLOSE_BINDING) {
+        this.#onCloseRequest?.();
+      }
+    },
+  });
   #title = '';
   #url = '';
   #booted = false;
@@ -118,7 +121,7 @@ export class CefPage {
   }
 
   #listen(): void {
-    const isMain = (params: CdpParams): boolean => params['frameId'] === this.#mainFrameId;
+    const isMain = (params: CdpParams): boolean => params['frameId'] === this.#contexts.mainFrameId;
     this.#session.on('Page.frameStartedLoading', (p) => {
       if (isMain(p)) {
         this.#emit({ type: 'did-start-loading' });
@@ -159,79 +162,21 @@ export class CefPage {
         this.#emit({ type: 'did-stop-loading' });
       }
     });
-    this.#session.on('Runtime.executionContextCreated', (p) => {
-      const context = p['context'] as Context & { name: string; auxData?: { frameId?: string } };
-      const frame = context.auxData?.frameId;
-      if (context.name === PRELOAD_WORLD_NAME && frame !== undefined) {
-        this.#bridgeWorlds.set(frame, { id: context.id, uniqueId: context.uniqueId });
-        this.#adoptBridge();
-      }
-    });
-    this.#session.on('Runtime.executionContextDestroyed', (p) => {
-      const unique = p['executionContextUniqueId'];
-      for (const [frame, context] of this.#bridgeWorlds) {
-        if (
-          unique === undefined
-            ? p['executionContextId'] === context.id
-            : unique === context.uniqueId
-        ) {
-          this.#bridgeWorlds.delete(frame);
-          if (context === this.#bridgeContext) {
-            this.#bridgeContext = undefined;
-            this.#bridge.reset();
-          }
-        }
-      }
-    });
-    this.#session.on('Runtime.executionContextsCleared', () => {
-      this.#bridgeWorlds.clear();
-      this.#bridgeContext = undefined;
-      this.#bridge.reset();
-    });
-    this.#session.on('Runtime.bindingCalled', (p) => {
-      const call = { context: p['executionContextId'], name: p['name'], payload: p['payload'] };
-      if (this.#mainFrameId === '') {
-        this.#earlyCalls.push(call);
-      } else {
-        this.#onBindingCall(call);
-      }
-    });
+    this.#session.on('Runtime.executionContextCreated', (p) => this.#contexts.created(p));
+    this.#session.on('Runtime.executionContextDestroyed', (p) => this.#contexts.destroyed(p));
+    this.#session.on('Runtime.executionContextsCleared', () => this.#contexts.cleared());
+    this.#session.on('Runtime.bindingCalled', (p) => this.#contexts.called(p));
   }
 
   #nameMainFrame(tree: CdpParams, role: { readonly popup?: boolean }): void {
     const frame = (
       tree['frameTree'] as { frame?: { id?: unknown; url?: unknown; urlFragment?: unknown } }
     )?.frame;
-    this.#mainFrameId = typeof frame?.id === 'string' ? frame.id : '';
     // A popup may have committed its page before the session could see it.
     if (role.popup === true && this.#url === '' && typeof frame?.url === 'string') {
       this.#url = `${frame.url}${String(frame.urlFragment ?? '')}`;
     }
-    this.#adoptBridge();
-    for (const call of this.#earlyCalls.splice(0)) {
-      this.#onBindingCall(call);
-    }
-  }
-
-  #adoptBridge(): void {
-    const context = this.#bridgeWorlds.get(this.#mainFrameId);
-    if (context !== undefined && context !== this.#bridgeContext) {
-      this.#bridgeContext = context;
-      this.#bridge.markReady();
-    }
-  }
-
-  // Sub-frames run none of the scripts, but their isolated worlds have the binding too. The
-  // event names its context only by number.
-  #onBindingCall(call: BindingCall): void {
-    if (call.context !== this.#bridgeContext?.id) {
-      return;
-    }
-    if (call.name === BINDING) {
-      this.#envelopeListeners.emit(String(call.payload));
-    } else if (call.name === CLOSE_BINDING) {
-      this.#onCloseRequest?.();
-    }
+    this.#contexts.nameMainFrame(typeof frame?.id === 'string' ? frame.id : '');
   }
 
   /** Will-navigate's say over a main-frame navigation; history steps and the app's loads go ahead. */

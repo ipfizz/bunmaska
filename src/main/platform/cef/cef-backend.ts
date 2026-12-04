@@ -8,6 +8,7 @@ import { contentSize } from '../macos/cocoa-window-geometry';
 import { createMacOSWindow } from '../macos/cocoa-window-host';
 import { withAutoreleasePool } from '../macos/cocoa-run-loop';
 import { cocoa } from '../macos/cocoa-runtime';
+import type { Handle } from '../macos/objc';
 import type { NativeAppKit, NativeApplication, NativeWindow, NativeWindowOptions } from '../native';
 import { ReadyLatch } from '../seam-state';
 import { installCefApplicationClass } from './cef-app-class';
@@ -19,11 +20,20 @@ import {
   flushCookies,
   initializeCef,
 } from './cef-runtime';
-import { CefWebContents, type PopupBuilder } from './cef-web-contents';
+import type { PopupBuilder } from './cef-popup';
+import { CefWebContents } from './cef-web-contents';
 
 const log = createLogger('cef-backend');
 
 const QUIT_CLOSE_TIMEOUT_MS = 2_000;
+
+type BuiltWindow = {
+  readonly window: NativeWindow;
+  readonly contents: CefWebContents;
+  readonly view: Handle;
+  readonly width: number;
+  readonly height: number;
+};
 const FLUSH_GRACE_MS = 200;
 
 /**
@@ -115,11 +125,21 @@ class CefApplication implements NativeApplication {
     return this.#window(options, false).window;
   }
 
-  readonly #buildPopup: PopupBuilder = (options) => this.#window(options, true);
+  readonly #buildPopup: PopupBuilder = (options) => {
+    const { window, contents, view, width, height } = this.#window(options, true);
+    return {
+      window,
+      view,
+      width,
+      height,
+      adopt: (browser) => contents.adopt(browser, false),
+      abandon: () => contents.abandon(),
+    };
+  };
 
   /** An NSWindow around a CefWebContents; a popup's browser is CEF's to create, later. */
-  #window(options: NativeWindowOptions, popup: boolean): ReturnType<PopupBuilder> {
-    const parts: { built?: Omit<ReturnType<PopupBuilder>, 'window'> } = {};
+  #window(options: NativeWindowOptions, popup: boolean): BuiltWindow {
+    const parts: { built?: Omit<BuiltWindow, 'window'> } = {};
     const window = withAutoreleasePool(() =>
       createMacOSWindow(options, (nsWindow, _options, requestClose) => {
         const rt = cocoa();

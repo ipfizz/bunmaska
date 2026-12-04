@@ -14,6 +14,7 @@ import {
   BROWSER_SETTINGS,
   CEF_API_VERSION,
   COOKIE_MANAGER,
+  HOST,
   callMethod,
   cefLibrary,
   cefString,
@@ -253,4 +254,22 @@ export const createCefBrowser = (parentView: Handle, width: number, height: numb
     });
   }
   return browser;
+};
+
+/** DevTools for the browser at `host`, in a window of CEF's own. */
+export const showDevTools = (host: number): void => {
+  const windowInfo = Buffer.alloc(SIZE.windowInfo);
+  setPtr(windowInfo, 0, SIZE.windowInfo);
+  const settings = Buffer.alloc(SIZE.browserSettings);
+  setPtr(settings, 0, SIZE.browserSettings);
+  callMethod(
+    host,
+    HOST.showDevTools,
+    [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+    FFIType.void,
+    ptr(windowInfo),
+    sharedClient(),
+    ptr(settings),
+    null,
+  );
 };

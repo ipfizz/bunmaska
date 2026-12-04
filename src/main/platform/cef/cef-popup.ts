@@ -2,7 +2,14 @@ import { FFIType, type Pointer, read, toArrayBuffer } from 'bun:ffi';
 import { msgSendPtrReturnsU8 } from '../macos/cocoa-msgsend-variants';
 import { cocoa } from '../macos/cocoa-runtime';
 import type { Handle } from '../macos/objc';
-import type { WindowOpenDisposition } from '../native';
+import type {
+  NativeWindow,
+  NativeWindowOpenRequest,
+  NativeWindowOptions,
+  WindowOpenDisposition,
+} from '../native';
+import { askWindowOpen } from '../seam-state';
+import type { PopupRequest } from './cef-client';
 import {
   BROWSER,
   callMethod,
@@ -114,4 +121,57 @@ export const popupAborted = (opener: number, popupId: number): void => {
     settle(popup);
     popup.abort();
   }
+};
+
+/** A popup's window, built while its window.open is asked; CEF creates the browser in `view`. */
+export type BuiltPopup = {
+  readonly window: NativeWindow;
+  readonly view: Handle;
+  readonly width: number;
+  readonly height: number;
+  /** Takes over CEF's reference to the popup's browser. */
+  readonly adopt: (browser: number) => void;
+  /** CEF gave up on the popup. */
+  readonly abandon: () => void;
+};
+
+export type PopupBuilder = (options: NativeWindowOptions) => BuiltPopup;
+
+/** on_before_popup: the page's window.open through the app's handler; `true` lets CEF go on. */
+export const allowPopup = (
+  request: PopupRequest,
+  opener: number,
+  ask: ((request: NativeWindowOpenRequest) => void) | undefined,
+  build: PopupBuilder,
+): boolean => {
+  let built: BuiltPopup | undefined;
+  const view = askWindowOpen(
+    ask,
+    { url: request.url, features: request.features, disposition: request.disposition },
+    (options) => {
+      built = build(options);
+      return { window: built.window, view: built.view };
+    },
+  );
+  if (view === undefined || built === undefined) {
+    return false;
+  }
+  const popup = built;
+  try {
+    hostPopupIn(request.windowInfo, popup.view, popup.width, popup.height);
+    expectPopup({
+      opener,
+      popupId: request.popupId,
+      view: popup.view,
+      adopt: popup.adopt,
+      abort: () => {
+        popup.abandon();
+        popup.window.destroy();
+      },
+    });
+  } catch (error) {
+    popup.window.destroy();
+    throw error;
+  }
+  return true;
 };
