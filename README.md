@@ -34,10 +34,11 @@
 
 Alias the package. Keep your app.
 
-```jsonc
-// package.json
-"dependencies": {
-  "electron": "npm:bunmaska"   // was: "electron": "^45.0.0"
+```json
+{
+  "dependencies": {
+    "electron": "npm:bunmaska"
+  }
 }
 ```
 
