@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { htmlDataUrl } from '../../../../../src/main/platform/cef/cef-web-contents';
+import { htmlDataUrl } from '../../../../../src/main/platform/cef/cef-page-scripts';
 
 const decode = (url: string): string =>
   Buffer.from(url.slice(url.indexOf(',') + 1), 'base64').toString('utf8');

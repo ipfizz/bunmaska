@@ -104,7 +104,22 @@ export type NativeWindowOpenRequest = {
 
 /** A page asking for something the engine gates, in Electron's permission names. */
 export type NativePermissionRequest = {
-  readonly permission: 'media';
+  readonly permission:
+    | 'media'
+    | 'display-capture'
+    | 'geolocation'
+    | 'notifications'
+    | 'clipboard-read'
+    | 'midiSysex'
+    | 'pointerLock'
+    | 'keyboardLock'
+    | 'idle-detection'
+    | 'window-management'
+    | 'storage-access'
+    | 'top-level-storage-access'
+    | 'fileSystem'
+    | 'mediaKeySystem'
+    | 'unknown';
   readonly requestingUrl: string;
   readonly isMainFrame: boolean;
   readonly mediaTypes?: ReadonlyArray<'video' | 'audio'>;
@@ -187,7 +202,9 @@ export interface NativeWebContents {
   onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void;
   /**
    * The engine asks before granting a page a permission; `decide` runs once, and `undefined`
-   * keeps the engine's own answer. Optional: macOS asks for the camera and microphone only.
+   * keeps the engine's own answer. Optional: macOS asks for the camera and microphone only; Blink
+   * asks for every permission and, having no prompt of its own, grants on `undefined` (Electron's
+   * default).
    */
   onPermissionRequest?(
     callback: (

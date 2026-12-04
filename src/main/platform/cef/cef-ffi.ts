@@ -23,6 +23,7 @@ export const SIZE = {
   requestHandler: 128,
   devToolsObserver: 80,
   navigationEntryVisitor: 48,
+  permissionHandler: 64,
   mainArgs: 16,
 } as const;
 
@@ -60,6 +61,7 @@ export const BROWSER_PROCESS_HANDLER = {
 export const CLIENT = {
   getDisplayHandler: 72,
   getLifeSpanHandler: 144,
+  getPermissionHandler: 120,
   getLoadHandler: 152,
   getRequestHandler: 176,
 };
@@ -103,6 +105,7 @@ export const BROWSER = {
   reloadIgnoreCache: 104,
   stopLoad: 112,
   getIdentifier: 120,
+  getMainFrame: 152,
 } as const;
 export const HOST = {
   closeBrowser: 48,
@@ -116,7 +119,13 @@ export const HOST = {
   getNavigationEntries: 272,
 } as const;
 export const NAVIGATION_ENTRY_VISITOR = { visit: 40 } as const;
-export const FRAME = { isMain: 160 } as const;
+export const FRAME = { isMain: 160, getUrl: 200 } as const;
+export const PERMISSION_HANDLER = {
+  onRequestMediaAccessPermission: 40,
+  onShowPermissionPrompt: 48,
+} as const;
+/** `cont` of both `cef_media_access_callback_t` and `cef_permission_prompt_callback_t`. */
+export const PERMISSION_CALLBACK = { cont: 40 } as const;
 export const COOKIE_MANAGER = { flushStore: 72 } as const;
 export const PREFERENCE_MANAGER = { setPreference: 72 } as const;
 export const VALUE = { setString: 184 } as const;

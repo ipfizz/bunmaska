@@ -51,3 +51,12 @@ export const documentScripts = (
     ...[CLOSE_PAGE, ...scripts.page].map((source) => ({ source: topFrameOnly(source) })),
   ];
 };
+
+/** `data:` URL for {@link CefWebContents.loadHTML}; a base URL becomes a `<base>` element. */
+export const htmlDataUrl = (html: string, baseUrl?: string): string => {
+  const base =
+    baseUrl !== undefined && baseUrl.length > 0
+      ? `<base href="${baseUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`
+      : '';
+  return `data:text/html;charset=utf-8;base64,${Buffer.from(base + html).toString('base64')}`;
+};

@@ -156,7 +156,10 @@ export class Session extends EventEmitter {
     return getBackend().clearStorageData();
   }
 
-  /** Consulted where the engine asks first: macOS camera and microphone. `null` restores its prompt. */
+  /**
+   * Consulted where the engine asks first: macOS camera and microphone, every Blink permission
+   * (Blink keeps an origin's answer in its profile). `null` restores WebKit's prompt, Blink's grant.
+   */
   setPermissionRequestHandler(handler: PermissionRequestHandler | null): void {
     if (handler === null) {
       requestHandlers.delete(this);

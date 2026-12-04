@@ -21,6 +21,7 @@ import {
   toAddress,
 } from './cef-ffi';
 import { cefGlue } from './cef-glue';
+import { buildPermissionHandler, type PermissionAsk } from './cef-permissions';
 import { dispositionOf, popupAborted, popupCreated, popupFeatures } from './cef-popup';
 
 /** A page's window.open, target=_blank link or form, as on_before_popup describes it. */
@@ -50,6 +51,8 @@ export type BrowserListener = {
     isRedirect: boolean,
   ) => boolean;
   readonly onDevToolsMessage: (text: string) => void;
+  /** The page asks for a permission; asked once per Electron permission name. */
+  readonly onPermissionRequest: PermissionAsk;
   /** The browser is ready to close: after our own close, or the page's `window.close()`. */
   readonly onDoClose: () => void;
   readonly onBeforeClose: () => void;
@@ -241,16 +244,22 @@ const buildClient = (): Pointer => {
     }),
   );
 
-  const client = allocImmortal(SIZE.client + 4 * 8);
+  const permissions = buildPermissionHandler(
+    (browser) => listenerFor(browser)?.onPermissionRequest,
+  );
+
+  const client = allocImmortal(SIZE.client + 5 * 8);
   glue.initBase(client.at, SIZE.client);
   setPtr(client.buf, CLIENT.getDisplayHandler, glue.slotGetter(0));
   setPtr(client.buf, CLIENT.getLifeSpanHandler, glue.slotGetter(1));
   setPtr(client.buf, CLIENT.getLoadHandler, glue.slotGetter(2));
   setPtr(client.buf, CLIENT.getRequestHandler, glue.slotGetter(3));
+  setPtr(client.buf, CLIENT.getPermissionHandler, glue.slotGetter(4));
   setPtr(client.buf, SIZE.client, display.at);
   setPtr(client.buf, SIZE.client + 8, lifeSpan.at);
   setPtr(client.buf, SIZE.client + 16, load.at);
   setPtr(client.buf, SIZE.client + 24, requests.at);
+  setPtr(client.buf, SIZE.client + 32, permissions);
   return client.at;
 };
 

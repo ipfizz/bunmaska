@@ -11,19 +11,12 @@ import { CdpSession } from './cef-devtools';
 import { BROWSER, callMethod, HOST, release, toAddress } from './cef-ffi';
 import { historyPosition } from './cef-history';
 import { CefPage } from './cef-page';
+import { htmlDataUrl } from './cef-page-scripts';
+import type { PermissionAsk } from './cef-permissions';
 import { allowPopup, type PopupBuilder } from './cef-popup';
 import { showDevTools } from './cef-runtime';
 
 const ZOOM_STEP = 1.2;
-
-/** `data:` URL for {@link CefWebContents.loadHTML}; a base URL becomes a `<base>` element. */
-export const htmlDataUrl = (html: string, baseUrl?: string): string => {
-  const base =
-    baseUrl !== undefined && baseUrl.length > 0
-      ? `<base href="${baseUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`
-      : '';
-  return `data:text/html;charset=utf-8;base64,${Buffer.from(base + html).toString('base64')}`;
-};
 
 /** A Chromium page in a CEF browser, driven over the in-process DevTools protocol. */
 export class CefWebContents implements NativeWebContents {
@@ -42,6 +35,7 @@ export class CefWebContents implements NativeWebContents {
   #destroyed = false;
   #closing = false;
   #onWindowOpen: ((request: NativeWindowOpenRequest) => void) | undefined;
+  #permissions: PermissionAsk | undefined;
 
   /**
    * `requestClose` closes the window for the page's `window.close()`. A popup's contents exist
@@ -106,6 +100,8 @@ export class CefWebContents implements NativeWebContents {
       onBeforeBrowse: (url, isMainFrame, transition, isRedirect) =>
         !isMainFrame || isRedirect || this.#page.allowsMainFrameNavigation(url, transition),
       onDevToolsMessage: (text) => this.#session.receive(text),
+      onPermissionRequest: (request, decide) =>
+        this.#permissions === undefined ? decide(undefined) : this.#permissions(request, decide),
       onDoClose: () => this.#pageClose(),
       onBeforeClose: () => this.#destroy(),
     });
@@ -281,6 +277,10 @@ export class CefWebContents implements NativeWebContents {
 
   onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
     this.#onWindowOpen = callback;
+  }
+
+  onPermissionRequest(callback: PermissionAsk): void {
+    this.#permissions = callback;
   }
 
   /** Force-close the browser (no unload handlers), now or once adopted; {@link closed} settles after. */
