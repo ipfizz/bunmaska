@@ -275,7 +275,7 @@ console.log(app.isActive())
 
 ### `app.showAboutPanel()`
 
-Shows the platform's standard about panel. No-op where unsupported.
+Shows the platform's standard about panel: AppKit's on macOS, and on Linux a plain GTK about dialog that does not show your app's name or version yet. Windows has no standard about panel, so it does nothing there.
 
 ```ts
 import { app } from 'bunmaska'
@@ -315,7 +315,7 @@ console.log(app.getBadgeCount())
 
 * `additionalData` unknown (optional) - JSON-serializable data forwarded to the primary instance.
 
-Returns `boolean` - `true` if this is the primary instance and your app should continue loading; `false` if another instance already holds the lock, in which case this process's `argv`/`cwd`/`additionalData` have been handed to the primary (it receives them as a `second-instance` event) and you should quit. On macOS and Linux the hand-off finishes before the call returns, so quitting at once, even with `process.exit()`, loses nothing; on Windows it is still in flight, and `app.quit()` or `app.exit()` wait for it for up to half a second. The primary is the instance whose lock file is answered by its socket: a lock left by a crashed instance is taken over even when the OS has given its process id to another program. The lock is released when the process exits. It is unverified on Windows.
+Returns `boolean` - `true` if this is the primary instance and your app should continue loading; `false` if another instance already holds the lock, in which case this process's `argv`/`cwd`/`additionalData` have been handed to the primary (it receives them as a `second-instance` event) and you should quit. On macOS and Linux the hand-off finishes before the call returns, so quitting at once, even with `process.exit()`, loses nothing (on macOS only while the socket path in `userData` stays under 104 bytes; past that it is in flight, as on Windows); on Windows it is still in flight, and `app.quit()` or `app.exit()` wait for it for up to half a second. The primary is the instance whose lock file is answered by its socket: a lock left by a crashed instance is taken over even when the OS has given its process id to another program. The lock is released when the process exits. It is unverified on Windows.
 
 ```ts
 import { app, BrowserWindow } from 'bunmaska'
@@ -373,7 +373,19 @@ Sets the app's AppUserModelID, the identity Windows groups taskbar buttons and n
 
 ### `app.setAsDefaultProtocolClient(protocol[, path, args])`
 
-Throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`: pretending to register would leave deep links silently going nowhere. On macOS, declare the scheme in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements) instead; a built app then opens those links and emits `open-url`.
+Returns `false` and does nothing; the first call logs a warning. URL schemes are registered when the app is built, as Electron's packagers do, not at runtime: on macOS, declare the scheme in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements), and a built app then opens those links and emits [`open-url`](#event-open-url-macos).
+
+### `app.removeAsDefaultProtocolClient(protocol[, path, args])` / `app.isDefaultProtocolClient(protocol[, path, args])`
+
+Both return `false`, with one warning each: Bunmaska neither unregisters a scheme at runtime nor reads which app the OS would open it with.
+
+### `app.setLoginItemSettings(settings)`
+
+Does nothing: launch at login is not registered at runtime. The first call logs a warning.
+
+### `app.getLoginItemSettings([options])`
+
+Returns Electron's `LoginItemSettings` for an app that is not a login item: `openAtLogin: false`, `status: 'not-registered'` and the rest `false`, with an empty `launchItems`.
 
 ## Events
 
@@ -452,6 +464,60 @@ Returns:
 * `additionalData` unknown - the JSON data the second instance passed to `requestSingleInstanceLock`.
 
 Emitted inside the primary instance when a second instance starts and calls `app.requestSingleInstanceLock()`. As in Electron it never fires before `ready`: a launch that arrives earlier is held until then. Typically used to focus the existing window. See the `requestSingleInstanceLock` example above.
+
+### Event: 'activate' _macOS_
+
+Returns:
+
+* `event` Event
+* `hasVisibleWindows` boolean
+
+Emitted when the app is activated again, such as by a click on its Dock icon. The scaffold's handler reopens a window here when none is open, as Electron's starters do.
+
+### Event: 'open-url' _macOS_
+
+Returns:
+
+* `event` Event
+* `url` string
+
+Emitted when the user opens a URL with one of the schemes the build declared in [`mac.protocols`](/docs/building#url-schemes-infoplist-keys-and-entitlements).
+
+### Event: 'open-file' _macOS_
+
+Returns:
+
+* `event` Event
+* `path` string
+
+Emitted when the user opens a file with the app, for example by dropping it on the Dock icon.
+
+### Event: 'browser-window-created'
+
+Returns:
+
+* `event` Event
+* `window` BrowserWindow
+
+Emitted when a `BrowserWindow` is created, `window.open` popups included.
+
+### Event: 'web-contents-created'
+
+Returns:
+
+* `event` Event
+* `webContents` WebContents
+
+Emitted when a window's web contents is created, before its first page loads: the usual place to install a [`will-navigate`](/docs/api/web-contents#event-will-navigate) guard on every window.
+
+### Event: 'browser-window-focus' / 'browser-window-blur'
+
+Returns:
+
+* `event` Event
+* `window` BrowserWindow
+
+Emitted when a window gains or loses focus.
 
 ### Event: 'window-all-closed'
 
@@ -558,11 +624,10 @@ Bunmaska implements the lifecycle, paths, metadata, locale, single-instance, and
 
 - **`app.focus()`** - no programmatic app/window focus from the `app` module.
 - **`app.getFileIcon()`** - no file-icon lookup.
-- **Protocol-client APIs** - `setAsDefaultProtocolClient` throws (see above); `removeAsDefaultProtocolClient`, `isDefaultProtocolClient`, `getApplicationNameForProtocol`, `getApplicationInfoForProtocol` are absent.
+- **Protocol-client APIs** - `getApplicationNameForProtocol` and `getApplicationInfoForProtocol` are absent; `setAsDefaultProtocolClient` and its two siblings answer `false` (see above).
 - **Recent-documents APIs** - `addRecentDocument`, `clearRecentDocuments`, `getRecentDocuments`.
 - **GPU / hardware APIs** - `isHardwareAccelerationEnabled`, `disableDomainBlockingFor3DAPIs`, `getGPUFeatureStatus`, `getGPUInfo`, `getAppMetrics`. (Bunmaska runs on system WebKit, not Chromium, so the `chrome://gpu`-shaped surface does not exist.)
 - **Networking** - `configureHostResolver`, `setProxy`, `resolveProxy`, `importCertificate`, `setClientCertRequestPasswordHandler`, `configureWebAuthn`.
-- **Login items** - `getLoginItemSettings` / `setLoginItemSettings`.
 - **Accessibility APIs** - `isAccessibilitySupportEnabled`, `setAccessibilitySupportEnabled`, `getAccessibilitySupportFeatures`, `setAccessibilitySupportFeatures`, and the `accessibilitySupportEnabled` property.
 - **Emoji panel** - `isEmojiPanelSupported` / `showEmojiPanel`.
 - **macOS Handoff / user-activity APIs** - `setUserActivity`, `getCurrentActivityType`, `invalidateCurrentActivity`, `resignCurrentActivity`, `updateCurrentActivity`, and the related `continue-activity*` / `activity-was-continued` / `update-activity-state` events.
@@ -570,4 +635,4 @@ Bunmaska implements the lifecycle, paths, metadata, locale, single-instance, and
 - **`getPath` names** - `recent` and `assets` are not supported.
 - **Properties** - `runningUnderARM64Translation` and `accessibilitySupportEnabled` are not exposed.
 - **Windows taskbar/jump-list APIs** - `setUserTasks`, `getJumpListSettings`, `setJumpList`, `setToastActivatorCLSID`, and the `toastActivatorCLSID` property. (Bunmaska runs on Windows, but these jump-list/taskbar extras are not wired on any platform yet.)
-- **Events** - many Electron `app` events are not emitted by this module, including `will-finish-launching`, `certificate-error`, `select-client-certificate`, `login`, `gpu-info-update`, `render-process-gone`, `child-process-gone`, `accessibility-support-changed`, `session-created`, and the macOS `did-become-active` / `did-resign-active` / `new-window-for-tab` events. `activate`, `open-url` and `open-file` are emitted on macOS only (Dock reopen and Apple events) - never on Linux or Windows. Other cross-cutting events that Electron raises on `app` (`browser-window-created`/`-focus`/`-blur`, `web-contents-created`) are reserved as listenable names but are emitted by the window/web-contents subsystems rather than by this module - consult those modules' docs for current coverage.
+- **Events** - many Electron `app` events are not emitted by this module, including `will-finish-launching`, `certificate-error`, `select-client-certificate`, `login`, `gpu-info-update`, `render-process-gone`, `child-process-gone`, `accessibility-support-changed`, `session-created`, and the macOS `did-become-active` / `did-resign-active` / `new-window-for-tab` events. `activate`, `open-url` and `open-file` (above) come from macOS itself, so they never fire on Linux or Windows.

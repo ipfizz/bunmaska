@@ -6,9 +6,9 @@ order: 3
 
 `webContents` controls and observes the page rendered inside a [`BrowserWindow`](/docs/api/browser-window). You don't construct it directly - you reach it through `win.webContents` or the `webContents` module below, and most content methods on `BrowserWindow` delegate straight to it. It extends Node's `EventEmitter`, and on construction it bridges the native web view to `ipcMain`, so `ipcMain.handle` / `ipcRenderer.invoke` and `webContents.send` / `ipcRenderer.on` work with no per-window wiring.
 
-A heads-up on scope: Bunmaska models exactly one frame per view - the top frame. Pages can still contain iframes, but the preload, the IPC bridge and `dom-ready` belong to the top frame only. There is no Chromium underneath, so anything that depends on the multi-frame / multi-process model (`mainFrame`, subframe events, `RenderProcessGone`, the debugger / CDP) simply isn't here. What follows is what the class actually exposes.
+A heads-up on scope: Bunmaska models exactly one frame per view - the top frame. Pages can still contain iframes, but the preload, the IPC bridge and `dom-ready` belong to the top frame only, and there is no frame tree (`mainFrame`, subframe events) and no debugger / CDP. Pages run in WebKit's own web process on every OS, as Chromium's renderers do; when it dies, macOS emits [`render-process-gone`](#event-render-process-gone-macos), and Linux and Windows don't report it yet. What follows is what the class actually exposes.
 
-Once the owning window closes, `isDestroyed()` returns `true` and every other method throws `TypeError: Object has been destroyed`, as in Electron.
+Once the owning window closes, `isDestroyed()` returns `true`, and the methods that reach the page throw `TypeError: Object has been destroyed`, as in Electron (the ones that return a Promise reject with it). A few that only read stored state, such as `getZoomFactor()` and `getUserAgent()`, keep answering.
 
 ## The `webContents` module
 
@@ -161,9 +161,9 @@ Returns `boolean` - whether there is a next history entry to go forward to.
 
 Returns `Promise<unknown>` - evaluates `code` in the page and resolves to the script's completion value, matching Electron's semantics: a bare expression resolves to its value, a returned `Promise` resolves to its fulfilled value, and a thrown error rejects. Only JSON-serializable results survive the trip (think `JSON.stringify`); a result JSON cannot encode rejects right away instead of hanging. There is no `userGesture` argument.
 
-As in Electron, the page's Content-Security-Policy does not apply: the engine runs the code itself, so a page without `'unsafe-eval'` (Electron's quick-start CSP) still runs it. One expression (`document.title`, a function call, `(async () => { ... })()`) works everywhere. A script of several statements runs through the page's `eval` where the CSP allows it; under a CSP that refuses eval, it runs as a script of its own instead, where its completion value cannot be a `Promise` or a DOM object (macOS and Linux reject one; Windows resolves it to `undefined`).
+As in Electron, the page's Content-Security-Policy does not apply: the engine runs the code itself, so a page without `'unsafe-eval'` (Electron's quick-start CSP) still runs it. One expression (`document.title`, a function call, `(async () => { ... })()`) works everywhere. A script of several statements runs through the page's `eval` where the CSP allows it; under a CSP that refuses eval, it runs as a script of its own instead, where its completion value cannot be a `Promise` or a DOM object (macOS and Linux reject one; Windows resolves it to `undefined`). On Windows that path needs WinCairo's `WKPageCallAsyncJavaScript`, not yet verified on a real Windows machine; an engine without it rejects such a script under a strict CSP, so wrap it in one expression there.
 
-As in Electron, the code waits until the page stops loading: called right after `loadURL` or `loadFile` (or before a window's first page), it runs in the new page once it has loaded, not in the old one or in `about:blank`. There is no time limit: the promise rejects only if the page navigates away or the window closes before the result arrives. Ignoring the promise is safe, so a fire-and-forget call never becomes an unhandled rejection.
+As in Electron, the code waits until the page stops loading: called right after `loadURL` or `loadFile`, it runs in the new page once it has loaded, not in the old one or in `about:blank`. A window that has never started a load runs it at once, in its blank document. There is no time limit: the promise rejects only if the page navigates away or the window closes before the result arrives. Ignoring the promise is safe, so a fire-and-forget call never becomes an unhandled rejection.
 
 ```ts
 await win.loadFile('index.html');
@@ -277,7 +277,7 @@ Returns `string` - the User-Agent set via `setUserAgent`, else the session's (se
 
 Synthesizes a **trusted** input event into the page. Unlike a script-dispatched DOM event (which the page sees as `isTrusted === false`), the page receives a real event with `isTrusted === true` - so this drives sites and widgets that reject synthetic clicks.
 
-_Windows only._ On macOS and Linux it throws `UnsupportedPlatformError`. (On Windows the message is posted to the view's own HWND, so it works on a hidden window and never steals the user's focus.)
+_Windows and the [Blink engine](/docs/concepts/engine#the-blink-engine-experimental)._ On WebKit's macOS and Linux backends it throws `UnsupportedPlatformError`. (On Windows the message is posted to the view's own HWND, so it works on a hidden window and never steals the user's focus.)
 
 It validates before dispatch, so a bad event throws rather than firing something wrong: a `TypeError` on an unknown `type`, on a non-finite mouse `x` / `y` (so a typo can't fire a trusted click at `0,0`), or on an empty keyboard `keyCode`.
 
@@ -303,7 +303,7 @@ Limits on Windows today: there are no modifier keys, so a `modifiers` array is i
 
 Called before the page's `window.open()`, a `target="_blank"` link or a `target="_blank"` form opens a window. `{ action: 'allow' }` opens a real popup in a new `BrowserWindow`, sized by the page's `features` and then by `overrideBrowserWindowOptions`. The page gets a working window object back and the popup keeps `window.opener`, so OAuth popups that post back to their opener work, and [`did-create-window`](#event-did-create-window) fires. The popup closes when its opener does, unless you return `outlivesOpener: true`. `createWindow(options)` replaces `new BrowserWindow`: build a `BrowserWindow` from `options` before it returns, and return its `webContents` (there is no `WebContentsView`). With no handler every window opens, as in Electron; anything but an `allow` object denies.
 
-Differences from Electron: `frameName` is always `''` (a named window is still reused), `features` holds only the size and position WebKit read, and only on macOS, so elsewhere the page cannot size its popup. `postBody` is never set, though a form's POST still reaches the popup. As in Electron, the popup runs no preload unless `overrideBrowserWindowOptions` names one.
+Differences from Electron: `frameName` is always `''` (a named window is still reused), `features` holds only the size and position WebKit read, and only on macOS, so elsewhere the page cannot size its popup. `postBody` is never set, though a form's POST still reaches the popup. As in Electron, the popup runs no preload unless `overrideBrowserWindowOptions` names one; the session's [frame preloads](/docs/api/session#sesregisterpreloadscriptscript) still run in it.
 
 ```ts
 import { shell } from 'bunmaska';
@@ -358,7 +358,7 @@ if (!win.webContents.isDestroyed()) {
 * `channel` string
 * `...args` any[]
 
-Sends an event on `channel` to the renderer, where `ipcRenderer.on(channel, ...)` in the preload receives it. Arguments are **JSON**-serialized, not structured-cloned as in Electron: a `Map`, `Set`, `ArrayBuffer`, typed array, function, symbol or `bigint` throws `InvalidArgumentError`, a `Date` arrives as a string, a Node `Buffer` arrives as `{ type: 'Buffer', data: [...] }`, and `undefined` properties vanish. Send plain data. A `send` made while the page's bridge is not up yet is held and delivered once it is, on every platform: before the first load, and after each navigation commits until the new page reaches `dom-ready` (or its preload sends its first message), so a message fired right after `loadFile` or `loadURL` is not lost.
+Sends an event on `channel` to the renderer, where `ipcRenderer.on(channel, ...)` in the preload receives it. Arguments are copied with Electron's structured-clone rules, as `ipcRenderer`'s are: `undefined`, `NaN`, `Date`, `RegExp`, `Map`, `Set`, `bigint`, `ArrayBuffer`, typed arrays and `Error` arrive as themselves, and a Node `Buffer` arrives as a `Uint8Array`. A function, a symbol, a `Promise`, a `WeakMap` or a circular structure throws `InvalidArgumentError`. A `send` made while the page's bridge is not up yet is held and delivered once it is, on every platform: before the first load, and after each navigation commits until the new page reaches `dom-ready` (or its preload sends its first message), so a message fired right after `loadFile` or `loadURL` is not lost.
 
 ```ts
 win.webContents.send('update-available', { version: '1.2.0' });
@@ -366,7 +366,7 @@ win.webContents.send('update-available', { version: '1.2.0' });
 
 ```ts
 // preload.js - ipcRenderer lives here, not in the page
-import { contextBridge, ipcRenderer } from 'bunmaska/renderer';
+const { contextBridge, ipcRenderer } = require('electron');
 
 let latest = null;
 ipcRenderer.on('update-available', (_event, info) => {
@@ -527,7 +527,7 @@ Returns:
   - `reason` string - always `'crashed'`: WebKit does not say why its web process ended (a crash, the memory limit, a kill).
   - `exitCode` number - always `0`: WebKit does not report it.
 
-Emitted when the page's web process dies. The page stays blank, as in Electron, until you load it again:
+Emitted when the page's web process dies, on WebKit's macOS backend; Linux, Windows and the Blink engine don't report it yet. The page stays blank, as in Electron, until you load it again:
 
 ```ts
 win.webContents.on('render-process-gone', () => win.webContents.reload());
@@ -556,6 +556,10 @@ A `number` - process-unique id, matching Electron's `webContents.id`. Read-only.
 console.log(win.webContents.id);
 ```
 
+### `contents.session`
+
+A [`Session`](/docs/api/session) - always `session.defaultSession`, since Bunmaska has one session. Read-only.
+
 ## Not in Bunmaska (yet)
 
 Electron's `webContents` is huge; Bunmaska implements the navigation + scripting + IPC core and leaves the rest out. Notable gaps:
@@ -565,12 +569,12 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **`will-redirect` and `did-redirect-navigation`** - a server redirect is followed without asking; `will-navigate` is the only veto.
 - **Process / lifecycle events** - `unresponsive` / `responsive`, `crashed`, `will-prevent-unload`; `render-process-gone` on Linux and Windows. Pages run in a separate WebKit web process on every OS, but only macOS reports its death so far.
 - **DevTools protocol** - no `debugger` (CDP), no `inspectElement`, no `setDevToolsWebContents`. DevTools is open/close/toggle only.
-- **Input & focus** - no `before-input-event` / `input-event`, `focus()` / `isFocused()`, `beginFrameSubscription`, `startDrag`. (`sendInputEvent` does exist, on Windows - see above.)
+- **Input & focus** - no `before-input-event` / `input-event`, `focus()` / `isFocused()`, `beginFrameSubscription`, `startDrag`. (`sendInputEvent` does exist, on Windows and the Blink engine - see above.)
 - **Printing & content** - `print()` (only `printToPDF`, macOS and Linux; engine-blocked on Windows), `savePage`, `getPrintersAsync`, `findInPage` / `stopFindInPage`.
 - **HTML fullscreen** - on macOS `element.requestFullscreen()` works (a video player's fullscreen button, a game): WebKit shows the element in a fullscreen window of its own, so `win.isFullScreen()` stays `false` and Electron's `enter-html-full-screen` / `leave-html-full-screen` events are not emitted. Closing the window ends the fullscreen element.
 - **Page dialogs** - `alert()`, `confirm()` and `<input type="file">` open native sheets on macOS (an app-modal dialog while the window is hidden or minimized, so a `show: false` window waiting for `ready-to-show` can still be answered); `prompt()` returns `null` there, as it does in Electron. On Linux and Windows Bunmaska adds no handling of its own.
 - **Editing & clipboard commands** - `undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`/`replace`, `cut`-style menu wiring, `replaceMisspelling`.
 - **Media / audio** - `isAudioMuted` / `setAudioMuted`, `setBackgroundThrottling`, `getOSProcessId`, `getProcessId`.
 - **`capturePage` / `printToPDF` on Windows** - both are **engine-blocked**. `capturePage` and `printToPDF` work on macOS and Linux. The WinCairo WebKit2 C API exposes neither a PDF sink nor a UI-process snapshot.
-- **DevTools on Windows** - `openDevTools` logs a warning and does nothing. WinCairo does not export a verified inspector entry point.
-- **Zoom plumbing** - `setVisualZoomLevelLimits` does nothing, and there is no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`). `contents.session` is always `session.defaultSession`.
+- **DevTools on Windows** - `openDevTools` logs a warning and does nothing: the WinCairo inspector is not wired up yet.
+- **Zoom plumbing** - `setVisualZoomLevelLimits` does nothing, and there is no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`).

@@ -1,10 +1,10 @@
 ---
 title: "session"
-description: "The main-process session module in Bunmaska: a default session with a cookie store (macOS/Linux), a process-wide User-Agent override, and storage-data clearing."
+description: "The main-process session module in Bunmaska: a default session with a cookie store (macOS/Linux), a User-Agent override, frame preloads and storage-data clearing."
 order: 22
 ---
 
-In Electron, `session` is the kitchen sink for cookies, cache, proxy, permissions, network interception and more. In Bunmaska it is currently a much smaller thing: a single **default session** that owns a **cookie store** (`ses.cookies` - get/set/remove, on macOS and Linux), a process-wide User-Agent override, and a data-store clear. That is the honest extent of it today - no partitions, no proxy, no `webRequest`.
+In Electron, `session` is the kitchen sink for cookies, cache, proxy, permissions, network interception and more. In Bunmaska it is currently a much smaller thing: a single **default session** that owns a **cookie store** (`ses.cookies` - get/set/remove, on macOS and Linux), a process-wide User-Agent override, the preloads every window runs, a permission handler, and a data-store clear. That is the honest extent of it today - no partitions, no proxy, no `webRequest`.
 
 Process: Main
 
@@ -39,7 +39,7 @@ Returns the default session for `''`, as Electron does. Any other partition thro
 
 ## Class: Session
 
-A `Session` is not constructed directly - you reach it through `session.defaultSession`. It carries the cookie store, the User-Agent override, and the data-clearing call. It is an `EventEmitter`, as in Electron, though it emits no events yet.
+A `Session` is not constructed directly - you reach it through `session.defaultSession`. It carries the cookie store, the User-Agent override, the frame preloads, the permission handler and the data-clearing call. It is an `EventEmitter`, as in Electron, though it emits no events yet.
 
 ### `ses.setPermissionRequestHandler(handler)`
 
@@ -67,7 +67,7 @@ Reading it throws a `BunmaskaError` with code `ERR_NOT_SUPPORTED`. WebKit offers
 
 ### `ses.cookies` _Readonly_
 
-A `Cookies` object for the session's cookie store. _macOS, Linux_ - on Windows every method rejects with an `UnsupportedPlatformError`, because the WinCairo WebKit C API exposes no cookie read/write entry points (it can delete-all, which `clearStorageData` uses, but not enumerate or set).
+A `Cookies` object for the session's cookie store. _macOS, Linux_ - on Windows every method rejects with an `UnsupportedPlatformError`, because the WinCairo WebKit C API exposes no cookie read/write entry points (it can delete-all, which `clearStorageData` uses, but not enumerate or set). On the [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) they reject too, for now.
 
 One macOS surprise worth knowing before you debug a "leaked" login: WebKit keys its default data store by process, and every unbundled run (`bunmaska dev`, `bun main.ts`) is the same `bun` process, so they all share one cookie jar and one set of web storage. A built `.app` gets a store of its own.
 
@@ -98,7 +98,7 @@ const forSite = await session.defaultSession.cookies.get({ url: 'https://example
 
 `set(details: { url: string; name?: string; value?: string; domain?: string; path?: string; secure?: boolean; httpOnly?: boolean; expirationDate?: number }): Promise<void>` _macOS, Linux_
 
-Stores a cookie. `url` is required (it throws without one). Without a `domain`, the cookie is host-only: it belongs to the url's host and is not sent to subdomains. An explicit `domain` is stored with a leading dot, so it covers subdomains too. `path` defaults to `/` (not the url's directory, as RFC 6265 would pick). Omitting `expirationDate` makes a session cookie; Linux clamps an expiry more than about 68 years out.
+Stores a cookie. `url` is required (the promise rejects with `InvalidArgumentError` without one). Without a `domain`, the cookie is host-only: it belongs to the url's host and is not sent to subdomains. An explicit `domain` is stored with a leading dot, so it covers subdomains too. `path` defaults to `/` (not the url's directory, as RFC 6265 would pick). Omitting `expirationDate` makes a session cookie; Linux clamps an expiry more than about 68 years out.
 
 `httpOnly` and `secure` persist on both platforms. `sameSite` cannot be set: macOS stores Electron's default, `lax`.
 
@@ -115,11 +115,42 @@ await session.defaultSession.cookies.set({
 
 `remove(url: string, name: string): Promise<void>` _macOS, Linux_
 
-Deletes every cookie named `name` that matches `url`'s host and path. Both arguments are required.
+Deletes every cookie named `name` that matches `url`'s host and path. Both arguments are required: a missing one rejects with `InvalidArgumentError`.
 
 ```ts
 await session.defaultSession.cookies.remove('https://example.com', 'token');
 ```
+
+### `ses.registerPreloadScript(script)`
+
+* `script` Object
+  * `type` string - `'frame'` or `'service-worker'`.
+  * `id` string (optional) - a unique id; Bunmaska makes one up when you leave it out.
+  * `filePath` string - an absolute path to the script.
+
+Returns `string` - the script's id. A `frame` preload runs in every window created afterwards, before the window's own `webPreferences.preload`, bundled and wrapped exactly as that one is, so `require('electron')` works in it. Libraries use this to set up their renderer side on their own: electron-log's `log.initialize()` does. A relative `filePath` or an id already registered throws `InvalidArgumentError`. A `service-worker` registration is kept, and returned by `getPreloadScripts()`, but never runs.
+
+```ts
+import { join } from 'node:path';
+import { session } from 'bunmaska';
+
+session.defaultSession.registerPreloadScript({
+  type: 'frame',
+  filePath: join(import.meta.dir, 'telemetry-preload.js'),
+});
+```
+
+### `ses.unregisterPreloadScript(id)`
+
+Removes the registration with that id. Windows already open keep the preload they started with.
+
+### `ses.getPreloadScripts()`
+
+Returns `PreloadScript[]` - copies of the registrations, each with its `type`, `id` and `filePath`.
+
+### `ses.setPreloads(preloads)` / `ses.getPreloads()`
+
+Electron's older form of the same thing, still called by libraries: `setPreloads` takes a list of absolute paths, replacing the last list, and those run before the registered ones. `getPreloads()` returns the list.
 
 ### `ses.getUserAgent()`
 
@@ -170,14 +201,15 @@ This is the all-or-nothing form. Passing Electron's `options` argument (`origin`
 Platform notes on exactly _what_ gets cleared:
 
 - **macOS** - clears **all** website data: cache, cookies, local and session storage, IndexedDB, and the rest. Open pages keep their in-memory resource cache until they reload.
-- **Windows** - clears cookies, local storage, IndexedDB, service workers, Cache API storage (`caches`) and the HTTP cache. Session storage, which a window keeps only while it is open, is not cleared: WinCairo has no remover for it.
+- **Windows** - clears cookies and Cache API storage (`caches`), plus local storage, IndexedDB, service workers and the HTTP cache through WinCairo's removers for them. Those removers are not yet verified on a real Windows machine, and an engine that lacks them clears only cookies and `caches`. Session storage, which a window keeps only while it is open, is not cleared: WinCairo has no remover for it.
+- **Blink engine** - rejects, for now.
 - **Linux** - clears every website-data type the default `WebKitWebsiteDataManager` holds, including types a newer WebKitGTK adds, such as the origin-private file system (2.56).
 
 ```ts
 import { session } from 'bunmaska';
 
 async function signOut() {
-  // Clears cookies, web storage and caches on every OS.
+  // Clears cookies, web storage and caches (see the Windows note above).
   await session.defaultSession.clearStorageData();
 }
 ```

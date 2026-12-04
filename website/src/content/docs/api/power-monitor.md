@@ -58,7 +58,7 @@ powerMonitor.on('lock-screen', () => {
 });
 ```
 
-A note on the Linux coarseness: a locker that never tells logind (a bare `i3lock` or `xscreensaver`) does not fire it. Only your own session counts: Bunmaska finds it at startup, so an app started outside any login session gets neither event.
+A note on the Linux coarseness: a locker that never tells logind (a bare `i3lock` or `xscreensaver`) does not fire it. Only your own session counts: Bunmaska asks logind for it at startup (the user's display session, so an app a systemd service started still follows it), and when no session resolves, neither event fires.
 
 ### Event: 'unlock-screen'
 
