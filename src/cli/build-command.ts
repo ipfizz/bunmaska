@@ -18,7 +18,7 @@ import { type buildWindowsApp, windowsBuild } from './build-windows';
 import { loadConfig } from './config';
 import { err, out } from './io';
 import { type BuildTarget, type Command, resolveTarget } from './parse-args';
-import { readAppPackage, readAppVersion, resolveEntry } from './project';
+import { readAppName, readAppPackage, readAppVersion, resolveEntry } from './project';
 import { buildRenderer } from './renderer-build';
 import type { runApp } from './run';
 import { emitUpdateArtifact } from './update-artifact';
@@ -166,7 +166,7 @@ const buildRequest = (
   if (problem !== undefined) {
     return { problem };
   }
-  const name = options.name ?? config.name ?? deriveName(entry);
+  const name = options.name ?? config.name ?? readAppName() ?? deriveName(entry);
   let icon = options.icon ?? config.icon;
   const iconTypes = ICON_TYPES[target];
   if (icon !== undefined && !iconTypes.includes(extname(icon).toLowerCase())) {

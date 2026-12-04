@@ -59,7 +59,7 @@ describe('dispatch --notarize', () => {
       {
         kind: 'build',
         entry: 'app.ts',
-        options: { target: 'macos', sign: DEVELOPER_ID, notarize: true },
+        options: { target: 'macos', name: 'app', sign: DEVELOPER_ID, notarize: true },
       },
       {
         buildMac: async (opts) => {

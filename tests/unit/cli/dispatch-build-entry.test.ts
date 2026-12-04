@@ -63,6 +63,41 @@ describe('dispatch resolves the build entry from bunmaska.config.ts', () => {
   });
 });
 
+describe("dispatch names the app after package.json, as Electron's packagers do", () => {
+  const originalCwd = process.cwd();
+  const dirs: string[] = [];
+  afterEach(() => {
+    process.chdir(originalCwd);
+    for (const made of dirs.splice(0)) {
+      rmSync(made, { recursive: true, force: true });
+    }
+  });
+
+  const nameFor = async (pkg: object): Promise<string | undefined> => {
+    const made = mkdtempSync(join(tmpdir(), 'bunmaska-build-name-'));
+    dirs.push(made);
+    writeFileSync(join(made, 'package.json'), JSON.stringify(pkg));
+    process.chdir(made);
+    let captured: BuildWindowsAppOptions | undefined;
+    await dispatch(
+      { kind: 'build', entry: 'main.js', options: { target: 'windows' } },
+      {
+        buildWindows: async (opts) => {
+          captured = opts;
+          return { appDir: '', exePath: '', zip: '' };
+        },
+      },
+    );
+    return captured?.name;
+  };
+
+  test('productName, then name without its npm scope, then the entry file', async () => {
+    expect(await nameFor({ name: 'notes', productName: 'Notes Pro' })).toBe('Notes Pro');
+    expect(await nameFor({ name: '@acme/notes' })).toBe('notes');
+    expect(await nameFor({})).toBe('main');
+  });
+});
+
 // A Windows host refuses --target linux (BUILD_HOSTS): its builder's inputs are tested elsewhere.
 const linuxBuilds = currentPlatform() !== 'windows';
 

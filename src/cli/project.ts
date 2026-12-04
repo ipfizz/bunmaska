@@ -18,6 +18,15 @@ export const readAppPackage = (dir: string = process.cwd()): Record<string, unkn
   }
 };
 
+/** The name Electron's packagers give the app: `productName`, else `name` without its npm scope. */
+export const readAppName = (): string | undefined => {
+  const pkg = readAppPackage();
+  const named = [pkg['productName'], pkg['name']].find(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  );
+  return named?.replace(/^@[^/]+\//, '');
+};
+
 /** The app version from the project's package.json, or `0.0.0` if absent. */
 export const readAppVersion = (): string => {
   const version = readAppPackage()['version'];
