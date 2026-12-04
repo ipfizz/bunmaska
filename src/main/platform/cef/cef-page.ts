@@ -70,19 +70,23 @@ export class CefPage {
   readonly #session: CdpSession;
   readonly #ready: Promise<void>;
   // Readiness is the main frame's isolated context: gone at a commit, back with the new bridge.
-  readonly #bridge = new RendererBridge((json) =>
-    this.#fireAndForget('Runtime.evaluate', {
-      expression: dispatchScript(json),
-      contextId: this.#mainIsolatedContext,
-    }),
-  );
+  // Its numeric id is a per-renderer counter, which after a process swap can name another context.
+  readonly #bridge = new RendererBridge((json) => {
+    const context = this.#bridgeContext;
+    if (context !== undefined) {
+      this.#fireAndForget('Runtime.evaluate', {
+        expression: dispatchScript(json),
+        uniqueContextId: context.uniqueId,
+      });
+    }
+  });
   readonly #envelopeListeners = new Listeners<string>();
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
   #onCloseRequest: (() => void) | undefined;
   #mainFrameId = '';
-  #mainIsolatedContext = 0;
+  #bridgeContext: { readonly id: number; readonly uniqueId: string } | undefined;
   #title = '';
   #url = '';
   #booted = false;
@@ -174,26 +178,38 @@ export class CefPage {
       }
     });
     this.#session.on('Runtime.executionContextCreated', (p) => {
-      const context = p['context'] as { id: number; name: string; auxData?: { frameId?: string } };
+      const context = p['context'] as {
+        id: number;
+        uniqueId: string;
+        name: string;
+        auxData?: { frameId?: string };
+      };
       if (context.name === PRELOAD_WORLD_NAME && context.auxData?.frameId === this.#mainFrameId) {
-        this.#mainIsolatedContext = context.id;
+        this.#bridgeContext = { id: context.id, uniqueId: context.uniqueId };
         this.#bridge.markReady();
       }
     });
     this.#session.on('Runtime.executionContextDestroyed', (p) => {
-      if (p['executionContextId'] === this.#mainIsolatedContext) {
-        this.#mainIsolatedContext = 0;
+      const unique = p['executionContextUniqueId'];
+      const context = this.#bridgeContext;
+      if (
+        context !== undefined &&
+        (unique === undefined
+          ? p['executionContextId'] === context.id
+          : unique === context.uniqueId)
+      ) {
+        this.#bridgeContext = undefined;
         this.#bridge.reset();
       }
     });
     this.#session.on('Runtime.executionContextsCleared', () => {
-      this.#mainIsolatedContext = 0;
+      this.#bridgeContext = undefined;
       this.#bridge.reset();
     });
-    // Sub-frames run none of the scripts, but their isolated worlds have the binding too.
+    // Sub-frames run none of the scripts, but their isolated worlds have the binding too. The
+    // event names its context only by number.
     this.#session.on('Runtime.bindingCalled', (p) => {
-      const context = p['executionContextId'];
-      if (context === 0 || context !== this.#mainIsolatedContext) {
+      if (p['executionContextId'] !== this.#bridgeContext?.id) {
         return;
       }
       if (p['name'] === BINDING) {

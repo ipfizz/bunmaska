@@ -103,7 +103,9 @@ describe('CefPage', () => {
     await settled();
     const dispatches = sent.filter((m) => m.method === 'Runtime.evaluate');
     expect(dispatches.length).toBe(1);
-    expect(dispatches[0]?.params['contextId']).toBe(5);
+    // A numeric id is a per-renderer counter, so after a process swap it can name another context.
+    expect(dispatches[0]?.params['uniqueContextId']).toBe('unique-5');
+    expect(dispatches[0]?.params['contextId']).toBeUndefined();
     expect(String(dispatches[0]?.params['expression'])).toContain('_dispatch');
   });
 
@@ -273,5 +275,18 @@ describe('CefPage', () => {
     fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
     fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
     expect(asked).toBe(2);
+  });
+
+  test('a bridge context destroyed by its unique id holds the sends after it', async () => {
+    const { page, fire, settled, sent } = harness();
+    await settled();
+    fire('Runtime.executionContextCreated', bridgeContext(5, MAIN));
+    fire('Runtime.executionContextDestroyed', {
+      executionContextId: 99,
+      executionContextUniqueId: 'unique-5',
+    });
+    page.sendEnvelopeToRenderer('{"kind":"send"}');
+    await settled();
+    expect(sent.filter((m) => m.method === 'Runtime.evaluate')).toEqual([]);
   });
 });
