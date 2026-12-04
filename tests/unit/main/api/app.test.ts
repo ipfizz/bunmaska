@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { App, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setDialogBackendForTesting } from '../../../../src/main/api/dialog';
+import type { MessageBoxSpec } from '../../../../src/main/platform/services';
 import { setAppSingleInstanceForTesting } from '../../../../src/main/api/app-instance-lock';
 import {
   markAppReady,
@@ -383,6 +385,40 @@ describe('App name & version', () => {
     } finally {
       setNativeAppForTesting(undefined);
     }
+  });
+});
+
+describe('app.showAboutPanel', () => {
+  test("shows the name and version in a message box where the OS has no about panel, as Electron's Windows does", async () => {
+    const boxes: MessageBoxSpec[] = [];
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: () => undefined,
+      quit: () => undefined,
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+    });
+    setDialogBackendForTesting({
+      showMessageBox: async (spec) => {
+        boxes.push(spec);
+        return { response: 0, checkboxChecked: false };
+      },
+      showOpenDialog: () => [],
+      showSaveDialog: () => '',
+      showMessageBoxSync: () => 0,
+      showOpenDialogSync: () => [],
+      showSaveDialogSync: () => '',
+    });
+    try {
+      appWith().showAboutPanel();
+      await Bun.sleep(0);
+    } finally {
+      setDialogBackendForTesting(undefined);
+      setNativeAppForTesting(undefined);
+    }
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.message).toContain('4.2.0');
   });
 });
 

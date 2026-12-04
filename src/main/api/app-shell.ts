@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { warnInert } from '../member-shims';
 import { nativeApp } from '../native-app';
 import { type Dock, getDock } from './app-desktop';
+import { dialog } from './dialog';
 
 /** Electron's `LoginItemSettings`. */
 export type LoginItemSettings = {
@@ -29,7 +30,10 @@ const NOT_A_LOGIN_ITEM = {
  * The stateless part of Electron's `app`: what only reaches the OS shell (activation, the about
  * panel, the taskbar identity, the dock) or is inert here. {@link App} adds the state.
  */
-export class AppShell extends EventEmitter {
+export abstract class AppShell extends EventEmitter {
+  abstract getName(): string;
+  abstract getVersion(): string;
+
   /** No-op off macOS. */
   setActivationPolicy(policy: 'regular' | 'accessory' | 'prohibited'): void {
     nativeApp().appKit?.setActivationPolicy(policy);
@@ -55,9 +59,20 @@ export class AppShell extends EventEmitter {
     return nativeApp().appKit?.isActive() ?? false;
   }
 
-  /** No-op where the platform has no standard about panel. */
+  /** The OS about panel; Windows has none, so a box with the name and version, as Electron's. */
   showAboutPanel(): void {
-    nativeApp().showAboutPanel?.();
+    const native = nativeApp();
+    if (native.showAboutPanel !== undefined) {
+      native.showAboutPanel();
+      return;
+    }
+    const name = this.getName();
+    void dialog.showMessageBox({
+      type: 'info',
+      title: `About ${name}`,
+      message: `${name} ${this.getVersion()}`,
+      buttons: ['OK'],
+    });
   }
 
   /** Inert, warned once: the about panel cannot be customized. */
