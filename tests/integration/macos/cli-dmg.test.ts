@@ -47,7 +47,13 @@ if (currentPlatform() === 'macos') {
 
     test('hdiutil verify passes on the produced .dmg (exitCode 0)', () => {
       const verify = spawnSync('hdiutil', ['verify', dmgPath], { encoding: 'utf8' });
-      expect(verify.status).toBe(0);
+      // It flaked once on macos-latest with nothing kept: say why the next time.
+      const output = [
+        `hdiutil verify exited ${verify.status}, signal ${verify.signal}, error ${verify.error}`,
+        `--- stdout\n${verify.stdout}`,
+        `--- stderr\n${verify.stderr}`,
+      ].join('\n');
+      expect(verify.status, output).toBe(0);
     });
 
     test('notarizes the signed app before packaging it, so the dmg holds the stapled app', async () => {
