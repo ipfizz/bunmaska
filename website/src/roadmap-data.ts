@@ -80,23 +80,24 @@ export const milestones: readonly Milestone[] = [
       'Leaks and crash classes closed: closed macOS windows are finally released along with their web process, native images are freed on every OS, and a callback that throws through a native frame surfaces as an uncaught exception instead of taking the process down.',
       'Built apps know who they are: a shipped `package.json` gives `app.getName()`, `getVersion()` and `autoUpdater` your identity, `update.json` is signed as well as the artifact, and `build` no longer ships a signing key that happens to sit beside your entry.',
       'One seam between the Electron-shaped API and the three OS backends, enforced by lint instead of by good intentions.',
-      'What did not ship: the engine catalogue and the React starter. Both move to alpha.10; a beta built on unreviewed code was the worse trade.',
+      'What did not ship: the engine catalogue and the React starter. A beta built on unreviewed code was the worse trade.',
     ],
   },
   {
-    version: 'alpha.10',
+    version: 'v0.2.0-beta.1',
     status: 'now',
-    title: 'The engine catalogue, a React starter, the last API stretch',
-    note: 'what we are building now. The feed itself has been live since alpha.6; what it serves is the work.',
+    title: 'Real Electron apps, after a dependency swap',
+    note: 'what we are finishing now. The next release is the beta; there is no alpha.10.',
     items: [
-      'The catalogue, honestly. The feed serves exactly one engine today, a development-train WinCairo build we grandfathered in; our own rule is to host only stable-train releases. Three attempts to build that stable engine in CI were cancelled at the six-hour runner cap. Pack, sign and publish all work; the build needs a bigger box or a compile cache.',
-      'A `bunmaska init --react` starter on top of the alpha.7 renderer build: an IIFE bundle (`file://` blocks ES modules), live reload, and the renderer shipped beside the executable. The recipe is proven in a real app; the template is the work.',
-      'The hosted Linux engine: the relocatable build loads from the store today. Next it has to draw, then get a cross-distro base and a publish step of its own.',
-      'Engine delivery you never type: embedded in the bundle, or fetched on first run.',
-      'The parity cells still marked easy: `powerMonitor` idle and battery, `page-title-updated`, per-instance `webContents.ipc`, `session.clearStorageData` on Linux.',
-      'A self-pipe wakeup primitive that structurally removes the one hang class we have ever shipped, and a worked serial-port native module published as a real package: the buildless-FFI demo, not a slide.',
+      "Alias `electron` to bunmaska and keep your code: Electron's preloads with `require('electron')` and the sandboxed `process`, structured-clone IPC, a synchronous `contextBridge` with callbacks, load promises, packaged-app paths, `will-navigate` and real `window.open` popups.",
+      "Ported for real on macOS with the alias: Electron's minimal-repro, electron-react-boilerplate, todometer (its `better-sqlite3` included) and the electron-vite React template run. Apps that put Node in their pages need that code moved to main first.",
+      'A second review of every module against Electron: 374 verified findings, fixed one work package at a time, from dialogs, menus and tray to protocol handlers and each platform.',
+      'Windows grows up: per-monitor DPI in Electron units, frameless windows that resize and snap, `executeJavaScript` past a strict CSP, web storage kept per app, and the update helper proven on a real swap and relaunch in CI.',
+      'An experimental Blink engine on macOS, for apps that need a Chromium-only API, run from the engine store under `dev` and `run`.',
+      'The public API frozen in a snapshot CI checks, Bun 1.4.5 or newer (bunmaska now tracks the latest stable Bun), and one `safeStorage` key per app with alpha blobs still readable.',
+      'Still open: hosted stable-train engines (the Windows build still outruns the CI runner, and Linux has no publish step yet), the React starter and the serial-port demo module.',
     ],
-    exit: 'a fresh machine goes install > init > build > running app on a pinned engine, on all three OSes, and no "easy" cells are left on the parity page',
+    exit: 'every box in the bar below',
   },
   {
     version: 'v0.2.0-beta.1',
@@ -129,8 +130,8 @@ export const milestones: readonly Milestone[] = [
 // The compact "where we are" numbers strip. Update when reality changes;
 // the page renders exactly these.
 export const snapshot = [
-  { value: '21', label: 'Electron-shaped modules' },
+  { value: '23 of 41', label: "Electron's main-process modules" },
   { value: '~70-80%', label: 'weighted API parity' },
   { value: '~1,900', label: 'tests passing · 3-OS CI matrix' },
-  { value: '0', label: 'compiled native code' },
+  { value: '0', label: 'prebuilt native binaries' },
 ] as const;
