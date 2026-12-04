@@ -86,9 +86,7 @@ if (currentPlatform() === 'macos') {
       contents = win.webContents;
     });
 
-    afterAll(() => {
-      fixture.stop();
-    });
+    afterAll(() => fixture.stop());
 
     test('page calls are synchronous, callbacks reach the page and __bunmaska stays hidden', async () => {
       contents.loadHTML('<html><body>cb</body></html>', 'about:blank');

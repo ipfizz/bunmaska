@@ -48,8 +48,8 @@ if (currentPlatform() === 'macos') {
       await pumpUntil(() => didFinish, 10000);
     });
 
-    afterAll(() => {
-      fixture.stop();
+    afterAll(async () => {
+      await fixture.stop();
       protocol.unhandle('app');
     });
 

@@ -25,9 +25,7 @@ if (currentPlatform() === 'macos') {
       fixture = startNativeApp();
     });
 
-    afterAll(() => {
-      fixture.stop();
-    });
+    afterAll(() => fixture.stop());
 
     /**
      * Drive the isolated-world preload (via `sendEnvelopeToRenderer`) until an

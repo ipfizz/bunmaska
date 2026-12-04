@@ -26,7 +26,7 @@ type Run = Counts & { readonly files: number };
  * own integration suites on the hosted engine (the rest is not path-portable). Then CI-only legs.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 2432, maxSkip: 201, minFiles: 322 }, // skips the suites macos-cross runs
+  darwin: { minPass: 2432, maxSkip: 201, minFiles: 319 }, // skips the suites macos-cross runs
   linux: { minPass: 2220, maxSkip: 228, minFiles: 277 },
   'windows-unit': { minPass: 2096, maxSkip: 34, minFiles: 195, paths: ['tests/unit'] },
   // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
@@ -63,12 +63,11 @@ export const LEGS: Readonly<Record<string, Leg>> = {
         'context-bridge-e2e',
         'execute-javascript-e2e',
         'file-url-e2e',
-        'preload-e2e',
-        'isolation-e2e',
-        'split-eval-e2e',
         'cocoa-frameless-window',
       ].map((suite) => `tests/integration/macos/${suite}.test.ts`),
-      'tests/integration/e2e/electron-preload-e2e.test.ts',
+      ...['preload-e2e', 'isolation-e2e', 'split-eval-e2e', 'electron-preload-e2e'].map(
+        (suite) => `tests/integration/e2e/${suite}.test.ts`,
+      ),
     ],
     timeoutMs: 60000,
     processPerPath: true,
