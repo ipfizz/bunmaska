@@ -14,12 +14,25 @@ import { toCdpInput } from './cef-input';
 const log = createLogger('cef-web-contents');
 
 const BINDING = '__bunmaskaPost';
+const CLOSE_BINDING = '__bunmaskaClose';
+const CLOSE_EVENT = '__bunmaska_close';
 
 /**
  * Chromium has no WKScriptMessageHandler: the isolated world gets a CDP binding instead,
  * behind the `webkit.messageHandlers` shape the shared bootstrap captures, so it runs first.
  */
 const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}}}};})();`;
+
+/**
+ * Blink marks a page closing at its first window.close(), so after a `close` listener's veto every
+ * later call would do nothing: the page's close() asks main through the bridge instead, each time.
+ */
+const CLOSE_PAGE = `var d = document, E = CustomEvent, send = EventTarget.prototype.dispatchEvent;
+window.close = function close() { send.call(d, new E(${JSON.stringify(CLOSE_EVENT)})); };`;
+const CLOSE_ISOLATED = `var g = globalThis, ask = g.${CLOSE_BINDING};
+var close = function () { ask(''); };
+document.addEventListener(${JSON.stringify(CLOSE_EVENT)}, close);
+g.close = close;`;
 
 /**
  * CDP runs a document-start script in every frame, so each returns at once in a sub-frame: the
@@ -41,11 +54,11 @@ const documentScripts = (
     domReadyWorld: 'none',
   });
   return [
-    ...[BINDING_SHIM, ...scripts.isolated].map((source) => ({
+    ...[BINDING_SHIM, CLOSE_ISOLATED, ...scripts.isolated].map((source) => ({
       source: topFrameOnly(source),
       worldName: PRELOAD_WORLD_NAME,
     })),
-    ...scripts.page.map((source) => ({ source: topFrameOnly(source) })),
+    ...[CLOSE_PAGE, ...scripts.page].map((source) => ({ source: topFrameOnly(source) })),
   ];
 };
 
@@ -67,6 +80,7 @@ export class CefPage {
   readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
+  #onCloseRequest: (() => void) | undefined;
   #mainFrameId = '';
   #mainIsolatedContext = 0;
   #title = '';
@@ -94,10 +108,9 @@ export class CefPage {
       Promise.all([
         session.call('Runtime.enable'),
         session.call('Page.enable'),
-        session.call('Runtime.addBinding', {
-          name: BINDING,
-          executionContextName: PRELOAD_WORLD_NAME,
-        }),
+        ...[BINDING, CLOSE_BINDING].map((name) =>
+          session.call('Runtime.addBinding', { name, executionContextName: PRELOAD_WORLD_NAME }),
+        ),
         ...scripts.map((script) => session.call('Page.addScriptToEvaluateOnNewDocument', script)),
         session.call('Page.getFrameTree').then((tree) => {
           const frame = (tree['frameTree'] as { frame?: { id?: unknown } } | undefined)?.frame;
@@ -180,8 +193,13 @@ export class CefPage {
     // Sub-frames run none of the scripts, but their isolated worlds have the binding too.
     this.#session.on('Runtime.bindingCalled', (p) => {
       const context = p['executionContextId'];
-      if (p['name'] === BINDING && context !== 0 && context === this.#mainIsolatedContext) {
+      if (context === 0 || context !== this.#mainIsolatedContext) {
+        return;
+      }
+      if (p['name'] === BINDING) {
         this.#envelopeListeners.emit(String(p['payload']));
+      } else if (p['name'] === CLOSE_BINDING) {
+        this.#onCloseRequest?.();
       }
     });
   }
@@ -282,5 +300,10 @@ export class CefPage {
 
   onWillNavigate(callback: (url: string) => boolean): void {
     this.#willNavigate = callback;
+  }
+
+  /** The page called window.close(); one registration. */
+  onCloseRequest(callback: () => void): void {
+    this.#onCloseRequest = callback;
   }
 }

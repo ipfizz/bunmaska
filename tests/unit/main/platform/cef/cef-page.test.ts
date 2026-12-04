@@ -225,4 +225,53 @@ describe('CefPage', () => {
     new Function('window', 'globalThis', String(preload))(top, world);
     expect(world['preloadRan']).toBe(true);
   });
+
+  test("the page's window.close() asks main each time, through the main frame's bridge", async () => {
+    const { page, sent, fire, settled } = harness();
+    let asked = 0;
+    page.onCloseRequest(() => {
+      asked += 1;
+    });
+    await settled();
+    const registered = sent.filter((m) => m.method === 'Page.addScriptToEvaluateOnNewDocument');
+    const isolated = registered.filter((m) => m.params['worldName'] !== undefined);
+    const pageWorld = registered.filter((m) => m.params['worldName'] === undefined);
+    // One document, two worlds: the page's close() reaches the isolated world through a DOM event.
+    const document = new EventTarget();
+    const posted: string[] = [];
+    const isolatedWindow: Record<string, unknown> = {
+      __bunmaskaClose: (payload: string) => posted.push(payload),
+    };
+    isolatedWindow['top'] = isolatedWindow;
+    for (const script of isolated) {
+      if (String(script.params['source']).includes('__bunmaskaClose')) {
+        new Function('window', 'globalThis', 'document', String(script.params['source']))(
+          isolatedWindow,
+          isolatedWindow,
+          document,
+        );
+      }
+    }
+    const pageWindow: Record<string, unknown> = {};
+    pageWindow['top'] = pageWindow;
+    for (const script of pageWorld) {
+      if (String(script.params['source']).includes('close')) {
+        new Function('window', 'globalThis', 'document', String(script.params['source']))(
+          pageWindow,
+          pageWindow,
+          document,
+        );
+      }
+    }
+    (pageWindow['close'] as () => void)();
+    (pageWindow['close'] as () => void)();
+    expect(posted.length).toBe(2);
+    fire('Runtime.executionContextCreated', bridgeContext(5, MAIN));
+    fire('Runtime.executionContextCreated', bridgeContext(6, 'CHILD'));
+    fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 6, payload: '' });
+    expect(asked).toBe(0);
+    fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
+    fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
+    expect(asked).toBe(2);
+  });
 });

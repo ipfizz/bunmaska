@@ -102,6 +102,11 @@ export class CefWebContents implements NativeWebContents {
       ),
     );
     this.#page = new CefPage(session, options);
+    this.#page.onCloseRequest(() => {
+      if (!this.#closing) {
+        requestClose();
+      }
+    });
   }
 
   /** Resolves once CEF destroyed the browser (after {@link close}). */

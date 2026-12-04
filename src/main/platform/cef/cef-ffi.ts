@@ -40,6 +40,9 @@ export const SETTINGS = {
 } as const;
 
 export const WINDOW_INFO = { bounds: 32, parentView: 56, runtimeStyle: 88 } as const;
+export const BROWSER_SETTINGS = { javascriptCloseWindows: 208 } as const;
+/** `cef_state_t`. */
+export const STATE_ENABLED = 1;
 export const RUNTIME_STYLE_ALLOY = 2;
 export const LOG_SEVERITY_ERROR = 4;
 

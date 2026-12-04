@@ -11,6 +11,7 @@ import {
   APP,
   allocImmortal,
   BROWSER_PROCESS_HANDLER,
+  BROWSER_SETTINGS,
   CEF_API_VERSION,
   COOKIE_MANAGER,
   callMethod,
@@ -23,6 +24,7 @@ import {
   release,
   SETTINGS,
   SIZE,
+  STATE_ENABLED,
   setPtr,
   toAddress,
   VALUE,
@@ -231,6 +233,8 @@ export const createCefBrowser = (parentView: Handle, width: number, height: numb
   windowInfo.writeInt32LE(RUNTIME_STYLE_ALLOY, WINDOW_INFO.runtimeStyle);
   const browserSettings = Buffer.alloc(SIZE.browserSettings);
   setPtr(browserSettings, 0, SIZE.browserSettings);
+  // Electron's allow_scripts_to_close_windows: the page's window.close() works after it navigated.
+  browserSettings.writeInt32LE(STATE_ENABLED, BROWSER_SETTINGS.javascriptCloseWindows);
   const url = Buffer.alloc(24);
   writeCefString(url, 0, 'about:blank', keep);
   const browser = toAddress(
