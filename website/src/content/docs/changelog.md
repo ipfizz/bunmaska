@@ -4,7 +4,80 @@ description: Every published release gets an entry here - what shipped, what bro
 order: 2
 ---
 
-The current version is **`0.1.0-alpha.9`** (`npm i bunmaska` installs the latest published alpha). Newest first; still a curated snapshot rather than a per-commit log.
+The current version is **`0.1.0-alpha.9`** (`npm i bunmaska` installs the latest published release). Newest first; still a curated snapshot rather than a per-commit log.
+
+## Unreleased: `0.2.0-beta.1`
+
+The beta: real Electron apps run after a dependency swap. A second review read every module against Electron's contract and fixed what it found, one work package at a time. There is no alpha.10. The [migration guide](/docs/migrating-from-electron) lists the apps we ran.
+
+**Runs Electron apps**
+
+- Alias `electron` to Bunmaska (`"electron": "npm:bunmaska"`): the package has Electron's default export, every Electron module name imports, `electron/package.json` resolves, and `bunmaska .` runs `package.json`'s `main`.
+- Electron preloads run unchanged: `require('electron')` or `import ... from 'electron'`, Electron's sandboxed `process` and its `loaded` event.
+- `bunmaska build` pre-bundles every preload it finds, so packaged preloads need no edits.
+- IPC copies Electron's structured-clone values (`Date`, `Map`, `Set`, `bigint`, typed arrays, `Error`), in `webContents.send` too, and rejects a failed `invoke` with Electron's message.
+- `ipcMain` is an `EventEmitter`, `ipcRenderer` has Electron's listener methods, and IPC events carry `senderFrame`, `processId` and `frameId`.
+- `contextBridge` works as Electron's: synchronous calls, callbacks and promises in both directions, nested objects.
+- Packaged apps resolve `loadFile` and preload paths against `app.getAppPath()`, map `__dirname` onto the shipped files, and set Electron's `process.resourcesPath`, `process.type`, `process.versions.electron` and `argv`.
+- `loadFile` pages may load other `file://` URLs, so a Vite build's module scripts run.
+- `loadURL` and `loadFile` return Electron's promise.
+- `executeJavaScript` and `insertCSS` run past a page's strict Content-Security-Policy.
+- `will-navigate` with `preventDefault`, `did-start-navigation`, `page-title-updated` (the window follows the page title), `destroyed`, and `did-fail-load` with the failed URL and Chromium's error codes.
+- `window.open` and `target="_blank"` open real popups that keep `window.opener`, with `setWindowOpenHandler` and `did-create-window`.
+- A page's `window.close()` closes its window.
+- `render-process-gone` when a page's web process dies on macOS.
+- The `webContents` module: `getAllWebContents`, `getFocusedWebContents` and `fromId`.
+- Session frame preloads: `registerPreloadScript`, `setPreloads` and their getters.
+- Main's `process.getSystemVersion()`, `getSystemMemoryInfo()`, `getProcessMemoryInfo()`, `getCPUUsage()`, `getHeapStatistics()` and `getCreationTime()`.
+- Electron's startup calls are accepted, with one warning each (`app.commandLine`, `disableHardwareAcceleration`, `setLoginItemSettings` and more), and hooks that cannot work (`session.webRequest`, named partitions) throw `ERR_NOT_SUPPORTED`.
+- Electron's TypeScript names (`BrowserWindowConstructorOptions`, `MenuItemConstructorOptions`, ...) are exported, so typed Electron code compiles.
+
+**More of the API**
+
+- `dialog`: the blocking `*Sync` forms, Electron's options, macOS sheets on the window you pass and the macOS checkbox, and `defaultId` / `cancelId` on every OS.
+- `Menu`: Electron's standard roles and the `appMenu`, `fileMenu`, `editMenu`, `viewMenu` and `windowMenu` macros.
+- A hidden macOS menu item keeps its accelerator.
+- Per-window menu bars on Linux and Windows: `removeMenu`, `setMenu(null)`, `setMenuBarVisibility` and `autoHideMenuBar`.
+- `protocol.handle` takes Electron's `Response` and `Promise` handlers.
+- `clipboard.write()` and `clipboard.has()`.
+- `Tray.getBounds()`, and `click` passes the bounds and the pointer position.
+- `app.dock.hide()`, `show()` and `isVisible()`, and `app.setAppUserModelId` on Windows.
+- `BrowserWindow` placement options: `x`, `y`, `center`, `minWidth`, `minHeight`, `alwaysOnTop` and `opacity`.
+- `powerMonitor` idle time and state, battery state and the `on-ac` / `on-battery` events.
+- `screen`'s `display-added`, `display-removed` and `display-metrics-changed` events.
+- The notification `click` event on every OS.
+- `systemPreferences` on macOS: media access, accessibility trust, user defaults and the accent color.
+- `session.setPermissionRequestHandler` decides camera and microphone requests on macOS.
+- Frameless windows drag from `--app-region` on every OS, and resize from their edges on Linux and Windows.
+- The HTML fullscreen API on macOS.
+- `autoUpdater` downloads an available update on its own and passes Electron's event arguments.
+- `setLogSink` routes Bunmaska's own warnings into your logger.
+
+**Platforms**
+
+- An experimental Blink (CEF) engine on macOS, opt-in through a `cef-*` engine pin, under `bunmaska dev` and `run` only. See [the engine store](/docs/concepts/engine#the-blink-engine-experimental).
+- Windows: per-monitor DPI in Electron's units, dark-mode and work-area change events, web storage kept under `userData`, Electron's dialog options and a `failed` notification event.
+- Linux: `printToPDF`, `clearStorageData` and tray context menus, with the tray, power and keyring features on by default.
+- Linux message boxes close when their `signal` aborts.
+- Media and volume keys in `globalShortcut` on Windows and Linux.
+
+**Tooling**
+
+- `mac.protocols`, `mac.extendInfo` and `mac.entitlements` in `bunmaska.config.ts`.
+- `bunmaska dev` follows the import graph: an edit restarts or rebuilds what imports it, wherever it lives.
+
+**Changed**
+
+- Bun 1.4.5 or newer: Bunmaska now tracks the latest stable Bun, and both the CLI and your app refuse an older one (`ERR_BUN_VERSION`).
+- `safeStorage` keeps one key per `app.getName()`; blobs an alpha build sealed with its shared key still decrypt.
+- A preload that throws or cannot load is logged, and its window opens without it, as in Electron.
+- An unhandled promise rejection is logged instead of ending the app, as in Electron.
+- macOS builds ship your files in `Contents/Resources` and libraries in `Contents/Frameworks`, are always code-signed (ad hoc without `--sign`), and get only the JIT entitlement unless `mac.entitlements` adds more.
+- A built app ignores `.env`, `bunfig.toml` and the `BUNMASKA_*` engine variables.
+- An update feed must match the app's name and channel, as the build recorded them.
+- The public API is frozen in a snapshot that CI checks.
+
+**Bug fixes** across every module and all three OSes.
 
 ## `0.1.0-alpha.9`
 
