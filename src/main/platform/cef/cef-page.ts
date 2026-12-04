@@ -13,7 +13,7 @@ const log = createLogger('cef-web-contents');
 
 /**
  * A CEF browser's page as its DevTools session sees it: the main frame's navigation events, the
- * bridge's isolated context and IPC, the app's loads. No CEF pointer, so it is unit-tested.
+ * bridge's isolated context and IPC, the app's loads.
  */
 export class CefPage {
   readonly #session: CdpSession;
@@ -95,9 +95,9 @@ export class CefPage {
   }
 
   /**
-   * The browser's own first document (D048's about:blank, which arms nothing) stopped loading:
-   * arm the session now, so none of that document's events, scripts or IPC pass for the app's
-   * page, and send the loads waiting for it. Idempotent.
+   * The browser's own first document (the about:blank createCefBrowser starts on) stopped
+   * loading: arm the session now, so none of that document's events, scripts or IPC pass for the
+   * app's page, and send the loads waiting for it. A popup boots once adopted. Idempotent.
    */
   boot(): void {
     this.#booted = true;
