@@ -10,7 +10,7 @@ if (currentPlatform() === 'macos') {
       // A fresh process: this suite already has a plain NSApp, and the swap must not leak into it.
       const script = `import { dlopen } from 'bun:ffi';
 import { cocoa } from ${JSON.stringify(`${PLATFORM}/macos/cocoa-runtime.ts`)};
-import { installCefApplicationClass } from ${JSON.stringify(`${PLATFORM}/cef/cef-runtime.ts`)};
+import { installCefApplicationClass } from ${JSON.stringify(`${PLATFORM}/cef/cef-app-class.ts`)};
 const rt = cocoa();
 const nsApp = () => rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
 nsApp();

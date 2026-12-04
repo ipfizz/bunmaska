@@ -10,6 +10,7 @@ import { withAutoreleasePool } from '../macos/cocoa-run-loop';
 import { cocoa } from '../macos/cocoa-runtime';
 import type { NativeAppKit, NativeApplication, NativeWindow, NativeWindowOptions } from '../native';
 import { ReadyLatch } from '../seam-state';
+import { installCefApplicationClass } from './cef-app-class';
 import { loadCef } from './cef-ffi';
 import {
   cefLibraryPath,
@@ -17,7 +18,6 @@ import {
   doCefWork,
   flushCookies,
   initializeCef,
-  installCefApplicationClass,
 } from './cef-runtime';
 import { CefWebContents } from './cef-web-contents';
 

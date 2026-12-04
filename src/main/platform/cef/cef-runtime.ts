@@ -1,24 +1,20 @@
-import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
+import { FFIType, JSCallback, ptr } from 'bun:ffi';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BunmaskaError } from '../../../common/errors';
 import { cstr } from '../cstr';
-import { dlopen } from '../dlopen';
-import { cocoa } from '../macos/cocoa-runtime';
-import { defineObjcClass } from '../macos/cocoa-runtime-class';
-import { type Handle, LIBOBJC_PATH } from '../macos/objc';
-import { libraryAccessor } from '../library-accessor';
+import type { Handle } from '../macos/objc';
 import { sharedClient } from './cef-client';
 import {
   APP,
   allocImmortal,
   BROWSER_PROCESS_HANDLER,
   CEF_API_VERSION,
-  COMMAND_LINE,
   COOKIE_MANAGER,
   callMethod,
   cefLibrary,
+  cefString,
   LOG_SEVERITY_ERROR,
   PREFERENCE_MANAGER,
   RUNTIME_STYLE_ALLOY,
@@ -34,6 +30,7 @@ import {
   writeCefString,
 } from './cef-ffi';
 import { cefGlue } from './cef-glue';
+import { appendChromiumSwitches } from './cef-switches';
 
 /** Where a CEF engine keeps its framework and generic helper apps (the engine's `lib/`). */
 export const cefFrameworkPath = (libDir: string): string =>
@@ -42,77 +39,6 @@ export const cefLibraryPath = (libDir: string): string =>
   join(cefFrameworkPath(libDir), 'Chromium Embedded Framework');
 export const cefHelperPath = (libDir: string): string =>
   join(libDir, 'bunmaska Helper.app', 'Contents', 'MacOS', 'bunmaska Helper');
-
-const objcExtras = libraryAccessor('macos', 'objc super + protocols', () =>
-  dlopen(LIBOBJC_PATH, {
-    objc_msgSendSuper: { args: [FFIType.ptr, FFIType.u64, FFIType.u64], returns: FFIType.void },
-    objc_getProtocol: { args: [FFIType.cstring], returns: FFIType.u64 },
-    class_addProtocol: { args: [FFIType.u64, FFIType.u64], returns: FFIType.u8 },
-    object_getClass: { args: [FFIType.u64], returns: FFIType.u64 },
-    object_setClass: { args: [FFIType.u64, FFIType.u64], returns: FFIType.u64 },
-  }),
-);
-
-let handlingSendEvent = false;
-
-/**
- * Chromium requires NSApp to be an NSApplication subclass answering
- * `isHandlingSendEvent` (CrAppControlProtocol); `sendEvent:` brackets every dispatch
- * with the flag. Must run after the CEF framework is loaded (it registers the protocols).
- */
-export const installCefApplicationClass = (): void => {
-  const rt = cocoa();
-  const objc = objcExtras();
-  const superclass = rt.classes.get('NSApplication');
-  const sendEventSelector = rt.selectors.get('sendEvent:');
-  const objcSuper = Buffer.alloc(16);
-  retainForever(objcSuper);
-  const cls = defineObjcClass('BunmaskaCefApplication', 'NSApplication', [
-    {
-      selector: 'isHandlingSendEvent',
-      typeEncoding: 'c@:',
-      args: [],
-      returns: 'bool',
-      impl: () => (handlingSendEvent ? 1 : 0),
-    },
-    {
-      selector: 'setHandlingSendEvent:',
-      typeEncoding: 'v@:c',
-      args: ['bool'],
-      impl: (_self, _cmd, flag) => {
-        handlingSendEvent = flag !== 0n;
-      },
-    },
-    {
-      selector: 'sendEvent:',
-      typeEncoding: 'v@:@',
-      args: ['object'],
-      impl: (self, _cmd, event) => {
-        const previous = handlingSendEvent;
-        handlingSendEvent = true;
-        try {
-          objcSuper.writeBigUInt64LE(self, 0);
-          objcSuper.writeBigUInt64LE(superclass, 8);
-          objc.symbols.objc_msgSendSuper(ptr(objcSuper), sendEventSelector, event ?? 0n);
-        } finally {
-          handlingSendEvent = previous;
-        }
-      },
-    },
-  ]);
-  for (const name of ['CrAppProtocol', 'CrAppControlProtocol']) {
-    const protocol = objc.symbols.objc_getProtocol(cstr(name));
-    if (protocol !== 0n) {
-      objc.symbols.class_addProtocol(cls, protocol);
-    }
-  }
-  const app = rt.msgSend(cls, rt.selectors.get('sharedApplication'));
-  // An AppKit call before ready (nativeTheme.themeSource, Menu.setApplicationMenu) already
-  // made a plain NSApp, which Chromium aborts on; the subclass adds no ivars, so swap in place.
-  if (objc.symbols.object_getClass(app) === superclass) {
-    objc.symbols.object_setClass(app, cls);
-  }
-};
 
 /**
  * An unbundled process (`bun main.ts`) has no main bundle, and Chromium derives
@@ -141,82 +67,6 @@ export const mainBundlePath = (): string => {
 `,
   );
   return bundle;
-};
-
-/**
- * Browser-process switches asking Chrome's layer (which CEF always boots) to stay off
- * the network on its own.
- */
-const CHROMIUM_SWITCHES = [
-  'disable-background-networking',
-  'disable-component-update',
-  'disable-sync',
-  'disable-default-apps',
-  'disable-domain-reliability',
-  'disable-client-side-phishing-detection',
-  'no-first-run',
-  'no-default-browser-check',
-  // Chromium keeps its cookie key in a Keychain item every CEF app shares ("Chromium
-  // Safe Storage"); another app's item makes ours prompt, and every HTTP load waits on it.
-  'use-mock-keychain',
-] as const;
-
-/**
- * Chrome features that still call Google with the switches above (measured on CEF 154):
- * the AI Mode eligibility check (www.google.com/async/folae), network time
- * (clients2.google.com/time), the default search engine preconnect (www.google.com) and
- * Autofill's form-signature queries (content-autofill.googleapis.com, on any page with a form).
- */
-const DISABLED_FEATURES = [
-  'AimEnabled',
-  'NetworkTimeServiceQuerying',
-  'PreconnectToSearch',
-  'AutofillServerCommunication',
-];
-
-/** A `cef_string_t*` for `value`; `keep` must outlive the call it is passed to. */
-const cefString = (value: string, keep: unknown[]): Pointer => {
-  const buf = Buffer.alloc(24);
-  writeCefString(buf, 0, value, keep);
-  keep.push(buf);
-  return ptr(buf);
-};
-
-const appendChromiumSwitches = (commandLine: number, profile: string): void => {
-  const keep: unknown[] = [];
-  const call = (method: number, returns: FFIType, ...values: string[]): unknown =>
-    callMethod(
-      commandLine,
-      method,
-      values.map(() => FFIType.ptr),
-      returns,
-      ...values.map((value) => cefString(value, keep)),
-    );
-  const append = (name: string, value: string): void => {
-    call(COMMAND_LINE.appendSwitchWithValue, FFIType.void, name, value);
-  };
-  for (const name of CHROMIUM_SWITCHES) {
-    call(COMMAND_LINE.appendSwitch, FFIType.void, name);
-  }
-  // Electron's default file:// privileges; universal access (CORS for http too) stays off.
-  call(COMMAND_LINE.appendSwitch, FFIType.void, 'allow-file-access-from-files');
-  // CEF has already disabled features of its own here, and a second value replaces them.
-  const cefDisabled = toAddress(call(COMMAND_LINE.getSwitchValue, FFIType.ptr, 'disable-features'));
-  append(
-    'disable-features',
-    [readCefString(cefDisabled), ...DISABLED_FEATURES].filter(Boolean).join(','),
-  );
-  if (cefDisabled !== 0) {
-    cefLibrary().symbols.cef_string_userfree_utf16_free(cefDisabled as Pointer);
-  }
-  // The on-device AI model manifest registers with the component updater and downloads on
-  // every launch, --disable-component-update or not; an empty local override skips it.
-  const manifest = join(profile, 'bunmaska-model-manifest.json');
-  writeFileSync(manifest, '{}');
-  append('optimization-guide-manifest-override', manifest);
-  // Chrome POSTs accounts.google.com/ListAccounts at every launch and no switch, feature or
-  // pref stops it (CEF issue #4276); an unresolvable URL fails it before any DNS or socket.
-  append('gaia-config-contents', '{"urls":{"list_accounts_url":{"url":"data:,"}}}');
 };
 
 /** Set a Local State preference. UI thread, after the context is initialized. */

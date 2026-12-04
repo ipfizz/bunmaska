@@ -173,6 +173,14 @@ export const writeCefString = (
   setPtr(buf, offset + 16, 0);
 };
 
+/** A `cef_string_t*` for `value`; `keep` must outlive the call it is passed to. */
+export const cefString = (value: string, keep: unknown[]): Pointer => {
+  const buf = Buffer.alloc(24);
+  writeCefString(buf, 0, value, keep);
+  keep.push(buf);
+  return ptr(buf);
+};
+
 const utf16 = new TextDecoder('utf-16le');
 
 /** Read a borrowed `const cef_string_t*` (NULL reads as `''`). */
