@@ -19,7 +19,7 @@ The model is Playwright's browser registry, not a version manager. There is **no
   webkitgtk-6.0-2.52.4-bunmaska1-linux-x64/
 ```
 
-App A on `2.46.0` and App B on `2.52.4` run at the same time, each loading its own. The engine is downloaded once and **shared by every app that pins it**, so the apps themselves stay single-digit megabytes.
+App A on `2.46.0` and App B on `2.52.4` run at the same time, each loading its own. The engine is downloaded once and **shared by every app that pins it**, so no app carries its own copy.
 
 ## Pinning an engine
 
@@ -33,7 +33,7 @@ export default defineConfig({
 });
 ```
 
-`engine.webkit` accepts a full engine-id or `"system"` (the default - use the OS WebView, no pinning). The schema also accepts a bare upstream version like `"2.52.4"`, but that is not resolved yet - `build` bakes `system` and warns, so use the full id. At `bunmaska build` the id is baked into Linux and Windows bundles, so the pin travels with the app and is read at launch. macOS ignores a WebKit pin: it always runs the system WKWebView today (macOS pinning is on the roadmap). Linux pins are for development only for now: the feed publishes no Linux engine yet, so a baked Linux pin is used only on machines where someone installed that engine by hand, and `bunmaska build --target linux` warns about it. An id names one OS and architecture, and a machine that doesn't match treats the pin as absent (`doctor` and `engine which` say so), so today one pin covers one platform per project. A malformed pin fails the config load.
+`engine.webkit` accepts a full engine-id or `"system"` (the default - use the OS WebView, no pinning). The schema also accepts a bare upstream version like `"2.52.4"`, but that is not resolved yet - `build` bakes `system` and warns, so use the full id. At `bunmaska build` the id is baked into Linux and Windows bundles, so the pin travels with the app and is read at launch. macOS ignores a WebKit pin: it always runs the system WKWebView today (macOS pinning is on the roadmap). The one pin macOS uses is a `cef-*` id, for the [Blink engine](#the-blink-engine-experimental). Linux pins are for development only for now: the feed publishes no Linux engine yet, so a baked Linux pin is used only on machines where someone installed that engine by hand, and `bunmaska build --target linux` warns about it. An id names one OS and architecture, and a machine that doesn't match treats the pin as absent (`doctor` and `engine which` say so), so today one pin covers one platform per project. A malformed pin fails the config load.
 
 `engine.embed: true` copies the pinned engine into the bundle on Windows (the same thing as `--embed-engine <dir>`, pointed at the store): install it first, or the build stops and tells you to. It is refused on Linux - embedding isn't built there - and does nothing on macOS.
 
@@ -111,7 +111,7 @@ So today the default - the system WebKit - is what nearly every app should use. 
 
 For an app that needs something only Chromium has (WebUSB, WebHID, WebSerial, a renderer that must match an Electron build), macOS can run its pages on **Blink** instead, through a pinned CEF engine: `engine.webkit: "cef-154.0.34-154.0.8037.98-bunmaska1-macos-arm64"`. It is never bundled with an app. It lives once in the engine store like any pinned engine, and you build it with `tools/engine/build-cef-engine.ts` from a Bunmaska checkout, then `bunmaska engine install <its dir>`. Windows, menus, dialogs and the rest stay native; only the web contents are Chromium.
 
-It is experimental, it runs under `bunmaska dev` and `run` only (`bunmaska build` refuses a Blink pin), and it has these limits:
+It is experimental, it runs under `bunmaska dev` and `run` only (`bunmaska build` refuses a Blink pin), and a Blink pin that is not installed stops the app with `ERR_ENGINE_MISSING` instead of quietly running WebKit. Its backend compiles a small C shim when it starts, with the TinyCC compiler built into Bun (`bun:ffi`'s `cc`): the only compiled code in Bunmaska, and nothing for you to install. It has these limits:
 
 - **No renderer sandbox.** Blink's renderers run with the app's full rights, and a pinned Chromium goes stale between engine updates. So a Blink window refuses remote `http(s)` pages, page navigations, iframes and redirects alike: an app load rejects with `ERR_BLOCKED_BY_CLIENT` and one warning says why. Loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) always load, so a dev server works. A window opts in with `webPreferences: { sandbox: false }`, Electron's own sandbox switch, and a popup inherits its opener's choice. Only do that for content you trust.
 - **Cookies are not Keychain-encrypted on disk.** `safeStorage` still is.

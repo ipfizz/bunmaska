@@ -13,7 +13,7 @@ You already know how to use Bunmaska, because it looks exactly like Electron. Yo
 
 - **Runtime:** Bun, not Node.
 - **Renderer:** the system WebKit (`WKWebView` on macOS, WebKitGTK on Linux) - **not** a second copy of Chromium bundled into every app.
-- **Native code:** none. The whole framework is TypeScript calling the operating system through `bun:ffi`. Zero compiled native code, zero runtime dependencies.
+- **Native code:** no build step. The whole framework is TypeScript calling the operating system through `bun:ffi`: no prebuilt native binaries, zero runtime dependencies.
 
 The result is an app that downloads in **~16-23 MB** instead of 150 MB+, and a native-module story that doesn't involve `node-gyp` ever again.
 

@@ -118,7 +118,7 @@ The build targets the host architecture: an `x64` box produces `x64`, an **ARM64
 
 ## The engine pin
 
-`engine.webkit` in `bunmaska.config.ts` is baked into Linux and Windows bundles, so the app resolves that engine at launch. On macOS it is **not** baked - macOS always runs the system WKWebView today; pinning there is on the [roadmap](/roadmap). A bare upstream version like `2.52.4` is not resolved yet: `build` bakes `system` and warns (so do `dev` and `run`), so pin a full engine id (see [Pinned WebKit Engine](/docs/concepts/engine)). A malformed pin or an unknown config key fails the config load outright.
+`engine.webkit` in `bunmaska.config.ts` is baked into Linux and Windows bundles, so the app resolves that engine at launch. On macOS a WebKit pin is **not** baked - macOS always runs the system WKWebView today; pinning there is on the [roadmap](/roadmap) - and a [Blink](/docs/concepts/engine#the-blink-engine-experimental) pin stops the build, since that engine runs under `dev` and `run` only. A bare upstream version like `2.52.4` is not resolved yet: `build` bakes `system` and warns (so do `dev` and `run`), so pin a full engine id (see [Pinned WebKit Engine](/docs/concepts/engine)). A malformed pin or an unknown config key fails the config load outright.
 
 ## Bundling your renderer
 

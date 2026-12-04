@@ -15,7 +15,7 @@ export const faq: readonly FaqItem[] = [
   },
   {
     q: 'Does bunmaska really have no Chromium?',
-    a: "Correct. macOS and Linux render on the system's own WebKit (WKWebView and WebKitGTK); Windows ships a from-source WinCairo WebKit - the real WebKit port, never WebView2 or Chromium.",
+    a: "Your app ships none. macOS and Linux render on the system's own WebKit (WKWebView and WebKitGTK); Windows ships a from-source WinCairo WebKit - the real WebKit port, never WebView2. The one Chromium in the project is opt-in: an experimental Blink engine on macOS, for development, that never ships inside an app.",
   },
   {
     q: 'How is bunmaska a drop-in Electron replacement?',
@@ -27,7 +27,7 @@ export const faq: readonly FaqItem[] = [
   },
   {
     q: 'What breaks?',
-    a: "It's alpha: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure), and a few APIs differ per platform. We publish exactly which on the parity matrix. It's also single-process, so there's no per-window crash isolation - that's the price of the lightness.",
+    a: "It's alpha: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure), and a few APIs differ per platform. We publish exactly which on the parity matrix. And pages never get Node, so code that relies on nodeIntegration has to move behind a preload first.",
   },
 ];
 

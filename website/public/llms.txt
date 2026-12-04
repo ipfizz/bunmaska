@@ -2,14 +2,15 @@
 
 > Electron minus Chromium, powered by Bun and WebKit. Same APIs, ~23 MB
 > downloads, zero native builds: native modules are just `.ts` files (no
-> node-gyp). Pure `bun:ffi`, zero compiled native code, zero runtime deps.
+> node-gyp). Pure `bun:ffi`, no prebuilt native binaries, zero runtime deps.
 > Alpha, open source (MIT). Runs on macOS, Linux, and Windows (x64).
 > Package: https://www.npmjs.com/package/bunmaska - Source: https://github.com/ipfizz/bunmaska
 
 bunmaska keeps the Electron API surface (`app`, `BrowserWindow`, `ipcMain`,
 `ipcRenderer`, `Menu`, `dialog`, `clipboard`, `webContents`) and swaps the
 runtime to Bun and the renderer to WebKit (WKWebView on macOS, WebKitGTK on
-Linux, from-source WinCairo on Windows - never Chromium/WebView2).
+Linux, from-source WinCairo on Windows - never WebView2; an experimental
+opt-in Blink engine on macOS is for development only and never ships).
 It is a lightweight Electron alternative without Chromium: apps are a fraction
 of the size, the OS patches the browser engine, and there is no node-gyp /
 electron-rebuild / N-API build step for native modules.
@@ -32,7 +33,7 @@ electron-rebuild / N-API build step for native modules.
 
 ## Migrating from Electron
 
-- [Migration guide](https://bunmaska.org/docs/migrating-from-electron): change your imports, keep your app.
+- [Migration guide](https://bunmaska.org/docs/migrating-from-electron): alias `electron` to bunmaska, what changes, and each gap with its workaround.
 - [API parity matrix](https://bunmaska.org/docs/migrating/parity): the single source of truth for which Electron modules/methods exist, per platform.
 - [bunmaska vs Electron](https://bunmaska.org/docs/compare/bunmaska-vs-electron): honest head-to-head, including where Electron still wins.
 

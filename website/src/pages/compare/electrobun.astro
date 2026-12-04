@@ -35,7 +35,7 @@ const description =
         </thead>
         <tbody>
           <tr><td>API</td><td>Its own RPC-style API</td><td><strong>Drop-in Electron</strong> (app, BrowserWindow, ipcMain, ...)</td></tr>
-          <tr><td>Native code</td><td>A compiled Zig/Bun core + native wrapper</td><td><strong>Pure bun:ffi</strong>, zero compiled native code</td></tr>
+          <tr><td>Native code</td><td>A compiled Zig/Bun core + native wrapper</td><td><strong>Pure bun:ffi</strong>, no prebuilt native binaries</td></tr>
           <tr><td>Native modules</td><td>Via the runtime</td><td><strong>A .ts file that dlopens the OS</strong> - no node-gyp</td></tr>
           <tr><td>Engine</td><td>System WebView</td><td>System WebKit, or <strong>pin an exact build</strong> via the engine store</td></tr>
           <tr><td>Updates</td><td>bsdiff delta updates</td><td>Full-download auto-updater (deltas planned)</td></tr>

@@ -28,7 +28,7 @@
 
 ---
 
-**Bunmaska** is a **drop-in Electron replacement** powered by [Bun](https://bun.sh) and WebKit - an **Electron alternative without bundled Chromium**. You keep writing against the APIs you already know - `app`, `BrowserWindow`, `ipcMain`, `ipcRenderer`, `Menu`, `dialog`, `clipboard`, `webContents` - and we swap the heavy parts underneath: the runtime becomes Bun instead of Node, and the renderer becomes WebKit. All of it is pure `bun:ffi` with **zero compiled native code** in the framework.
+**Bunmaska** is a **drop-in Electron replacement** powered by [Bun](https://bun.sh) and WebKit - an **Electron alternative without bundled Chromium**. You keep writing against the APIs you already know - `app`, `BrowserWindow`, `ipcMain`, `ipcRenderer`, `Menu`, `dialog`, `clipboard`, `webContents` - and we swap the heavy parts underneath: the runtime becomes Bun instead of Node, and the renderer becomes WebKit. All of it is pure `bun:ffi`, with **no native build step**: nothing to compile when you install it.
 
 ## Before / after
 
@@ -55,9 +55,9 @@ Most "lighter Electron" projects are just better at gzipping. Anyone can gzip a 
 
 1. **The runtime is Bun**, not Node - millisecond startup, TypeScript runs natively, no transpile step.
 2. **The renderer is the system's WebKit** - `WKWebView` on macOS, WebKitGTK on Linux - not a second browser bundled into every app.
-3. **The bridge is pure `bun:ffi`** - zero compiled native code, zero runtime dependencies, no postinstall build. Dozens of system libraries wired without a single `cc` call.
+3. **The bridge is pure `bun:ffi`** - no native build step, no prebuilt binaries, zero runtime dependencies, no postinstall. Dozens of system libraries wired from TypeScript, with no compiler to install.
 4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly changing an import.
-5. **The engine is a choice, not a tax** - system WebKit by default, or [pin an exact build](https://bunmaska.org/docs/concepts/engine) when you need byte-for-byte consistency. Never Chromium.
+5. **The engine is a choice, not a tax** - system WebKit by default, or [pin an exact build](https://bunmaska.org/docs/concepts/engine) when you need byte-for-byte consistency. No Chromium ships with your app.
 
 ## Install
 
@@ -113,11 +113,11 @@ Two things that aren't "Electron but smaller" - they're structurally different.
 
 **Why not just Electron?** No bundled Chromium - so your apps are small, and the OS patches the browser engine for you while you sleep. Plus native modules with no build step. If you need the last slice of the API or battle-tested stability *today*, use Electron and check back.
 
-**Does it really have no Chromium?** Correct. Everything renders on WebKit - the system framework on macOS and Linux, a from-source WinCairo build on Windows. Never WebView2/Chromium.
+**Does it really have no Chromium?** Your app ships none. Everything renders on WebKit - the system framework on macOS and Linux, a from-source WinCairo build on Windows, never WebView2. The one Chromium in the project is opt-in: an experimental [Blink engine](https://bunmaska.org/docs/concepts/engine) on macOS, for development, which lives in the engine store and never ships inside an app.
 
 **What breaks?** It's alpha, so: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure at 2 a.m.), and a few APIs differ per platform. We publish exactly which on the [parity matrix](https://bunmaska.org/docs/migrating/parity) - no fantasy, no vapor.
 
-**Is it single-process?** Yes - one cooperatively-pumped Bun process, no per-window crash isolation. That's the architectural price of the lightness, and we're upfront about it on the [trade-offs page](https://bunmaska.org/docs/compare/bunmaska-vs-electron).
+**Is it single-process?** Partly. Your main process and the native UI share one cooperatively-pumped Bun process, and WebKit runs your pages in its own web process, so a crashing page doesn't take the app down. There's no Chromium-style process model to tune, and we're upfront about what that costs on the [trade-offs page](https://bunmaska.org/docs/compare/bunmaska-vs-electron).
 
 ## Contributing
 
