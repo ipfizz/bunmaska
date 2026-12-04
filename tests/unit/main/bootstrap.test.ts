@@ -14,6 +14,7 @@ import { setDialogBackendForTesting } from '../../../src/main/api/dialog';
 import {
   applyElectronProcess,
   ensureNativeStarted,
+  quitOnShutdownSignal,
   reportUncaughtException,
   reportUnhandledRejection,
   resetBootstrapForTesting,
@@ -356,6 +357,42 @@ describe("Electron's default unhandledRejection report", () => {
       process.off('unhandledRejection', own);
     }
     expect(records).toEqual([]);
+  });
+});
+
+describe.skipIf(currentPlatform() === 'windows')("Electron's graceful shutdown signals", () => {
+  afterEach(() => {
+    setMenuRealizerForTesting(undefined);
+    resetApplicationMenuForTesting();
+    setNativeAppForTesting(undefined);
+    resetBootstrapForTesting();
+    resetAppForTesting(app);
+  });
+
+  test('the first SIGTERM, SIGINT or SIGHUP quits the app gracefully, the next one kills', () => {
+    armInertObservers();
+    setMenuRealizerForTesting(inertMenuRealizer);
+    setNativeAppForTesting(makeNative().native);
+    ensureNativeStarted();
+    const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+    expect(signals.map((s) => process.listeners(s).includes(quitOnShutdownSignal))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    let beforeQuit = 0;
+    app.once('before-quit', (event: { preventDefault(): void }) => {
+      beforeQuit += 1;
+      event.preventDefault();
+    });
+    quitOnShutdownSignal();
+    expect(beforeQuit).toBe(1);
+    // With the handlers gone, a second signal gets the default action: the process ends.
+    expect(signals.map((s) => process.listeners(s).includes(quitOnShutdownSignal))).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

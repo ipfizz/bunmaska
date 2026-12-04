@@ -43,11 +43,34 @@ export const reportUnhandledRejection = (reason: unknown): void => {
   log.error('Unhandled promise rejection', reason);
 };
 
+/** Chromium's shutdown signals, which Electron turns into a graceful quit (POSIX only). */
+const SHUTDOWN_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+
+const offShutdownSignals = (): void => {
+  for (const signal of SHUTDOWN_SIGNALS) {
+    process.off(signal, quitOnShutdownSignal);
+  }
+};
+
+/**
+ * As Electron: the first shutdown signal runs `app.quit()`, so `before-quit` and `will-quit` can
+ * save state; with the handlers gone, the next signal ends the process. @internal
+ */
+export const quitOnShutdownSignal = (): void => {
+  offShutdownSignals();
+  app.quit();
+};
+
 export const ensureNativeStarted = (): void => {
   if (started) {
     return;
   }
   started = true;
+  if (currentPlatform() !== 'windows') {
+    for (const signal of SHUTDOWN_SIGNALS) {
+      process.on(signal, quitOnShutdownSignal);
+    }
+  }
   if (!process.listeners('uncaughtException').includes(reportUncaughtException)) {
     process.on('uncaughtException', reportUncaughtException);
   }
@@ -101,6 +124,7 @@ export const ensureNativeStarted = (): void => {
 export const resetBootstrapForTesting = (): void => {
   started = false;
   process.off('unhandledRejection', reportUnhandledRejection);
+  offShutdownSignals();
 };
 
 /** The `process` fields {@link applyElectronProcess} reads and sets. */
