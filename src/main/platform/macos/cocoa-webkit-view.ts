@@ -1,7 +1,7 @@
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
 import type { NativeWindowOptions } from '../native';
 import { IPC_HANDLER_NAME, injectedScripts, PRELOAD_WORLD_NAME } from '../web-scripts';
-import { WINDOW_HANDLER_NAME } from '../window-controls';
+import { isDragOp, WINDOW_HANDLER_NAME } from '../window-controls';
 import { getContentWorld, pageWorld } from './cocoa-content-world';
 import { startWindowDrag } from './cocoa-frameless-window';
 import { nsString } from './cocoa-foundation';
@@ -90,14 +90,6 @@ const addUserScripts = (
   }
 };
 
-const isDrag = (json: string): boolean => {
-  try {
-    return (JSON.parse(json) as { op?: unknown }).op === 'drag';
-  } catch {
-    return false;
-  }
-};
-
 /** Ends element fullscreen and picture-in-picture at once (macOS 12+). */
 const closeMediaPresentations = (webview: Handle): void => {
   const rt = cocoa();
@@ -132,7 +124,7 @@ const installBridge = (
       ? [
           {
             name: WINDOW_HANDLER_NAME,
-            onMessage: (op: string) => isDrag(op) && startWindowDrag(window),
+            onMessage: (op: string) => isDragOp(op) && startWindowDrag(window),
           },
         ]
       : []),

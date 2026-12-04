@@ -4,6 +4,7 @@ import { BunmaskaError, UnsupportedPlatformError } from '../../../common/errors'
 import { createLogger } from '../../../common/logger';
 import { currentPlatform } from '../../../common/platform';
 import { createMacOSApplication } from '../macos/cocoa-backend';
+import { startWindowDrag } from '../macos/cocoa-frameless-window';
 import { contentSize } from '../macos/cocoa-window-geometry';
 import { createMacOSWindow } from '../macos/cocoa-window-host';
 import { withAutoreleasePool } from '../macos/cocoa-run-loop';
@@ -152,7 +153,10 @@ class CefApplication implements NativeApplication {
         const rt = cocoa();
         const view = rt.msgSend(nsWindow, rt.selectors.get('contentView'));
         const { width, height } = contentSize(nsWindow);
-        const contents = new CefWebContents(options, requestClose, this.#buildPopup, { popup });
+        const contents = new CefWebContents(options, requestClose, this.#buildPopup, {
+          popup,
+          ...(options.frame === false ? { startDrag: () => startWindowDrag(nsWindow) } : {}),
+        });
         this.#live.add(contents);
         void contents.closed.then(() => this.#live.delete(contents));
         if (!popup) {

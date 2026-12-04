@@ -1,17 +1,20 @@
 import type { NativeWindowOptions } from '../native';
 import { IPC_HANDLER_NAME, injectedScripts, PRELOAD_WORLD_NAME } from '../web-scripts';
+import { WINDOW_HANDLER_NAME } from '../window-controls';
 
 /** The isolated world's binding for IPC envelopes. */
 export const BINDING = '__bunmaskaPost';
 /** The isolated world's binding for the page's window.close(). */
 export const CLOSE_BINDING = '__bunmaskaClose';
+/** The isolated world's binding for a frameless page's press on a drag region. */
+export const WINDOW_BINDING = '__bunmaskaWindow';
 const CLOSE_EVENT = '__bunmaska_close';
 
 /**
  * Chromium has no WKScriptMessageHandler: the isolated world gets a CDP binding instead,
  * behind the `webkit.messageHandlers` shape the shared bootstrap captures, so it runs first.
  */
-const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}}}};})();`;
+const BINDING_SHIM = `(function(){var g=globalThis;g.webkit={messageHandlers:{${IPC_HANDLER_NAME}:{postMessage:function(s){g.${BINDING}(s);}},${WINDOW_HANDLER_NAME}:{postMessage:function(s){g.${WINDOW_BINDING}(s);}}}};})();`;
 
 /**
  * Blink marks a page closing at its first window.close(), so after a `close` listener's veto every
@@ -42,6 +45,8 @@ export const documentScripts = (
     preloadScript: options.preloadScript,
     frame: options.frame,
     domReadyWorld: 'none',
+    // Blink parses -webkit-app-region but CEF moves no window for it: the page reports presses.
+    isolatedDrag: true,
   });
   return [
     ...[BINDING_SHIM, CLOSE_ISOLATED, ...scripts.isolated].map((source) => ({

@@ -3,6 +3,15 @@
 // dragRegionScript). The mirror never observes the `style` attribute it writes, so it cannot loop.
 export const WINDOW_HANDLER_NAME = 'bunmaskaWindow';
 
+/** Whether a {@link WINDOW_HANDLER_NAME} report is a press on a drag region (not a resize). */
+export const isDragOp = (json: string): boolean => {
+  try {
+    return (JSON.parse(json) as { op?: unknown }).op === 'drag';
+  } catch {
+    return false;
+  }
+};
+
 const POST_OP = `  var post = function(op, edge, drag, clicks){
     var message = { op: op };
     if (edge) { message.edge = edge; message.drag = drag; }

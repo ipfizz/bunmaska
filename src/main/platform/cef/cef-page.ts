@@ -7,9 +7,16 @@ import { TRANSITION } from './cef-ffi';
 import { toCdpInput } from './cef-input';
 import { BridgeContexts } from './cef-bridge';
 import { ERR_BLOCKED_BY_CLIENT, mayLoad, REMOTE_REFUSED } from './cef-content-policy';
-import { BINDING, CLOSE_BINDING, documentScripts } from './cef-page-scripts';
+import { BINDING, CLOSE_BINDING, documentScripts, WINDOW_BINDING } from './cef-page-scripts';
+import { isDragOp } from '../window-controls';
 
 const log = createLogger('cef-web-contents');
+
+/**
+ * A popup starts on its own page; a frameless window's page hands its drag-region presses to
+ * `startDrag`.
+ */
+export type PageRole = { readonly popup?: boolean; readonly startDrag?: () => void };
 
 /**
  * A CEF browser's page as its DevTools session sees it: the main frame's navigation events, the
@@ -34,6 +41,7 @@ export class CefPage {
   readonly #appNavigations = new AppNavigations();
   #willNavigate: ((url: string) => boolean) | undefined;
   #onCloseRequest: (() => void) | undefined;
+  readonly #startDrag: (() => void) | undefined;
   readonly #contexts = new BridgeContexts({
     ready: () => this.#bridge.markReady(),
     gone: () => this.#bridge.reset(),
@@ -42,6 +50,8 @@ export class CefPage {
         this.#envelopeListeners.emit(String(payload));
       } else if (name === CLOSE_BINDING) {
         this.#onCloseRequest?.();
+      } else if (name === WINDOW_BINDING && isDragOp(String(payload))) {
+        this.#startDrag?.();
       }
     },
   });
@@ -58,12 +68,9 @@ export class CefPage {
   readonly remoteAllowed: boolean;
 
   /** A popup's browser starts on its own page, with no bootstrap document before it. */
-  constructor(
-    session: CdpSession,
-    options: NativeWindowOptions,
-    role: { readonly popup?: boolean } = {},
-  ) {
+  constructor(session: CdpSession, options: NativeWindowOptions, role: PageRole = {}) {
     this.#session = session;
+    this.#startDrag = role.startDrag;
     this.remoteAllowed = options.sandbox === false;
     this.#onBootstrap = role.popup !== true;
     this.#listen();
@@ -76,7 +83,7 @@ export class CefPage {
           session.call('Page.getFrameTree').then((tree) => this.#nameMainFrame(tree, role)),
           session.call('Runtime.enable'),
           session.call('Page.enable'),
-          ...[BINDING, CLOSE_BINDING].map((name) =>
+          ...[BINDING, CLOSE_BINDING, WINDOW_BINDING].map((name) =>
             session.call('Runtime.addBinding', { name, executionContextName: PRELOAD_WORLD_NAME }),
           ),
           // A same-origin popup keeps its initial empty document's window, so no new document

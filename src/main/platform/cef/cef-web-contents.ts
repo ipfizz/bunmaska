@@ -10,7 +10,7 @@ import { registerBrowser, sharedDevToolsObserver, unregisterBrowser } from './ce
 import { CdpSession } from './cef-devtools';
 import { BROWSER, callMethod, HOST, release, toAddress } from './cef-ffi';
 import { historyPosition } from './cef-history';
-import { CefPage } from './cef-page';
+import { CefPage, type PageRole } from './cef-page';
 import { htmlDataUrl } from './cef-page-scripts';
 import type { PermissionAsk } from './cef-permissions';
 import { allowPopup, type PopupBuilder } from './cef-popup';
@@ -45,7 +45,7 @@ export class CefWebContents implements NativeWebContents {
     options: NativeWindowOptions,
     requestClose: () => void,
     buildPopup: PopupBuilder,
-    role: { readonly popup?: boolean } = {},
+    role: PageRole = {},
   ) {
     this.#requestClose = requestClose;
     this.#buildPopup = buildPopup;

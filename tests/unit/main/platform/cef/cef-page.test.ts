@@ -21,6 +21,8 @@ const harness = (
     /** Leave Page.getFrameTree unanswered until `answerFrameTree()`. */
     readonly holdFrameTree?: boolean;
     readonly sandbox?: boolean;
+    readonly frame?: boolean;
+    readonly startDrag?: () => void;
   } = {},
 ) => {
   const sent: Sent[] = [];
@@ -50,8 +52,12 @@ const harness = (
       show: false,
       ...(options.preloadScript !== undefined ? { preloadScript: options.preloadScript } : {}),
       ...(options.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
+      ...(options.frame !== undefined ? { frame: options.frame } : {}),
     },
-    { popup: options.popup === true },
+    {
+      popup: options.popup === true,
+      ...(options.startDrag !== undefined ? { startDrag: options.startDrag } : {}),
+    },
   );
   if (options.boot !== false) {
     page.boot();
@@ -286,6 +292,56 @@ describe('CefPage', () => {
     fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
     fire('Runtime.bindingCalled', { name: '__bunmaskaClose', executionContextId: 5, payload: '' });
     expect(asked).toBe(2);
+  });
+
+  test("a frameless page's press on a drag region starts the window drag, from the main frame only", async () => {
+    let drags = 0;
+    const { sent, fire, settled } = harness({
+      frame: false,
+      startDrag: () => {
+        drags += 1;
+      },
+    });
+    await settled();
+    const bindings = sent.filter((m) => m.method === 'Runtime.addBinding');
+    expect(bindings.map((m) => m.params['name'])).toContain('__bunmaskaWindow');
+    expect(
+      registeredSources(sent).some(
+        (s) => s.includes("'mousedown'") && s.includes('bunmaskaWindow'),
+      ),
+    ).toBe(true);
+    // The isolated world's shim hands the drag script's report to the window binding.
+    const reported: string[] = [];
+    const isolated: Record<string, unknown> = {
+      __bunmaskaWindow: (json: string) => reported.push(json),
+    };
+    isolated['top'] = isolated;
+    const shim = registeredSources(sent).find((s) => s.includes('messageHandlers:'));
+    new Function('window', 'globalThis', String(shim))(isolated, isolated);
+    const handlers = (
+      isolated['webkit'] as { messageHandlers: Record<string, { postMessage(s: string): void }> }
+    ).messageHandlers;
+    handlers['bunmaskaWindow']?.postMessage('{"op":"drag"}');
+    expect(reported).toEqual(['{"op":"drag"}']);
+    fire('Runtime.executionContextCreated', bridgeContext(5, MAIN));
+    fire('Runtime.executionContextCreated', bridgeContext(6, 'CHILD'));
+    fire('Runtime.bindingCalled', {
+      name: '__bunmaskaWindow',
+      executionContextId: 6,
+      payload: '{"op":"drag"}',
+    });
+    fire('Runtime.bindingCalled', {
+      name: '__bunmaskaWindow',
+      executionContextId: 5,
+      payload: '{"op":"resize","edge":"n"}',
+    });
+    expect(drags).toBe(0);
+    fire('Runtime.bindingCalled', {
+      name: '__bunmaskaWindow',
+      executionContextId: 5,
+      payload: '{"op":"drag"}',
+    });
+    expect(drags).toBe(1);
   });
 
   test('a bridge context destroyed by its unique id holds the sends after it', async () => {
