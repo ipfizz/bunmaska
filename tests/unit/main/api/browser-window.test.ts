@@ -13,10 +13,8 @@ import {
   resetApplicationMenuForTesting,
   setMenuRealizerForTesting,
 } from '../../../../src/main/api/menu';
-import {
-  BrowserWindow,
-  resetWindowRegistryForTesting,
-} from '../../../../src/main/api/browser-window';
+import { BrowserWindow } from '../../../../src/main/api/browser-window';
+import { resetWindowRegistryForTesting } from '../../../../src/main/api/browser-window-registry';
 import { protocol } from '../../../../src/main/api/protocol';
 import { resetSessionForTesting, session } from '../../../../src/main/api/session';
 import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';

@@ -5,6 +5,7 @@ import { warnInert } from '../member-shims';
 import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
 import { devPlacementFor, placeDevWindow, startDevWindow } from './browser-window-dev';
+import * as windows from './browser-window-registry';
 import {
   applyCreationOptions,
   type BrowserWindowOptions,
@@ -31,15 +32,7 @@ import type { NativeImage } from './native-image';
 import { WindowMenuBar } from './window-menu-bar';
 import { createNativeWindow } from './window-open';
 
-const registry = new Map<number, BrowserWindow>();
 const popupTargets = new WeakMap<BrowserWindow, PopupTarget>();
-let nextId = 1;
-
-/** @internal */
-export const resetWindowRegistryForTesting = (): void => {
-  registry.clear();
-  nextId = 1;
-};
 
 /** Electron's `BrowserWindow`; content methods delegate to {@link WebContents} (D023, D025). */
 export class BrowserWindow extends EventEmitter {
@@ -60,8 +53,7 @@ export class BrowserWindow extends EventEmitter {
     warnReplacedPreferences(options);
     ensureNativeStarted();
     startDevWindow(() => BrowserWindow.getAllWindows(), options.webPreferences?.preload);
-    this.id = nextId;
-    nextId += 1;
+    this.id = windows.take();
 
     this.#resizable = options.resizable ?? true;
     const nativeOptions = nativeWindowOptions(options);
@@ -83,14 +75,14 @@ export class BrowserWindow extends EventEmitter {
       () => {
         this.#destroyed = true;
         markWebContentsDestroyed(this.webContents);
-        registry.delete(this.id);
+        windows.remove(this.id);
       },
-      () => registry.size === 0,
+      windows.isEmpty,
     );
     forwardWindowEvents(this.#native, this);
     applyCreationOptions(this, options);
     placeDevWindow(this, dev);
-    registry.set(this.id, this);
+    windows.add(this);
     app.emit('browser-window-created', makeCancelableEvent(), this);
     // Shown last so the initial `show`/`focus` reach the handlers wired above.
     if (options.show ?? true) {
@@ -288,11 +280,11 @@ export class BrowserWindow extends EventEmitter {
 
   /** In creation order. */
   static getAllWindows(): BrowserWindow[] {
-    return [...registry.values()];
+    return windows.all();
   }
 
   static fromId(id: number): BrowserWindow | undefined {
-    return registry.get(id);
+    return windows.byId(id);
   }
 
   static fromWebContents(webContents: WebContents): BrowserWindow | null {

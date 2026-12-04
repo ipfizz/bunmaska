@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { resetLogger, setLogSink } from '../../../../src/common/logger';
 import { app, resetAppForTesting } from '../../../../src/main/api/app';
-import {
-  BrowserWindow,
-  resetWindowRegistryForTesting,
-} from '../../../../src/main/api/browser-window';
+import { BrowserWindow } from '../../../../src/main/api/browser-window';
+import { resetWindowRegistryForTesting } from '../../../../src/main/api/browser-window-registry';
 import {
   resetApplicationMenuForTesting,
   setMenuRealizerForTesting,
