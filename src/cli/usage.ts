@@ -29,7 +29,7 @@ engine subcommands:
   which [dir]           The engine-id a project resolves (defaults to system)
   install <id|path|url> Install an engine: an engine-id (from the official feed),
                         a local engine directory, or a signed published .tar.zst URL
-  use <id> [--for dir]  Pin an engine per-project (there is no global switch)
+  use <id> [--for dir]  Print the config that pins an engine per-project (no global switch)
   prune [--dry-run]     Garbage-collect engines no installed app references
                         (use --force to prune when no app has registered yet)
   verify <id>           Structurally verify an installed engine

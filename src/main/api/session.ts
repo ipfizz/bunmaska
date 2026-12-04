@@ -153,7 +153,7 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * Clears all website data on macOS and Linux, only cookies and fetch caches on Windows.
+   * Clears all website data (on Windows, every kind its engine exports a remover for).
    * A `storages` or `origin` filter rejects rather than widening to everything.
    */
   clearStorageData(options?: {
