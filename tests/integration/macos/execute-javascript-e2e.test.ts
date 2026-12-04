@@ -7,6 +7,7 @@ import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
+import { settled } from '../../helpers/settled';
 
 // executeJavaScript, insertCSS and the load promises on a real WKWebView, under the CSP
 // Electron's quick start ships: no 'unsafe-eval' for scripts, no inline styles.
@@ -61,8 +62,8 @@ if (currentPlatform() === 'macos') {
     });
 
     test('a throw rejects with its message, as an expression or a statement', async () => {
-      await expect(exec('(() => { throw new Error("boom"); })()')).rejects.toThrow('boom');
-      await expect(exec('throw new Error("bang")')).rejects.toThrow('bang');
+      expect(await settled(exec('(() => { throw new Error("boom"); })()'))).toThrow('boom');
+      expect(await settled(exec('throw new Error("bang")'))).toThrow('bang');
     });
 
     test('insertCSS applies under default-src, and removeInsertedCSS takes it back', async () => {
@@ -84,11 +85,13 @@ if (currentPlatform() === 'macos') {
     test('a load replaced by another rejects with ERR_ABORTED; a missing file fails', async () => {
       const replaced = win.loadFile(join(dir, 'strict.html'));
       const replacing = win.loadFile(join(dir, 'other.html'));
-      await expect(replaced).rejects.toMatchObject({ code: 'ERR_ABORTED', errno: -3 });
+      expect(await settled(replaced)).toThrow(
+        expect.objectContaining({ code: 'ERR_ABORTED', errno: -3 }),
+      );
       await withDeadline(replacing, 'the replacing load');
-      await expect(
-        withDeadline(win.loadFile(join(dir, 'missing.html')), 'missing'),
-      ).rejects.toMatchObject({ code: 'ERR_FILE_NOT_FOUND', errno: -6 });
+      expect(
+        await settled(withDeadline(win.loadFile(join(dir, 'missing.html')), 'missing')),
+      ).toThrow(expect.objectContaining({ code: 'ERR_FILE_NOT_FOUND', errno: -6 }));
     });
 
     test('a pending script rejects when the page navigates away', async () => {
@@ -96,7 +99,7 @@ if (currentPlatform() === 'macos') {
       const pending = win.webContents.executeJavaScript('new Promise(() => {})');
       await Bun.sleep(50);
       void win.loadFile(join(dir, 'other.html'));
-      await expect(withDeadline(pending, 'the pending script')).rejects.toThrow();
+      expect(await settled(withDeadline(pending, 'the pending script'))).toThrow();
     });
   });
 }

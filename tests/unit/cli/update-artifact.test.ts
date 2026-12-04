@@ -13,6 +13,7 @@ import {
   emitUpdateArtifact,
   type UpdateArtifactSpec,
 } from '../../../src/cli/update-artifact';
+import { settled } from '../../helpers/settled';
 
 // Normalize host path separators so assertions hold on both POSIX and Windows.
 const slash = (s: string): string => s.replaceAll('\\', '/');
@@ -148,16 +149,18 @@ describe('emitUpdateArtifact signing', () => {
 
   test('an unusable signing key fails before any feed file is written', async () => {
     const writes = new Map<string, string>();
-    await expect(
-      emitUpdateArtifact(
-        { ...spec('/out', '/build/My App.app'), signingKeyPem: KEYS.publicKey },
-        {
-          tarZst: async () => undefined,
-          readBytes: () => new Uint8Array([1]),
-          writeText: (path, text) => writes.set(slash(path), text),
-        },
+    expect(
+      await settled(
+        emitUpdateArtifact(
+          { ...spec('/out', '/build/My App.app'), signingKeyPem: KEYS.publicKey },
+          {
+            tarZst: async () => undefined,
+            readBytes: () => new Uint8Array([1]),
+            writeText: (path, text) => writes.set(slash(path), text),
+          },
+        ),
       ),
-    ).rejects.toThrow();
+    ).toThrow();
     expect([...writes.keys()]).toEqual([]);
   });
 
@@ -175,7 +178,7 @@ describe('emitUpdateArtifact signing', () => {
       writeText: (path: string, text: string) => writes.set(slash(path), text),
       readText: (path: string) => (slash(path) === '/out/update.json' ? windowsFeed : undefined),
     };
-    await expect(emitUpdateArtifact(spec('/out', '/build/My App.app'), deps)).rejects.toThrow(
+    expect(await settled(emitUpdateArtifact(spec('/out', '/build/My App.app'), deps))).toThrow(
       /windows-x64 feed/,
     );
     expect([...writes.keys()]).toEqual([]);

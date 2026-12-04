@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { buildWindowsApp } from '../../../src/cli/build-windows';
 import { currentPlatform } from '../../../src/common/platform';
 import { bundledEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { settled } from '../../helpers/settled';
 
 // The entry never loads WebKit, so a stand-in engine dir exercises the embed path.
 describe.skipIf(currentPlatform() !== 'windows')('buildWindowsApp (integration)', () => {
@@ -92,9 +93,11 @@ describe.skipIf(currentPlatform() !== 'windows')('buildWindowsApp embed validati
     try {
       const entry = join(dir, 'app.ts');
       await Bun.write(entry, 'process.exit(0);\n');
-      await expect(
-        buildWindowsApp({ entry, name: 'X', out: join(dir, 'out'), embedEngine: dir }),
-      ).rejects.toThrow(/no WebKit2\.dll/);
+      expect(
+        await settled(
+          buildWindowsApp({ entry, name: 'X', out: join(dir, 'out'), embedEngine: dir }),
+        ),
+      ).toThrow(/no WebKit2\.dll/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

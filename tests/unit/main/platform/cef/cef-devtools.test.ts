@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CdpSession } from '../../../../../src/main/platform/cef/cef-devtools';
+import { settled } from '../../../../helpers/settled';
 
 const session = (accept = true) => {
   const sent: Array<{ id: number; method: string; params: unknown }> = [];
@@ -26,12 +27,12 @@ describe('CdpSession', () => {
     const { cdp, sent } = session();
     const call = cdp.call('Page.navigate', { url: 'x' });
     cdp.receive(JSON.stringify({ id: sent[0]?.id, error: { message: 'Invalid URL' } }));
-    await expect(call).rejects.toThrow('Invalid URL');
+    expect(await settled(call)).toThrow('Invalid URL');
   });
 
   test('rejects immediately when the channel refuses the message', async () => {
     const { cdp } = session(false);
-    await expect(cdp.call('Page.enable')).rejects.toThrow('refused');
+    expect(await settled(cdp.call('Page.enable'))).toThrow('refused');
   });
 
   test('delivers events to every listener of that method, in order', () => {
@@ -57,7 +58,7 @@ describe('CdpSession', () => {
     const { cdp } = session();
     const inFlight = cdp.call('Runtime.evaluate');
     cdp.close('the browser closed');
-    await expect(inFlight).rejects.toThrow('the browser closed');
-    await expect(cdp.call('Page.enable')).rejects.toThrow('the browser closed');
+    expect(await settled(inFlight)).toThrow('the browser closed');
+    expect(await settled(cdp.call('Page.enable'))).toThrow('the browser closed');
   });
 });

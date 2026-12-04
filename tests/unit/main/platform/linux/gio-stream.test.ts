@@ -3,6 +3,7 @@ import {
   type AsyncStreamReader,
   drainStreamAsync,
 } from '../../../../../src/main/platform/linux/gio-stream';
+import { settled } from '../../../../helpers/settled';
 
 describe('drainStreamAsync (injected AsyncStreamReader, no real GInputStream)', () => {
   /** A reader resolving the given chunks in order, then EOF; records close(). */
@@ -64,7 +65,7 @@ describe('drainStreamAsync (injected AsyncStreamReader, no real GInputStream)', 
         closed += 1;
       },
     };
-    await expect(drainStreamAsync(reader)).rejects.toThrow('boom');
+    expect(await settled(drainStreamAsync(reader))).toThrow('boom');
     expect(closed).toBe(1);
   });
 });

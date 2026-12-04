@@ -6,6 +6,7 @@ import { installFromSource } from '../../../src/common/engine-install';
 import { gc, linkApp, linkPath, readLinks, unlinkApp } from '../../../src/common/engine-links';
 import { engineDir, isInstalled } from '../../../src/common/engine-store';
 import { fakeExtract, fakeSource, ID, ID2, slash } from '../../helpers/engine-fixtures';
+import { settled } from '../../helpers/settled';
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -69,7 +70,7 @@ describe('gc', () => {
       }
       rmSync(path, { recursive: true, force: true });
     };
-    await expect(gc(root, { exists: () => true, remove })).rejects.toThrow('interrupted');
+    expect(await settled(gc(root, { exists: () => true, remove }))).toThrow('interrupted');
     expect(isInstalled(root, ID)).toBe(false);
   });
 
@@ -92,7 +93,7 @@ describe('gc', () => {
     await installFromSource(root, fakeSource(ID), { extract: fakeExtract });
     linkApp(root, '/opt/MyApp', ID);
     writeFileSync(linkPath(root, '/opt/MyApp'), '{"app":"/opt/My'); // torn write
-    await expect(gc(root, { exists: () => true })).rejects.toThrow(/unreadable/);
+    expect(await settled(gc(root, { exists: () => true }))).toThrow(/unreadable/);
     expect(isInstalled(root, ID)).toBe(true);
   });
 
@@ -101,7 +102,7 @@ describe('gc', () => {
     linkApp(root, '/opt/MyApp', ID);
     writeFileSync(`${linkPath(root, '/opt/MyApp')}.123.tmp`, '{"app":');
     expect(readLinks(root)).toEqual([{ app: '/opt/MyApp', engine: ID }]);
-    await expect(gc(root, { exists: () => true })).resolves.toBeDefined();
+    expect(await gc(root, { exists: () => true })).toBeDefined();
   });
 
   test('drops links whose app no longer exists, freeing its engine', async () => {

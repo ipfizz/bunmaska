@@ -9,6 +9,7 @@ import {
   windowsLayout,
   zipFileName,
 } from '../../../src/cli/build-windows';
+import { settled } from '../../helpers/settled';
 
 describe('windowsLayout', () => {
   const layout = windowsLayout(join('/tmp', 'out'), 'My App');
@@ -104,7 +105,7 @@ describe('buildCompileArgs', () => {
 describe('buildWindowsApp', () => {
   test('stops before compiling when the app would ship no web engine', async () => {
     const out = mkdtempSync(join(tmpdir(), 'bunmaska-no-engine-'));
-    await expect(buildWindowsApp({ entry: 'missing.ts', name: 'Demo', out })).rejects.toThrow(
+    expect(await settled(buildWindowsApp({ entry: 'missing.ts', name: 'Demo', out }))).toThrow(
       /--embed-engine/,
     );
     expect(existsSync(join(out, 'windows-x64'))).toBe(false);

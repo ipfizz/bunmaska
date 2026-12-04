@@ -24,6 +24,7 @@ import type {
   NativeWindowOpenRequest,
 } from '../../../../src/main/platform/native';
 import { appEnvironmentAt } from '../../../helpers/app-env';
+import { settled } from '../../../helpers/settled';
 
 const makeFakeNative = (): {
   native: NativeWebContents;
@@ -368,7 +369,7 @@ describe('WebContents after destroy', () => {
   test('executeJavaScript rejects instead of throwing synchronously', async () => {
     const wc = new WebContents(makeFakeNative().native);
     markWebContentsDestroyed(wc);
-    await expect(wc.executeJavaScript('1')).rejects.toThrow('Object has been destroyed');
+    expect(await settled(wc.executeJavaScript('1'))).toThrow('Object has been destroyed');
   });
 
   test('an invoke reply that settles after destroy is dropped', async () => {
@@ -776,7 +777,7 @@ const LOADED: readonly NativeNavigationEvent[] = [
   { type: 'did-stop-loading' },
 ];
 
-const settled = async (promise: Promise<unknown>): Promise<string> => {
+const loadState = async (promise: Promise<unknown>): Promise<string> => {
   const marker = Symbol('pending');
   try {
     const value = await Promise.race([promise, flush().then(() => marker)]);
@@ -792,11 +793,11 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const { native, fireNavigation } = makeFakeNative();
     const wc = new WebContents(native);
     const loaded = wc.loadURL('https://app.test/a');
-    expect(await settled(loaded)).toBe('pending');
+    expect(await loadState(loaded)).toBe('pending');
     for (const event of LOADED) {
       fireNavigation(event);
     }
-    expect(await settled(loaded)).toBe('resolved');
+    expect(await loadState(loaded)).toBe('resolved');
   });
 
   test("reject with Electron's code, errno and url when the load fails", async () => {
@@ -821,7 +822,7 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const first = wc.loadURL('https://app.test/first');
     fireNavigation({ type: 'did-start-loading' });
     const second = wc.loadURL('https://app.test/second');
-    expect(await settled(first)).toBe('ERR_ABORTED -3');
+    expect(await loadState(first)).toBe('ERR_ABORTED -3');
     // The replaced navigation's abort and stop arrive before the new one starts.
     fireNavigation({
       type: 'did-fail-load',
@@ -830,11 +831,11 @@ describe('WebContents.loadURL and loadFile promises', () => {
       url: '',
     });
     fireNavigation({ type: 'did-stop-loading' });
-    expect(await settled(second)).toBe('pending');
+    expect(await loadState(second)).toBe('pending');
     for (const event of LOADED) {
       fireNavigation(event);
     }
-    expect(await settled(second)).toBe('resolved');
+    expect(await loadState(second)).toBe('resolved');
   });
 
   test('a finish that arrives before the load starts belongs to the replaced page', async () => {
@@ -842,21 +843,21 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const wc = new WebContents(native);
     const loaded = wc.loadURL('https://app.test/next');
     fireNavigation({ type: 'did-finish-load' });
-    expect(await settled(loaded)).toBe('pending');
+    expect(await loadState(loaded)).toBe('pending');
   });
 
   test('stop() rejects the pending load with ERR_FAILED', async () => {
     const wc = new WebContents(makeFakeNative().native);
     const loaded = wc.loadURL('https://app.test/slow');
     wc.stop();
-    expect(await settled(loaded)).toBe('ERR_FAILED -2');
+    expect(await loadState(loaded)).toBe('ERR_FAILED -2');
     expect(wc.isLoading()).toBe(false);
   });
 
   test('an unparsable URL rejects with ERR_INVALID_URL and loads nothing', async () => {
     const { native, loads } = makeFakeNative();
     const loaded = new WebContents(native).loadURL('not a url');
-    expect(await settled(loaded)).toBe('ERR_INVALID_URL -300');
+    expect(await loadState(loaded)).toBe('ERR_INVALID_URL -300');
     expect(loads).toEqual([]);
   });
 
@@ -864,20 +865,20 @@ describe('WebContents.loadURL and loadFile promises', () => {
     const { native, setURL, loads } = makeFakeNative();
     setURL('file:///app/index.html#/home');
     const loaded = new WebContents(native).loadURL('file:///app/index.html#/settings');
-    expect(await settled(loaded)).toBe('resolved');
+    expect(await loadState(loaded)).toBe('resolved');
     expect(loads).toEqual(['file:///app/index.html#/settings']);
   });
 
   test('a scheme no one serves rejects with ERR_UNKNOWN_URL_SCHEME', async () => {
     const loaded = new WebContents(makeFakeNative().native).loadURL('mailto:someone@app.test');
-    expect(await settled(loaded)).toBe('ERR_UNKNOWN_URL_SCHEME -302');
+    expect(await loadState(loaded)).toBe('ERR_UNKNOWN_URL_SCHEME -302');
   });
 
   test('closing the window rejects the pending load with ERR_FAILED', async () => {
     const wc = new WebContents(makeFakeNative().native);
     const loaded = wc.loadURL('https://app.test/next');
     markWebContentsDestroyed(wc);
-    expect(await settled(loaded)).toBe('ERR_FAILED -2');
+    expect(await loadState(loaded)).toBe('ERR_FAILED -2');
   });
 
   test('an ignored failed load is not an unhandled rejection', async () => {
@@ -927,7 +928,7 @@ describe('WebContents.executeJavaScript timing', () => {
     await flush();
     fireNavigation({ type: 'did-start-loading' });
     fireNavigation({ type: 'did-navigate' });
-    await expect(result).rejects.toThrow('navigated away');
+    expect(await settled(result)).toThrow('navigated away');
   });
 
   test('rejects when the window closes, waiting or in flight', async () => {
@@ -939,7 +940,7 @@ describe('WebContents.executeJavaScript timing', () => {
     });
     const waiting = wc.executeJavaScript('1');
     markWebContentsDestroyed(wc);
-    await expect(waiting).rejects.toThrow('destroyed');
+    expect(await settled(waiting)).toThrow('destroyed');
   });
 });
 
@@ -961,7 +962,7 @@ describe('WebContents.executeJavaScript', () => {
       ...native,
       executeJavaScript: () => Promise.reject(new Error('boom')),
     });
-    await expect(wc.executeJavaScript('throw 1')).rejects.toThrow('boom');
+    expect(await settled(wc.executeJavaScript('throw 1'))).toThrow('boom');
   });
 });
 

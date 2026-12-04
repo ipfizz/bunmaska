@@ -15,6 +15,7 @@ import {
   schemeOfUrl,
 } from '../../../../src/main/api/protocol';
 import type { NativeProtocolRequest } from '../../../../src/main/platform/native';
+import { settled } from '../../../helpers/settled';
 
 const get = (url: string): NativeProtocolRequest => ({ url, method: 'GET', headers: {} });
 
@@ -113,7 +114,7 @@ describe('buildProtocolResponse', () => {
 
   test('anything else fails the request with an error that names the shapes it takes', async () => {
     const wrong = () => ({ body: '<h1>hi</h1>' }) as unknown as ProtocolResponse;
-    await expect(buildProtocolResponse(wrong, request)).rejects.toThrow(/Response/);
+    expect(await settled(buildProtocolResponse(wrong, request))).toThrow(/Response/);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   resetEngineResolution,
 } from '../../../../src/main/engine/resolve';
 import { createNativeApplication, service } from '../../../../src/main/platform/index';
+import { settled } from '../../../helpers/settled';
 
 /**
  * Dispatcher routing tests.
@@ -104,7 +105,7 @@ describe('the Blink (cef) engine pin', () => {
     setPlatform('darwin');
     resetEngineResolution();
     try {
-      await expect(service('session').get().getCookies({})).rejects.toThrow(
+      expect(await settled(service('session').get().getCookies({}))).toThrow(
         'not wired for the Blink engine',
       );
     } finally {

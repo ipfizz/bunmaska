@@ -10,6 +10,7 @@ import {
 } from '../../../src/common/engine-install';
 import { engineDir, isInstalled, verifyEngine } from '../../../src/common/engine-store';
 import { fakeExtract, fakeSource, ID, ID2, makeEngineDir } from '../../helpers/engine-fixtures';
+import { settled } from '../../helpers/settled';
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -42,7 +43,7 @@ describe('installFromSource', () => {
   test('rejects a hash mismatch and leaves NO engine dir behind', async () => {
     const root = makeTmpDir();
     const bad: InstallSource = { ...fakeSource(ID), expectedHash: 'deadbeefdeadbeef' };
-    await expect(installFromSource(root, bad, { extract: fakeExtract })).rejects.toThrow(
+    expect(await settled(installFromSource(root, bad, { extract: fakeExtract }))).toThrow(
       /integrity|hash/i,
     );
     expect(existsSync(engineDir(root, ID))).toBe(false);
@@ -74,7 +75,7 @@ describe('installFromSource', () => {
       },
     };
     for (const id of ['../escape', '../../etc', 'a/b', '..', '.', '']) {
-      await expect(installFromSource(root, fakeSource(id), deps)).rejects.toThrow(
+      expect(await settled(installFromSource(root, fakeSource(id), deps))).toThrow(
         /unsafe engine id/,
       );
     }
@@ -91,7 +92,7 @@ describe('installFromSource', () => {
       },
     };
     for (const id of ['.links', '__dirlock', '.tmp-x', 'INSTALLATION_COMPLETE']) {
-      await expect(installFromSource(root, fakeSource(id), deps)).rejects.toThrow(
+      expect(await settled(installFromSource(root, fakeSource(id), deps))).toThrow(
         /unsafe engine id/,
       );
     }
@@ -104,7 +105,7 @@ describe('installFromSource', () => {
       await fakeExtract(bytes, dest);
       rmSync(join(dest, 'lib'), { recursive: true });
     };
-    await expect(installFromSource(root, fakeSource(ID), { extract })).rejects.toThrow(/soname/);
+    expect(await settled(installFromSource(root, fakeSource(ID), { extract }))).toThrow(/soname/);
     expect(isInstalled(root, ID)).toBe(false);
   });
 
@@ -116,7 +117,7 @@ describe('installFromSource', () => {
       id: ID,
       expectedHash: fakeSource(ID2).expectedHash,
     };
-    await expect(installFromSource(root, substituted, { extract: fakeExtract })).rejects.toThrow(
+    expect(await settled(installFromSource(root, substituted, { extract: fakeExtract }))).toThrow(
       /different id/i,
     );
     // Neither the claimed nor the real dir is left behind, and the marker is not written.
@@ -156,7 +157,7 @@ describe('installFromDir', () => {
     const root = makeTmpDir();
     const src = makeEngineDir(root, ID);
     rmSync(join(src, 'lib', 'libwebkitgtk-6.0.so.4'));
-    await expect(installFromDir(root, src)).rejects.toThrow(/libwebkitgtk-6\.0\.so\.4/);
+    expect(await settled(installFromDir(root, src))).toThrow(/libwebkitgtk-6\.0\.so\.4/);
     expect(isInstalled(root, ID)).toBe(false);
   });
 
@@ -164,7 +165,7 @@ describe('installFromDir', () => {
     const root = makeTmpDir();
     const bogus = join(root, 'bogus');
     mkdirSync(bogus, { recursive: true });
-    await expect(installFromDir(root, bogus)).rejects.toThrow(/engine\.json/i);
+    expect(await settled(installFromDir(root, bogus))).toThrow(/engine\.json/i);
   });
 
   test('accepts an engine.json written with a UTF-8 BOM (Windows tooling)', async () => {
@@ -197,9 +198,11 @@ describe('renameWithRetry', () => {
 
   test('fails at once off Windows, where the same error is real', async () => {
     const fs = busyTwice();
-    await expect(
-      renameWithRetry('a', 'b', { platform: 'darwin', rename: fs.rename, delayMs: 0 }),
-    ).rejects.toThrow('held by a scan');
+    expect(
+      await settled(
+        renameWithRetry('a', 'b', { platform: 'darwin', rename: fs.rename, delayMs: 0 }),
+      ),
+    ).toThrow('held by a scan');
     expect(fs.calls()).toBe(1);
   });
 });

@@ -7,6 +7,7 @@ import { packEngineDir } from '../../../src/cli/engine-pack';
 import { installFromUrl, type RemoteFetch, zstdTarExtract } from '../../../src/cli/engine-remote';
 import { contentHash } from '../../../src/common/manifest';
 import { engineDir, isInstalled } from '../../../src/common/engine-store';
+import { settled } from '../../helpers/settled';
 
 const ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
@@ -68,7 +69,7 @@ describe('packEngineDir', () => {
   test('rejects a dir with no readable engine.json', async () => {
     const { privateKey } = generateSigningKeyPair();
     const empty = makeTmpDir();
-    await expect(packEngineDir(empty, privateKey)).rejects.toThrow(/engine\.json/i);
+    expect(await settled(packEngineDir(empty, privateKey))).toThrow(/engine\.json/i);
   });
 
   test('rejects an engine.json id that is not a valid engine-id, before signing', async () => {
@@ -80,7 +81,7 @@ describe('packEngineDir', () => {
       compressed = true;
       return new Uint8Array();
     };
-    await expect(packEngineDir(dir, privateKey, { compress })).rejects.toThrow(/engine-id/);
+    expect(await settled(packEngineDir(dir, privateKey, { compress }))).toThrow(/engine-id/);
     expect(compressed).toBe(false);
   });
 

@@ -20,6 +20,7 @@ import { createMacOSWindow } from '../../../src/main/platform/macos/cocoa-window
 import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
 import type { NativeWebContents } from '../../../src/main/platform/native';
 import { loadPage, nsWindowTitled, waitFor, webViewTitled } from '../../helpers/macos-window';
+import { settled } from '../../helpers/settled';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -418,8 +419,10 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       const pdf = win.webContents.printToPDF();
       const png = win.webContents.capturePage();
       jest.advanceTimersByTime(30_001);
-      await expect(pdf).rejects.toThrow(/timed out/);
-      await expect(png).rejects.toThrow(/timed out/);
+      // Settled together: both rejected in the same tick, so neither may wait unhandled.
+      for (const outcome of await Promise.all([settled(pdf), settled(png)])) {
+        expect(outcome).toThrow(/timed out/);
+      }
       jest.advanceTimersByTime(10);
       expect(retainedBlockCount()).toBe(baseline + 2);
     } finally {

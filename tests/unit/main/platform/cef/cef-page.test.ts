@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { NativeNavigationEvent } from '../../../../../src/main/platform/native';
 import { CdpSession } from '../../../../../src/main/platform/cef/cef-devtools';
 import { CefPage } from '../../../../../src/main/platform/cef/cef-page';
+import { settled } from '../../../../helpers/settled';
 
 type Sent = {
   readonly id: number;
@@ -365,7 +366,7 @@ describe('CefPage', () => {
     expect(await run({ type: 'number', unserializableValue: '-Infinity' })).toBeNull();
     expect(Object.is(await run({ type: 'number', unserializableValue: '-0' }), 0)).toBe(true);
     expect(await run({ type: 'undefined' })).toBeUndefined();
-    await expect(run({ type: 'bigint', unserializableValue: '1n' })).rejects.toThrow(
+    expect(await settled(run({ type: 'bigint', unserializableValue: '1n' }))).toThrow(
       'result is not JSON-serializable',
     );
   });

@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { bounded } from '../../../../src/main/platform/deadline';
+import { settled } from '../../../helpers/settled';
 
 describe('bounded', () => {
   test('rejects with the label once the deadline passes', async () => {
-    await expect(bounded('cookies.get', 5, () => undefined)).rejects.toThrow(
+    expect(await settled(bounded('cookies.get', 5, () => undefined))).toThrow(
       'cookies.get timed out after 5ms',
     );
   });
@@ -12,6 +13,6 @@ describe('bounded', () => {
     const started = bounded('printToPDF', 1_000, () => {
       throw new Error('no view');
     });
-    await expect(started).rejects.toThrow('no view');
+    expect(await settled(started)).toThrow('no view');
   });
 });

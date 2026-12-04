@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withLock } from '../../../src/common/engine-lock';
+import { settled } from '../../helpers/settled';
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -26,11 +27,13 @@ describe('withLock', () => {
 
   test('releases the lock even when the body throws', async () => {
     const root = makeTmpDir();
-    await expect(
-      withLock(root, async () => {
-        throw new Error('boom');
-      }),
-    ).rejects.toThrow('boom');
+    expect(
+      await settled(
+        withLock(root, async () => {
+          throw new Error('boom');
+        }),
+      ),
+    ).toThrow('boom');
     expect(existsSync(join(root, '__dirlock'))).toBe(false);
   });
 

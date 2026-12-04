@@ -28,6 +28,7 @@ import {
   type UpdateManifest,
 } from '../../../../src/common/manifest';
 import { generateSigningKeyPair, signArtifact } from '../../../../src/common/signature';
+import { settled } from '../../../helpers/settled';
 
 const ARTIFACT = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]);
 const ARTIFACT_HASH = contentHash(ARTIFACT);
@@ -160,17 +161,17 @@ describe('autoUpdater.setFeedURL / getFeedURL', () => {
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
     h.updater.setFeedURL({ ...FEED });
-    await expect(h.updater.downloadUpdate()).resolves.toBeDefined();
+    expect(await h.updater.downloadUpdate()).toBeDefined();
     h.updater.setFeedURL({ ...FEED, url: 'https://feed/beta' });
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/no update available/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/no update available/);
   });
 });
 
 describe('autoUpdater.checkForUpdates', () => {
   test('rejects and emits error when the feed URL is not set', async () => {
     const h = makeUpdater({});
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/feed URL is not set/);
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/feed URL is not set/);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/feed URL is not set/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/feed URL is not set/);
     expect(h.events.filter((e) => e === 'error')).toHaveLength(2);
   });
 
@@ -186,7 +187,7 @@ describe('autoUpdater.checkForUpdates', () => {
   test('refuses to check while the running version is unknown (0.0.0), which would reinstall forever', async () => {
     const h = makeUpdater({ currentVersion: () => '0.0.0' }, '2.0.0');
     h.updater.setFeedURL(FEED);
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/version/);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/version/);
     expect(h.events).not.toContain('update-available');
     expect(h.events).toContain('error');
   });
@@ -205,27 +206,27 @@ describe('autoUpdater.checkForUpdates', () => {
       },
     });
     h.updater.setFeedURL('https://feed');
-    await expect(h.updater.checkForUpdates()).rejects.toThrow('offline');
+    expect(await settled(h.updater.checkForUpdates())).toThrow('offline');
     expect(h.events).toEqual(['checking-for-update', 'error']);
   });
 
   test('rejects a malformed (non-JSON) manifest', async () => {
     const h = makeUpdater({ fetchText: async () => '<html>nope</html>' });
     h.updater.setFeedURL('https://feed');
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/not valid JSON/);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/not valid JSON/);
   });
 
   test('rejects an update built for another os/arch', async () => {
     const h = makeUpdater({ currentOs: () => 'linux' }, '2.0.0'); // manifest targets macos
     h.updater.setFeedURL('https://feed');
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/macos.*linux|linux.*build/i);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/macos.*linux|linux.*build/i);
     expect(h.events).toContain('error');
   });
 
   test('rejects an update on a different channel than configured', async () => {
     const h = makeUpdater({}, '2.0.0'); // manifest channel is "stable"
     h.updater.setFeedURL({ url: 'https://feed', publicKey: KEYS.publicKey, channel: 'canary' });
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/channel/i);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/channel/i);
     expect(h.events).toContain('error');
   });
 
@@ -236,14 +237,14 @@ describe('autoUpdater.checkForUpdates', () => {
       '99.0.0',
     );
     h.updater.setFeedURL(FEED);
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(/update\.json signature/);
+    expect(await settled(h.updater.checkForUpdates())).toThrow(/update\.json signature/);
     expect(h.events).toEqual(['checking-for-update', 'error']);
   });
 
   test('a packaged app refuses an update built under another name (one key, two apps)', async () => {
     const h = makeUpdater({ builtFor: () => ({ name: 'Other App', channel: 'stable' }) });
     h.updater.setFeedURL(FEED);
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(
+    expect(await settled(h.updater.checkForUpdates())).toThrow(
       /"My App", not this app's "Other App"/,
     );
     expect(h.events).not.toContain('update-available');
@@ -252,7 +253,7 @@ describe('autoUpdater.checkForUpdates', () => {
   test('a packaged app holds a feed to the channel it was built for unless told otherwise', async () => {
     const h = makeUpdater({ builtFor: () => ({ name: 'My App', channel: 'canary' }) });
     h.updater.setFeedURL(FEED); // the feed's manifest is on "stable"
-    await expect(h.updater.checkForUpdates()).rejects.toThrow(
+    expect(await settled(h.updater.checkForUpdates())).toThrow(
       /channel "stable", not the configured "canary"/,
     );
     h.updater.setFeedURL({ ...FEED, channel: 'stable' });
@@ -298,14 +299,14 @@ describe('autoUpdater.downloadUpdate', () => {
   test('rejects when no update has been checked', async () => {
     const h = makeUpdater({});
     h.updater.setFeedURL('https://feed');
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/no update available/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/no update available/);
   });
 
   test('refuses to download when no public key is configured (unsigned updates)', async () => {
     const h = makeUpdater({}, '2.0.0');
     h.updater.setFeedURL('https://feed');
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/public key/i);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/public key/i);
     expect(h.events).toContain('error');
   });
 
@@ -328,7 +329,7 @@ describe('autoUpdater.downloadUpdate', () => {
     });
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/artifact signature/i);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/artifact signature/i);
     expect(h.events).toContain('error');
   });
 
@@ -346,7 +347,7 @@ describe('autoUpdater.downloadUpdate', () => {
     h.updater.autoDownload = false;
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/EROFS/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/EROFS/);
     expect(fetched).toBe(false);
   });
 
@@ -354,7 +355,7 @@ describe('autoUpdater.downloadUpdate', () => {
     const h = makeUpdater({ fetchBytes: async () => new Uint8Array([1, 2]) }, '2.0.0');
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/size mismatch/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/size mismatch/);
     expect(h.events).toContain('error');
   });
 
@@ -363,7 +364,7 @@ describe('autoUpdater.downloadUpdate', () => {
     const h = makeUpdater({ fetchBytes: async () => wrong }, '2.0.0');
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/hash mismatch/);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/hash mismatch/);
   });
 
   test('refuses an artifact whose declared size exceeds the compressed cap', async () => {
@@ -380,7 +381,7 @@ describe('autoUpdater.downloadUpdate', () => {
     );
     h.updater.setFeedURL(FEED);
     await h.updater.checkForUpdates();
-    await expect(h.updater.downloadUpdate()).rejects.toThrow(/exceeds|limit/i);
+    expect(await settled(h.updater.downloadUpdate())).toThrow(/exceeds|limit/i);
     expect(fetched).toBe(false); // rejected before spending the download
   });
 });
@@ -513,9 +514,9 @@ describe('stageUpdate', () => {
         const open = join(root, 'open');
         mkdirSync(open, { mode: 0o755 });
         chmodSync(open, 0o755);
-        await expect(stageUpdate(open, TAR)).rejects.toThrow(/not a private directory/);
+        expect(await settled(stageUpdate(open, TAR))).toThrow(/not a private directory/);
         symlinkSync(root, join(root, 'link'));
-        await expect(stageUpdate(join(root, 'link'), TAR)).rejects.toThrow(
+        expect(await settled(stageUpdate(join(root, 'link'), TAR))).toThrow(
           /not a private directory/,
         );
       } finally {

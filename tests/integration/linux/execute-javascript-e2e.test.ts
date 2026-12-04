@@ -3,6 +3,7 @@ import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
 import { pump, pumpUntil } from '../../helpers/gtk-pump';
+import { settled } from '../../helpers/settled';
 
 /**
  * `WebContents.executeJavaScript` on a real WebKitGTK web view, through WebKitGTK's own
@@ -63,7 +64,7 @@ describe.skipIf(!isLinux)('executeJavaScript over a real WebKitGTK webview', () 
       threw = true;
     });
     await pumpUntil(() => threw, 10000);
-    await expect(throwing).rejects.toThrow(/boom/);
+    expect(await settled(throwing)).toThrow(/boom/);
 
     // Electron's quick-start CSP: no 'unsafe-eval', so a statement list runs as a native script.
     didFinish = false;

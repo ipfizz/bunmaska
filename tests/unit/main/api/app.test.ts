@@ -27,6 +27,7 @@ import {
 } from '../../../../src/main/api/menu';
 import type { AppPathName } from '../../../../src/main/api/app-paths';
 import { InvalidArgumentError } from '../../../../src/common/errors';
+import { settled } from '../../../helpers/settled';
 
 /** Normalize host separators to POSIX so path comparisons match on any host. */
 const slash = (s: string): string => s.replaceAll('\\', '/');
@@ -166,7 +167,7 @@ describe('App.whenReady', () => {
     setAppStartHook(a, () => {
       throw new Error('no display');
     });
-    await expect(a.whenReady()).rejects.toThrow('no display');
+    expect(await settled(a.whenReady())).toThrow('no display');
   });
 });
 

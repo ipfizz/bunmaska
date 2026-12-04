@@ -5,6 +5,7 @@ import {
   type WebFrameDocument,
   type WebFrameElement,
 } from '../../../src/renderer/api/web-frame';
+import { settled } from '../../helpers/settled';
 
 /** A fake element capturing the bits webFrame touches. */
 class MockElement implements WebFrameElement {
@@ -68,9 +69,7 @@ describe('webFrame.executeJavaScript', () => {
         return Promise.resolve(2);
       },
       async () => {
-        await expect(
-          makeWebFrame().executeJavaScript('globalThis.leaked = 1; 1 + 1'),
-        ).resolves.toBe(2);
+        expect(await makeWebFrame().executeJavaScript('globalThis.leaked = 1; 1 + 1')).toBe(2);
       },
     );
     expect(invoked).toEqual([[WEB_FRAME_EXECUTE_CHANNEL, 'globalThis.leaked = 1; 1 + 1']]);
@@ -82,7 +81,7 @@ describe('webFrame.executeJavaScript', () => {
     await withBridge(
       () => Promise.reject(new Error(wrapped)),
       async () => {
-        await expect(makeWebFrame().executeJavaScript('throw new Error("x")')).rejects.toThrow(
+        expect(await settled(makeWebFrame().executeJavaScript('throw new Error("x")'))).toThrow(
           /^Error: x$/,
         );
       },

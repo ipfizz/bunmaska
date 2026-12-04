@@ -4,6 +4,7 @@ import { BrowserWindow } from '../../../src/main/api/browser-window';
 import { resetBootstrapForTesting } from '../../../src/main/bootstrap';
 import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app';
 import { installSafeAppExit, keepAppAlive } from '../../helpers/safe-app-exit';
+import { settled } from '../../helpers/settled';
 
 /**
  * BrowserWindow lifecycle events + the close-path teardown on a REAL NSWindow.
@@ -121,7 +122,7 @@ if (currentPlatform() === 'macos') {
       // CRUCIAL use-after-free check: a post-close exec must NOT touch the freed
       // WKWebView: the #destroyed guard set by the close-path teardown rejects
       // it cleanly instead of crashing.
-      await expect(win.webContents.executeJavaScript('1 + 1')).rejects.toThrow(/destroyed/);
+      expect(await settled(win.webContents.executeJavaScript('1 + 1'))).toThrow(/destroyed/);
     });
 
     test('closing via the native delegate path (-close) still runs teardown', async () => {

@@ -6,6 +6,7 @@ import {
   setSystemPreferencesBackendForTesting,
 } from '../../../../src/main/api/system-preferences';
 import type { SystemPreferencesBackend } from '../../../../src/main/platform/services';
+import { settled } from '../../../helpers/settled';
 
 const calls: string[] = [];
 
@@ -50,7 +51,7 @@ describe('systemPreferences', () => {
     expect(() => preferences.getMediaAccessStatus('speaker' as 'camera')).toThrow(
       'Invalid media type',
     );
-    await expect(preferences.askForMediaAccess('screen' as 'camera')).rejects.toThrow(
+    expect(await settled(preferences.askForMediaAccess('screen' as 'camera'))).toThrow(
       'Invalid media type',
     );
     expect(calls).toEqual([]);

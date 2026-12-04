@@ -5,6 +5,7 @@ import {
   readFeedResponse,
   withPathSuffix,
 } from '../../../src/common/feed-fetch';
+import { settled } from '../../helpers/settled';
 
 describe('assertSizeWithin (zip-bomb guard)', () => {
   test('passes at or below the cap and throws above it', () => {
@@ -28,7 +29,7 @@ describe('readFeedResponse', () => {
         }
       },
     });
-    await expect(readFeedResponse(new Response(body), 'https://feed/a', 4 * 1024)).rejects.toThrow(
+    expect(await settled(readFeedResponse(new Response(body), 'https://feed/a', 4 * 1024))).toThrow(
       /exceeds/,
     );
     expect(pulls).toBeLessThan(10);
@@ -42,7 +43,7 @@ describe('readFeedResponse', () => {
   test('refuses a response that was redirected off https', async () => {
     const response = new Response('{}');
     Object.defineProperty(response, 'url', { value: 'http://evil.example/update.json' });
-    await expect(readFeedResponse(response, 'https://feed/update.json', 1024)).rejects.toThrow(
+    expect(await settled(readFeedResponse(response, 'https://feed/update.json', 1024))).toThrow(
       /http:\/\/evil\.example/,
     );
   });

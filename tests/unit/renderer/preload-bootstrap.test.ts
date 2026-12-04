@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { IPC_HANDLER_NAME } from '../../../src/common/wire-names';
 import { generatePreloadBootstrap } from '../../../src/renderer/preload-bootstrap';
+import { settled } from '../../helpers/settled';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -84,13 +85,13 @@ describe('__bunmaska.invoke', () => {
     const promise = bridge.invoke('compute', 41);
     const id = JSON.parse(posted[0] ?? '').id as number;
     bridge._dispatch(JSON.stringify({ kind: 'reply', id, ok: false, error: 'Error: nope' }));
-    await expect(promise).rejects.toThrow("Error invoking remote method 'compute': Error: nope");
+    expect(await settled(promise)).toThrow("Error invoking remote method 'compute': Error: nope");
   });
 
   test('a channel that is not a string fails at once instead of never settling', async () => {
     const { bridge, posted } = evalBootstrap();
     expect(() => bridge.send(undefined as unknown as string)).toThrow(TypeError);
-    await expect(bridge.invoke(7 as unknown as string)).rejects.toThrow(TypeError);
+    expect(await settled(bridge.invoke(7 as unknown as string))).toThrow(TypeError);
     expect(posted).toEqual([]);
   });
 
@@ -130,7 +131,7 @@ describe('__bunmaska argument encoding', () => {
 
   test('an invoke with an uncloneable argument rejects without posting', async () => {
     const { bridge, posted } = evalBootstrap();
-    await expect(bridge.invoke('x', () => 1)).rejects.toThrow(/could not be cloned/);
+    expect(await settled(bridge.invoke('x', () => 1))).toThrow(/could not be cloned/);
     expect(() => bridge.send('x', Symbol('s'))).toThrow(/could not be cloned/);
     expect(posted).toEqual([]);
   });

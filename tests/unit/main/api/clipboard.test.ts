@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { clipboard, setClipboardBackendForTesting } from '../../../../src/main/api/clipboard';
 import type { NativeImage } from '../../../../src/main/api/native-image';
 import type { ClipboardBackend, ClipboardData } from '../../../../src/main/platform/services';
+import { settled } from '../../../helpers/settled';
 
 /** A backend fake with every method as a benign default; override per test. */
 const makeFakeBackend = (overrides: Partial<ClipboardBackend> = {}): ClipboardBackend => ({
@@ -38,7 +39,11 @@ describe('clipboard API with an injected backend (async readText contract)', () 
     });
     for (const read of reads) {
       expect(read).toBeInstanceOf(Promise);
-      await expect(read).rejects.toThrow('GdiplusStartup failed');
+    }
+    // Settled together, so no read's rejection goes unhandled while an earlier one is awaited.
+    const outcomes = await Promise.all(reads.map((read) => settled(read as Promise<unknown>)));
+    for (const outcome of outcomes) {
+      expect(outcome).toThrow('GdiplusStartup failed');
     }
   });
 

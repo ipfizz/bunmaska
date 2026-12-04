@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findConfigFile, loadConfig, loadConfigFile } from '../../../src/cli/config';
+import { settled } from '../../helpers/settled';
 
 const tmpDirs: string[] = [];
 const makeTmpDir = (): string => {
@@ -49,7 +50,7 @@ describe('loadConfigFile / loadConfig', () => {
     const dir = makeTmpDir();
     const path = join(dir, 'bunmaska.config.mjs');
     writeFileSync(path, "export const other = { name: 'x' }");
-    await expect(loadConfigFile(path)).rejects.toThrow(/expected a default export/);
+    expect(await settled(loadConfigFile(path))).toThrow(/expected a default export/);
   });
 
   test('loadConfig returns an empty config for a project with no config file', async () => {
@@ -72,6 +73,6 @@ describe('loadConfigFile on an unresolvable import', () => {
       path,
       "import { defineConfig } from './missing-module.ts';\nexport default defineConfig({});\n",
     );
-    await expect(loadConfigFile(path)).rejects.toThrow(/Run bun install in/);
+    expect(await settled(loadConfigFile(path))).toThrow(/Run bun install in/);
   });
 });

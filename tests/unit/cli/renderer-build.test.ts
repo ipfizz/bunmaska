@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildRenderer, devRendererBuild } from '../../../src/cli/renderer-build';
 import { tempProject } from '../../helpers/temp-project';
+import { settled } from '../../helpers/settled';
 
 const makeProject = () =>
   tempProject({
@@ -46,19 +47,19 @@ describe('buildRenderer', () => {
   test('throws a named error for a missing entry or copy source', async () => {
     using p = makeProject();
     const dir = p.dir;
-    await expect(buildRenderer(dir, { entry: 'src/renderer/nope.ts' })).rejects.toThrow(
+    expect(await settled(buildRenderer(dir, { entry: 'src/renderer/nope.ts' }))).toThrow(
       /renderer.entry not found/,
     );
-    await expect(
-      buildRenderer(dir, { entry: 'src/renderer/main.ts', copy: ['missing.html'] }),
-    ).rejects.toThrow(/renderer.copy source not found/);
+    expect(
+      await settled(buildRenderer(dir, { entry: 'src/renderer/main.ts', copy: ['missing.html'] })),
+    ).toThrow(/renderer.copy source not found/);
   });
 
   test('a bundle error names the entry and the parser diagnostic', async () => {
     using p = makeProject();
     const dir = p.dir;
     writeFileSync(join(dir, 'src', 'renderer', 'main.ts'), 'const x = ;\n');
-    await expect(buildRenderer(dir, { entry: 'src/renderer/main.ts' })).rejects.toThrow(
+    expect(await settled(buildRenderer(dir, { entry: 'src/renderer/main.ts' }))).toThrow(
       /renderer build failed for .*main\.ts:\nUnexpected ;/,
     );
   });

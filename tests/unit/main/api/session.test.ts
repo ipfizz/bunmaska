@@ -10,6 +10,7 @@ import {
 import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type { SessionBackend } from '../../../../src/main/platform/services';
+import { settled } from '../../../helpers/settled';
 
 /** A fake backend recording calls; every method resolves unless overridden. */
 const fakeBackend = (overrides: Partial<SessionBackend> = {}) => {
@@ -107,12 +108,12 @@ describe('session.defaultSession', () => {
         return Promise.resolve();
       },
     });
-    await expect(
-      session.defaultSession.clearStorageData({ storages: ['cookies'] }),
-    ).rejects.toBeInstanceOf(UnsupportedPlatformError);
-    await expect(
-      session.defaultSession.clearStorageData({ origin: 'https://example.com' }),
-    ).rejects.toBeInstanceOf(UnsupportedPlatformError);
+    expect(
+      await settled(session.defaultSession.clearStorageData({ storages: ['cookies'] })),
+    ).toThrow(UnsupportedPlatformError);
+    expect(
+      await settled(session.defaultSession.clearStorageData({ origin: 'https://example.com' })),
+    ).toThrow(UnsupportedPlatformError);
     expect(called).toBe(0);
   });
 });
@@ -145,7 +146,7 @@ describe('session.defaultSession.cookies', () => {
   test('set without a url rejects with InvalidArgumentError, backend untouched', async () => {
     const calls = fakeBackend();
     const malformed = {} as unknown as Parameters<typeof session.defaultSession.cookies.set>[0];
-    await expect(session.defaultSession.cookies.set(malformed)).rejects.toThrow(
+    expect(await settled(session.defaultSession.cookies.set(malformed))).toThrow(
       'cookies.set requires a url',
     );
     expect(calls.setCookie).toEqual([]);
@@ -153,9 +154,9 @@ describe('session.defaultSession.cookies', () => {
 
   test('set with an unparsable url rejects with InvalidArgumentError', async () => {
     fakeBackend();
-    await expect(
-      session.defaultSession.cookies.set({ url: 'not a url', name: 'a' }),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
+    expect(
+      await settled(session.defaultSession.cookies.set({ url: 'not a url', name: 'a' })),
+    ).toThrow(InvalidArgumentError);
   });
 
   test('remove passes url and name through to the backend', async () => {
@@ -166,12 +167,12 @@ describe('session.defaultSession.cookies', () => {
 
   test('remove without url or name rejects with InvalidArgumentError', async () => {
     const calls = fakeBackend();
-    await expect(session.defaultSession.cookies.remove('', 'sid')).rejects.toBeInstanceOf(
+    expect(await settled(session.defaultSession.cookies.remove('', 'sid'))).toThrow(
       InvalidArgumentError,
     );
-    await expect(
-      session.defaultSession.cookies.remove('https://example.com/', ''),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
+    expect(
+      await settled(session.defaultSession.cookies.remove('https://example.com/', '')),
+    ).toThrow(InvalidArgumentError);
     expect(calls.removeCookie).toEqual([]);
   });
 
@@ -179,8 +180,6 @@ describe('session.defaultSession.cookies', () => {
     fakeBackend({
       getCookies: () => Promise.reject(new UnsupportedPlatformError('nope')),
     });
-    await expect(session.defaultSession.cookies.get()).rejects.toBeInstanceOf(
-      UnsupportedPlatformError,
-    );
+    expect(await settled(session.defaultSession.cookies.get())).toThrow(UnsupportedPlatformError);
   });
 });

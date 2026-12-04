@@ -9,6 +9,7 @@ import {
   gtkWindowTitled,
   requireGtkWindow,
 } from '../../helpers/gtk-window';
+import { settled } from '../../helpers/settled';
 
 // Real GTK 4 under Xvfb, which has no window manager to grant focus or honour maximize.
 
@@ -118,7 +119,7 @@ describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
     window.close();
 
     expect(closed).toBe(1);
-    await expect(window.webContents.executeJavaScript('1')).rejects.toThrow('destroyed');
+    expect(await settled(window.webContents.executeJavaScript('1'))).toThrow('destroyed');
     app.quit();
   });
 

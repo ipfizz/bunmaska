@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ExecResultChannel } from '../../../../src/main/platform/exec-result-channel';
+import { settled } from '../../../helpers/settled';
 
 /** A channel whose injected evaluator records the execId of each wrapper it runs. */
 const channel = () => {
@@ -48,14 +49,14 @@ describe('ExecResultChannel', () => {
     const { exec } = channel();
     const result = exec.callAsync('return new Promise(() => {});');
     exec.documentReplaced();
-    await expect(result).rejects.toThrow('navigated away');
+    expect(await settled(result)).toThrow('navigated away');
   });
 
   test('destroy rejects in-flight calls and later ones', async () => {
     const { exec } = channel();
     const inFlight = exec.callAsync('return "{}";');
     exec.destroy();
-    await expect(inFlight).rejects.toThrow('destroyed');
-    await expect(exec.callAsync('return "{}";')).rejects.toThrow('destroyed');
+    expect(await settled(inFlight)).toThrow('destroyed');
+    expect(await settled(exec.callAsync('return "{}";'))).toThrow('destroyed');
   });
 });

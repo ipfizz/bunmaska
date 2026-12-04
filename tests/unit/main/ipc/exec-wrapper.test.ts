@@ -6,6 +6,7 @@ import {
   isScriptExpression,
   runExec,
 } from '../../../../src/main/ipc/exec-wrapper';
+import { settled } from '../../../helpers/settled';
 
 /** The engine's native call: the body runs as an async function with `this` the page's window. */
 const callAsync = async (body: string): Promise<string> => {
@@ -74,15 +75,15 @@ describe('runExec', () => {
   });
 
   test('rejects with the message of a throw or a rejection', async () => {
-    await expect(exec('(() => { throw new TypeError("bad thing"); })()')).rejects.toThrow(
+    expect(await settled(exec('(() => { throw new TypeError("bad thing"); })()'))).toThrow(
       'bad thing',
     );
-    await expect(exec('throw new Error("boom")')).rejects.toThrow('boom');
-    await expect(exec('Promise.reject(Object.create(null))')).rejects.toThrow();
+    expect(await settled(exec('throw new Error("boom")'))).toThrow('boom');
+    expect(await settled(exec('Promise.reject(Object.create(null))'))).toThrow();
   });
 
   test('rejects a result JSON cannot encode instead of hanging', async () => {
-    await expect(exec('10n')).rejects.toThrow('not JSON-serializable');
+    expect(await settled(exec('10n'))).toThrow('not JSON-serializable');
   });
 
   test("runs a statement list natively when the page's CSP refuses eval", async () => {
@@ -98,7 +99,7 @@ describe('runExec', () => {
 
   test('without a native program path a refused statement list rejects, naming the CSP', async () => {
     refuseEval();
-    await expect(exec('const a = 1; a')).rejects.toThrow('unsafe-eval');
+    expect(await settled(exec('const a = 1; a'))).toThrow('unsafe-eval');
   });
 });
 

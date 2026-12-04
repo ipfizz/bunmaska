@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { notarizeApp, notarizeAuthFromEnv } from '../../../src/cli/notarize';
+import { settled } from '../../helpers/settled';
 
 const PROFILE = { keychainProfile: 'bunmaska-notary' };
 
@@ -53,7 +54,7 @@ describe('notarizeApp', () => {
         throw new Error('Invalid credentials');
       }
     };
-    await expect(notarizeApp('/out/My App.app', PROFILE, failing)).rejects.toThrow(
+    expect(await settled(notarizeApp('/out/My App.app', PROFILE, failing))).toThrow(
       /Invalid credentials/,
     );
     expect(labels).toEqual(['ditto', 'notarytool']);

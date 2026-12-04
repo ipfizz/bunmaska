@@ -8,6 +8,7 @@ import {
   linuxLayout,
   tarballName,
 } from '../../../src/cli/build-linux';
+import { settled } from '../../helpers/settled';
 
 describe('linuxLayout', () => {
   const layout = linuxLayout('/tmp/out', 'My App');
@@ -92,7 +93,7 @@ describe('buildDesktopEntry', () => {
 describe('buildLinuxApp', () => {
   test('refuses a one-character package name before compiling', async () => {
     const out = mkdtempSync(join(tmpdir(), 'bunmaska-deb-name-'));
-    await expect(buildLinuxApp({ entry: 'missing.ts', name: 'X', out })).rejects.toThrow(
+    expect(await settled(buildLinuxApp({ entry: 'missing.ts', name: 'X', out }))).toThrow(
       /at least 2 characters/,
     );
   });
@@ -103,7 +104,7 @@ describe('buildLinuxApp icon', () => {
     const out = mkdtempSync(join(tmpdir(), 'bunmaska-linux-icon-'));
     const icon = join(out, 'logo.png');
     writeFileSync(icon, 'not an image');
-    await expect(buildLinuxApp({ entry: 'missing.ts', name: 'Demo', out, icon })).rejects.toThrow(
+    expect(await settled(buildLinuxApp({ entry: 'missing.ts', name: 'Demo', out, icon }))).toThrow(
       /not a PNG/,
     );
     expect(existsSync(join(out, 'linux-x64'))).toBe(false);

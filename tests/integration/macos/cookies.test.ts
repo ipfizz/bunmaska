@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { session } from '../../../src/main/api/session';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
+import { settled } from '../../helpers/settled';
 
 /**
  * `session.cookies` against the real default `WKHTTPCookieStore`. The store
@@ -52,9 +53,11 @@ if (currentPlatform() === 'macos') {
       const app = createMacOSApplication();
       app.start();
       try {
-        await expect(
-          session.defaultSession.cookies.set({ url: 'https://cookies.bunmaska.test/' }),
-        ).rejects.toThrow();
+        expect(
+          await settled(
+            session.defaultSession.cookies.set({ url: 'https://cookies.bunmaska.test/' }),
+          ),
+        ).toThrow();
       } finally {
         app.quit();
       }

@@ -11,6 +11,7 @@ import type {
   OpenDialogSpec,
   SaveDialogSpec,
 } from '../../../../src/main/platform/services';
+import { settled } from '../../../helpers/settled';
 
 /** A backend that never shows anything, to spread under the one method a test replaces. */
 const syncOnly: DialogBackend = {
@@ -147,7 +148,7 @@ describe('dialog.showMessageBox', () => {
   });
 
   test('rejects checkboxChecked without a checkboxLabel, as Electron does', async () => {
-    await expect(dialog.showMessageBox({ message: 'm', checkboxChecked: true })).rejects.toThrow(
+    expect(await settled(dialog.showMessageBox({ message: 'm', checkboxChecked: true }))).toThrow(
       TypeError,
     );
   });

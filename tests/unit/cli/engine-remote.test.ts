@@ -14,6 +14,7 @@ import {
   parseRemoteManifest,
   type RemoteFetch,
 } from '../../../src/cli/engine-remote';
+import { settled } from '../../helpers/settled';
 
 const ID = 'webkitgtk-6.0-2.52.4-bunmaska1-linux-x64';
 
@@ -135,9 +136,13 @@ describe('installFromUrl', () => {
     const manifest = JSON.stringify({ id: ID, hash });
     const sig = signArtifact(wrong.privateKey, artifact); // signed by the WRONG key
 
-    await expect(
-      installFromUrl(root, base, right.publicKey, { fetch: fixtureFeed(artifact, manifest, sig) }),
-    ).rejects.toThrow(/signature/i);
+    expect(
+      await settled(
+        installFromUrl(root, base, right.publicKey, {
+          fetch: fixtureFeed(artifact, manifest, sig),
+        }),
+      ),
+    ).toThrow(/signature/i);
     expect(existsSync(engineDir(root, ID))).toBe(false);
   });
 
@@ -149,9 +154,11 @@ describe('installFromUrl', () => {
     const manifest = JSON.stringify({ id: ID, hash: 'deadbeefdeadbeef' }); // wrong hash
     const sig = signArtifact(privateKey, artifact);
 
-    await expect(
-      installFromUrl(root, base, publicKey, { fetch: fixtureFeed(artifact, manifest, sig) }),
-    ).rejects.toThrow(/integrity|hash/i);
+    expect(
+      await settled(
+        installFromUrl(root, base, publicKey, { fetch: fixtureFeed(artifact, manifest, sig) }),
+      ),
+    ).toThrow(/integrity|hash/i);
     expect(existsSync(engineDir(root, ID))).toBe(false);
   });
 
@@ -187,9 +194,9 @@ describe('installFromUrl', () => {
     };
     const asked = 'webkitgtk-6.0-2.52.5-bunmaska1-linux-x64';
 
-    await expect(
-      installFromUrl(root, base, publicKey, { fetch, expectedId: asked }),
-    ).rejects.toThrow(asked);
+    expect(
+      await settled(installFromUrl(root, base, publicKey, { fetch, expectedId: asked })),
+    ).toThrow(asked);
     expect(fetched).toEqual([`${base}.json`]);
     expect(isInstalled(root, ID)).toBe(false);
   });
@@ -205,9 +212,11 @@ describe('installFromUrl', () => {
     const manifest = JSON.stringify({ id: '../pwned', hash });
     const sig = signArtifact(privateKey, artifact);
 
-    await expect(
-      installFromUrl(root, base, publicKey, { fetch: fixtureFeed(artifact, manifest, sig) }),
-    ).rejects.toThrow(/unsafe engine id/);
+    expect(
+      await settled(
+        installFromUrl(root, base, publicKey, { fetch: fixtureFeed(artifact, manifest, sig) }),
+      ),
+    ).toThrow(/unsafe engine id/);
     expect(existsSync(join(root, '..', 'pwned'))).toBe(false);
   });
 });

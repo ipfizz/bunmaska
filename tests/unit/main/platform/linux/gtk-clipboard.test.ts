@@ -4,6 +4,7 @@ import {
   formatsFromGdk,
   linuxClipboardBackend,
 } from '../../../../../src/main/platform/linux/gtk-clipboard';
+import { settled } from '../../../../helpers/settled';
 
 describe('linuxClipboardBackend reads', () => {
   // On Linux the shared test process may hold a real display, where a read would await a pump.
@@ -20,7 +21,7 @@ describe('linuxClipboardBackend reads', () => {
         expect(() => {
           pending = Promise.resolve(read());
         }).not.toThrow();
-        await expect(pending).rejects.toThrow();
+        expect(await settled(pending)).toThrow();
       }
     },
   );

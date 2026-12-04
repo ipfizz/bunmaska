@@ -17,8 +17,6 @@ import {
 } from '../../../src/renderer/api/cross-world-host';
 
 /** One mock `document` is the channel both worlds share; only JSON text crosses it. */
-// Bridge promises are awaited directly: bun 1.4.2 spins at 100% CPU when a test times out
-// inside `expect(promise).resolves`, so a regression would hang instead of failing.
 
 /** A minimal shared event bus standing in for `document`. */
 class MockDocument implements EventScope {
