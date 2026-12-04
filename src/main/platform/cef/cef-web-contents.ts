@@ -14,6 +14,7 @@ import {
 } from './cef-client';
 import { CdpSession } from './cef-devtools';
 import { BROWSER, callMethod, HOST, release, SIZE, setPtr, toAddress } from './cef-ffi';
+import { historyPosition } from './cef-history';
 import { CefPage } from './cef-page';
 
 const ZOOM_STEP = 1.2;
@@ -151,15 +152,15 @@ export class CefWebContents implements NativeWebContents {
   }
 
   canGoBack(): boolean {
-    return (
-      this.#alive && Number(callMethod(this.#browser, BROWSER.canGoBack, [], FFIType.i32)) === 1
-    );
+    return this.#alive && historyPosition(this.#host).index > 0;
   }
 
   canGoForward(): boolean {
-    return (
-      this.#alive && Number(callMethod(this.#browser, BROWSER.canGoForward, [], FFIType.i32)) === 1
-    );
+    if (!this.#alive) {
+      return false;
+    }
+    const { index, total } = historyPosition(this.#host);
+    return index < total - 1;
   }
 
   async executeJavaScript(code: string): Promise<unknown> {

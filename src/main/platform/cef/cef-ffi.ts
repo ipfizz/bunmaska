@@ -22,6 +22,7 @@ export const SIZE = {
   displayHandler: 144,
   requestHandler: 128,
   devToolsObserver: 80,
+  navigationEntryVisitor: 48,
   mainArgs: 16,
 } as const;
 
@@ -76,9 +77,7 @@ export const DEVTOOLS_OBSERVER = { onDevToolsMessage: 40 } as const;
 export const BASE = { release: 16 } as const;
 export const BROWSER = {
   getHost: 48,
-  canGoBack: 56,
   goBack: 64,
-  canGoForward: 72,
   goForward: 80,
   reload: 96,
   reloadIgnoreCache: 104,
@@ -93,7 +92,9 @@ export const HOST = {
   closeDevTools: 232,
   sendDevToolsMessage: 248,
   addDevToolsMessageObserver: 264,
+  getNavigationEntries: 272,
 } as const;
+export const NAVIGATION_ENTRY_VISITOR = { visit: 40 } as const;
 export const FRAME = { isMain: 160 } as const;
 export const COOKIE_MANAGER = { flushStore: 72 } as const;
 export const PREFERENCE_MANAGER = { setPreference: 72 } as const;

@@ -121,22 +121,37 @@ describe('CefPage', () => {
     expect(page.getTitle()).toBe('');
   });
 
-  test("the app's first page drops the bootstrap entry, so the page cannot go back to it", async () => {
+  test("the app's first page drops the bootstrap entry once loaded, before awaiting code runs", async () => {
     const { page, fire, methods, settled } = harness();
+    const resets = (): number =>
+      methods().filter((m) => m === 'Page.resetNavigationHistory').length;
     page.loadURL('file:///app/a.html');
     await settled();
+    // The browser may not have the entry yet when the renderer reports the commit.
     fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/a.html' } });
-    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/b.html' } });
     await settled();
-    expect(methods().filter((m) => m === 'Page.resetNavigationHistory')).toEqual([
-      'Page.resetNavigationHistory',
-    ]);
+    expect(resets()).toBe(0);
+    const loaded = new Promise<void>((resolve) =>
+      page.onNavigation((event) => {
+        if (event.type === 'did-finish-load') {
+          resolve();
+        }
+      }),
+    );
+    fire('Page.loadEventFired', {});
+    await loaded;
+    expect(resets()).toBe(1);
+    fire('Page.frameNavigated', { frame: { id: MAIN, url: 'file:///app/b.html' } });
+    fire('Page.loadEventFired', {});
+    await settled();
+    expect(resets()).toBe(1);
   });
 
   test('a popup has no bootstrap entry to drop', async () => {
     const { fire, methods, settled } = harness({ popup: true });
     await settled();
     fire('Page.frameNavigated', { frame: { id: MAIN, url: 'https://idp.example/login' } });
+    fire('Page.loadEventFired', {});
     await settled();
     expect(methods()).not.toContain('Page.resetNavigationHistory');
   });

@@ -73,8 +73,10 @@ export class CefPage {
   #url = '';
   #booted = false;
   #arm: () => void = () => undefined;
-  /** The bootstrap about:blank is shown, and history entry 0, until the app's first page commits. */
+  /** The bootstrap about:blank is shown until the app's first page commits. */
   #onBootstrap: boolean;
+  /** It is still history entry 0, until that page loads. */
+  #bootstrapEntry = false;
 
   /** A popup's browser starts on its own page, with no bootstrap document before it. */
   constructor(
@@ -130,10 +132,9 @@ export class CefPage {
       if (frame !== undefined && frame.parentId === undefined) {
         this.#url = `${String(frame.url ?? '')}${String(frame.urlFragment ?? '')}`;
         this.#emit({ type: 'did-navigate' });
-        // Else canGoBack() is true on the first page, and goBack() shows the blank bootstrap.
         if (this.#onBootstrap) {
           this.#onBootstrap = false;
-          this.#fireAndForget('Page.resetNavigationHistory', {});
+          this.#bootstrapEntry = true;
         }
       }
     });
@@ -143,7 +144,17 @@ export class CefPage {
       }
     });
     this.#session.on('Page.domContentEventFired', () => this.#emit({ type: 'dom-ready' }));
-    this.#session.on('Page.loadEventFired', () => this.#emit({ type: 'did-finish-load' }));
+    this.#session.on('Page.loadEventFired', () => {
+      // Else canGoBack() is true on the first page. Not at the commit, which the renderer
+      // reports before the browser has the entry (the reset pruned nothing), and never sent from
+      // inside CEF's observer dispatch (a Chromium reentrancy CHECK): the queued send still runs
+      // before code awaiting this load.
+      if (this.#bootstrapEntry) {
+        this.#bootstrapEntry = false;
+        this.#fireAndForget('Page.resetNavigationHistory', {});
+      }
+      this.#emit({ type: 'did-finish-load' });
+    });
     this.#session.on('Page.frameStoppedLoading', (p) => {
       if (isMain(p)) {
         this.#emit({ type: 'did-stop-loading' });
