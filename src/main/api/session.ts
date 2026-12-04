@@ -1,5 +1,6 @@
 // No BrowserWindow import: windows read the session at construction (a cycle otherwise).
 import { EventEmitter } from 'node:events';
+import { isAbsolute } from 'node:path';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../common/errors';
 import { reportCallbackError } from '../../common/report-error';
 import { unsupportedMember, warnInert } from '../member-shims';
@@ -115,11 +116,23 @@ export type PermissionCheckHandler = (
 
 const requestHandlers = new WeakMap<Session, PermissionRequestHandler>();
 
+/** Electron's `PreloadScriptRegistration`; a `service-worker` one is kept but never runs. */
+export type PreloadScriptRegistration = {
+  readonly type: 'frame' | 'service-worker';
+  readonly id?: string;
+  readonly filePath: string;
+};
+
+/** Electron's `PreloadScript`. */
+export type PreloadScript = PreloadScriptRegistration & { readonly id: string };
+
 // Filled by Session's static block, so the test reset is no public member.
 let resetUserAgent: (target: Session) => void;
 
 export class Session extends EventEmitter {
   #userAgent: string | undefined;
+  readonly #preloadScripts: PreloadScript[] = [];
+  #preloads: string[] = [];
 
   static {
     resetUserAgent = (target) => {
@@ -173,6 +186,41 @@ export class Session extends EventEmitter {
     if (handler !== null) {
       warnInert('session.setPermissionCheckHandler');
     }
+  }
+
+  /** A `frame` preload runs in every window created afterwards, before its own preload. */
+  registerPreloadScript(script: PreloadScriptRegistration): string {
+    if (!isAbsolute(script.filePath)) {
+      throw new InvalidArgumentError(
+        `a preload script's filePath must be absolute: ${script.filePath}`,
+      );
+    }
+    const id = script.id ?? crypto.randomUUID();
+    if (this.#preloadScripts.some((registered) => registered.id === id)) {
+      throw new InvalidArgumentError(`a preload script with id ${id} is already registered`);
+    }
+    this.#preloadScripts.push({ type: script.type, id, filePath: script.filePath });
+    return id;
+  }
+
+  unregisterPreloadScript(id: string): void {
+    const at = this.#preloadScripts.findIndex((script) => script.id === id);
+    if (at !== -1) {
+      this.#preloadScripts.splice(at, 1);
+    }
+  }
+
+  getPreloadScripts(): PreloadScript[] {
+    return this.#preloadScripts.map((script) => ({ ...script }));
+  }
+
+  /** Electron's older frame preload list, still called by libraries; runs before the registered ones. */
+  setPreloads(preloads: readonly string[]): void {
+    this.#preloads = [...preloads];
+  }
+
+  getPreloads(): string[] {
+    return [...this.#preloads];
   }
 
   /** Throws: WebKit has no request interception, and a security hook must never silently do nothing. */

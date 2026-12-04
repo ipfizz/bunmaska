@@ -6,9 +6,9 @@ import type { Point } from '../platform/services';
 import { app } from './app';
 import type { BrowserWindow } from './browser-window';
 import type { NativeImage } from './native-image';
-import { loadPreloadScript } from './preload';
+import { loadWindowPreloads } from './preload';
 import { dispatchProtocolRequest, protocol } from './protocol';
-import type { Session } from './session';
+import { type Session, session } from './session';
 
 export type WebPreferences = {
   /**
@@ -140,7 +140,15 @@ const log = createLogger('browser-window');
 
 /** The seam's options: Electron's size and title (the app's name) defaults, the preload, the schemes. */
 export const nativeWindowOptions = (options: BrowserWindowOptions): NativeWindowOptions => {
-  const preloadScript = loadPreloadScript(options.webPreferences?.preload);
+  // Bunmaska has one session, so every window runs the default session's frame preloads.
+  const ses = session.defaultSession;
+  const preloadScript = loadWindowPreloads([
+    ...ses.getPreloads(),
+    ...ses
+      .getPreloadScripts()
+      .flatMap((script) => (script.type === 'frame' ? [script.filePath] : [])),
+    options.webPreferences?.preload,
+  ]);
   const schemes = protocol.getRegisteredSchemes();
   return {
     width: options.width ?? 800,

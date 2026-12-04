@@ -15,6 +15,7 @@ class App extends AppShell
   getBadgeCount: () => number
   getLocale: () => string
   getLocaleCountryCode: () => string
+  getLoginItemSettings: (_options?: Readonly<Record<string, unknown>>) => LoginItemSettings
   getName: () => string
   getPath: (name: AppPathName) => string
   getPreferredSystemLanguages: () => string[]
@@ -39,6 +40,7 @@ class App extends AppShell
   setAppUserModelId: (id: string) => void
   setAsDefaultProtocolClient: (_protocol: string, _path?: string, _args?: readonly string[]) => boolean
   setBadgeCount: (count?: number) => boolean
+  setLoginItemSettings: (_settings: Readonly<Record<string, unknown>>) => void
   setName: (name: string) => void
   setPath: (name: AppPathName, path: string) => void
   show: () => void
@@ -258,6 +260,7 @@ type IpcMainInvokeEvent = { readonly type: "frame"; readonly processId: number; 
 const isSupported: (platform: Platform) => boolean
 type KeyboardInputEvent = { readonly type: "keyDown" | "keyUp" | "char"; readonly keyCode: string; }
 type LoadFileOptions = { readonly hash?: string; readonly query?: Record<string, string>; readonly search?: string; }
+type LoginItemSettings = { readonly openAtLogin: boolean; readonly openAsHidden: boolean; readonly wasOpenedAtLogin: boolean; readonly wasOpenedAsHidden: boolean; readonly restoreState: boolean; readonly status: "not-registered" | "enabled" | "requires-approval" | "not-found"; readonly executableWillLaunchAtLogin: boolean; readonly launchItems: readonly unknown[]; }
 type LogLevel = "silent" | "error" | "warn" | "info" | "debug"
 type LogRecord = { readonly namespace: string; readonly level: Exclude<LogLevel, "silent">; readonly message: string; readonly detail?: unknown; }
 type LogSink = (record: LogRecord) => void
@@ -351,6 +354,8 @@ const powerSaveBlocker: PowerSaveBlockerImpl
   start: (type: PowerSaveBlockerType) => number
   stop: (id: number) => boolean
 type PowerSaveBlocker = PowerSaveBlockerImpl
+type PreloadScript = PreloadScriptRegistration & { readonly id: string; }
+type PreloadScriptRegistration = { readonly type: "frame" | "service-worker"; readonly id?: string; readonly filePath: string; }
 type Privileges = { readonly standard?: boolean; readonly secure?: boolean; readonly bypassCSP?: boolean; readonly allowServiceWorkers?: boolean; readonly supportFetchAPI?: boolean; readonly corsEnabled?: boolean; readonly stream?: boolean; readonly codeCache?: boolean; }
 const protocol: { handle: (scheme: string, handler: ProtocolHandler) => void; unhandle: (scheme: string) => void; isProtocolHandled: (scheme: string) => boolean; getRegisteredSchemes: () => string[]; registerSchemesAsPrivileged: (customSchemes: readonly CustomScheme[]) => void; }
   getRegisteredSchemes: () => string[]
@@ -386,10 +391,15 @@ class Session extends EventEmitter<any>
   new(options?: EventEmitter.EventEmitterOptions) => Session
   clearStorageData: (options?: { readonly origin?: string; readonly storages?: readonly string[]; }) => Promise<void>
   cookies: Cookies
+  getPreloadScripts: () => PreloadScript[]
+  getPreloads: () => string[]
   getUserAgent: () => string
+  registerPreloadScript: (script: PreloadScriptRegistration) => string
   setPermissionCheckHandler: (handler: PermissionCheckHandler | null) => void
   setPermissionRequestHandler: (handler: PermissionRequestHandler | null) => void
+  setPreloads: (preloads: readonly string[]) => void
   setUserAgent: (userAgent: string) => void
+  unregisterPreloadScript: (id: string) => void
   webRequest: never
 const setLogLevel: (level: LogLevel) => void
 const setLogSink: (sink: LogSink) => void
@@ -554,6 +564,7 @@ IpcMainInvokeEvent (see src/index.ts)
 isSupported (see src/index.ts)
 KeyboardInputEvent (see src/index.ts)
 LoadFileOptions (see src/index.ts)
+LoginItemSettings (see src/index.ts)
 LogLevel (see src/index.ts)
 LogRecord (see src/index.ts)
 LogSink (see src/index.ts)
@@ -593,6 +604,8 @@ powerMonitor (see src/index.ts)
 PowerMonitor (see src/index.ts)
 powerSaveBlocker (see src/index.ts)
 PowerSaveBlocker (see src/index.ts)
+PreloadScript (see src/index.ts)
+PreloadScriptRegistration (see src/index.ts)
 Privileges (see src/index.ts)
 protocol (see src/index.ts)
 ProtocolHandler (see src/index.ts)

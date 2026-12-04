@@ -48,6 +48,10 @@ const MEMBER_SHIMS = {
     'inert',
     'Bunmaska cannot read the default handler; this returns false',
   ],
+  'app.setLoginItemSettings': [
+    'inert',
+    'launch at login is not registered at runtime; getLoginItemSettings reports not-registered',
+  ],
   'session.fromPartition': [
     'unsupported',
     'there is one session, session.defaultSession, and a partition must not share its cookies',

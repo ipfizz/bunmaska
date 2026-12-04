@@ -1,6 +1,7 @@
 import './bootstrap';
 
 export { App, app } from './api/app';
+export type { LoginItemSettings } from './api/app-shell';
 export type { CommandLine } from './api/app-command-line';
 export type { Dock } from './api/app-desktop';
 export {
@@ -73,6 +74,8 @@ export {
   type PermissionCheckHandler,
   type PermissionRequestDetails,
   type PermissionRequestHandler,
+  type PreloadScript,
+  type PreloadScriptRegistration,
   Session,
   session,
 } from './api/session';

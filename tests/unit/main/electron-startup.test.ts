@@ -64,6 +64,13 @@ describe('Electron startup code', () => {
     expect(app.isDefaultProtocolClient('demo')).toBe(false);
   });
 
+  test('launch at login reads as not registered, and setting it is accepted', () => {
+    app.setLoginItemSettings({ openAtLogin: true });
+    expect(app.getLoginItemSettings()).toEqual(
+      expect.objectContaining({ openAtLogin: false, status: 'not-registered', launchItems: [] }),
+    );
+  });
+
   test('a security or routing hook throws instead of silently doing nothing', () => {
     expect(refusal(() => session.defaultSession.webRequest)).toBe('session.webRequest');
     expect(refusal(() => session.fromPartition('persist:main'))).toBe('session.fromPartition');

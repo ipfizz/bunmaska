@@ -84,3 +84,12 @@ export const loadPreloadScript = (
     absolutePath,
   );
 };
+
+/** A window's scripts: its session's frame preloads, then its own, each wrapped on its own. */
+export const loadWindowPreloads = (
+  paths: readonly (string | undefined)[],
+  bundler: PreloadBundler = defaultPreloadBundler,
+): string | undefined => {
+  const scripts = paths.flatMap((path) => loadPreloadScript(path, bundler) ?? []);
+  return scripts.length > 0 ? scripts.join('\n') : undefined;
+};

@@ -3,6 +3,28 @@ import { warnInert } from '../member-shims';
 import { nativeApp } from '../native-app';
 import { type Dock, getDock } from './app-desktop';
 
+/** Electron's `LoginItemSettings`. */
+export type LoginItemSettings = {
+  readonly openAtLogin: boolean;
+  readonly openAsHidden: boolean;
+  readonly wasOpenedAtLogin: boolean;
+  readonly wasOpenedAsHidden: boolean;
+  readonly restoreState: boolean;
+  readonly status: 'not-registered' | 'enabled' | 'requires-approval' | 'not-found';
+  readonly executableWillLaunchAtLogin: boolean;
+  readonly launchItems: readonly unknown[];
+};
+
+const NOT_A_LOGIN_ITEM = {
+  openAtLogin: false,
+  openAsHidden: false,
+  wasOpenedAtLogin: false,
+  wasOpenedAsHidden: false,
+  restoreState: false,
+  status: 'not-registered',
+  executableWillLaunchAtLogin: false,
+} as const;
+
 /**
  * The stateless part of Electron's `app`: what only reaches the OS shell (activation, the about
  * panel, the taskbar identity, the dock) or is inert here. {@link App} adds the state.
@@ -82,6 +104,16 @@ export class AppShell extends EventEmitter {
   isDefaultProtocolClient(_protocol: string, _path?: string, _args?: readonly string[]): boolean {
     warnInert('app.isDefaultProtocolClient');
     return false;
+  }
+
+  /** Inert, warned once: launch at login is not registered at runtime. */
+  setLoginItemSettings(_settings: Readonly<Record<string, unknown>>): void {
+    warnInert('app.setLoginItemSettings');
+  }
+
+  /** Electron's shape, as an app that is not a login item: {@link setLoginItemSettings} is inert. */
+  getLoginItemSettings(_options?: Readonly<Record<string, unknown>>): LoginItemSettings {
+    return { ...NOT_A_LOGIN_ITEM, launchItems: [] };
   }
 
   /** `undefined` off macOS. */
