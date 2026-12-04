@@ -69,6 +69,7 @@ import { app, BrowserWindow, ipcMain } from "bunmaska";
 | DOM elements and `Blob`s through `contextBridge` | Arrive as empty objects | Pass an id, a selector or the data (`await blob.arrayBuffer()`) |
 | Circular structures over IPC or `contextBridge` | Refused with a `TypeError`, where Electron rebuilds them | Send a tree, or ids that point into one |
 | Chromium-only web APIs (Web Serial, WebHID, WebUSB, Web Bluetooth, Chrome extensions) | Not in WebKit | Do device access in main, through a [native module](/docs/native-modules/overview) or a Node package, and cross IPC; on macOS, the experimental [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) has them in development |
+| A frameless window's drag region declared only as `-webkit-app-region: drag` | Does not drag: WebKit drops the Chromium property | Add `--app-region: drag` beside it, see [frameless windows](/docs/concepts/frameless-windows) |
 | Several views in one window (`BrowserView`, `WebContentsView`, the `<webview>` tag) | Not available | One `BrowserWindow` per web view; `window.open` popups are real windows |
 | `net`, `utilityProcess` | Throw `ERR_NOT_SUPPORTED` | `fetch` in main; `Bun.spawn` or a `Worker` |
 | Squirrel, update.electronjs.org and `electron-updater` feeds | Not read | Bunmaska's own signed feed: see [autoUpdater](/docs/api/auto-updater) |
