@@ -135,10 +135,11 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   mkdirSync(dirname(layout.launcherPath), { recursive: true });
   mkdirSync(dirname(layout.desktopPath), { recursive: true });
 
+  // Staged first, so its report lists the app's own files and never the executable beside them.
+  stageAppPayload(dirname(layout.binPath), { ...opts, version }, { os: 'linux', outRoot });
   await compileApp(opts.entry, layout.binPath, [`--target=bun-linux-${arch}`]);
   chmodSync(layout.binPath, 0o755);
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);
-  stageAppPayload(dirname(layout.binPath), { ...opts, version }, { os: 'linux', outRoot });
 
   writeFileSync(
     layout.desktopPath,

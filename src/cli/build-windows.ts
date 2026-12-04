@@ -183,10 +183,10 @@ export const buildWindowsApp = async (
     hideConsole: true,
     ...(opts.icon !== undefined ? { icon: opts.icon } : {}),
   };
-  await compileWindowsBinary(opts.entry, layout.exePath, meta);
-
   const version = opts.version ?? BUNMASKA_VERSION;
+  // Staged first, so its report lists the app's own files and never the exe beside them.
   stageAppPayload(layout.appDir, { ...opts, version }, { os: 'windows', outRoot });
+  await compileWindowsBinary(opts.entry, layout.exePath, meta);
 
   writeFileSync(layout.engineIdPath, `${engineId}\n`);
 
