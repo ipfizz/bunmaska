@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildHdiutilArgs } from '../../../src/cli/mac-dmg';
+import { buildHdiutilArgs, dmgSizeMb } from '../../../src/cli/mac-dmg';
 import { buildIconutilArgs, buildSipsArgs, iconsetSpec } from '../../../src/cli/mac-icon';
 
 describe('iconsetSpec', () => {
@@ -50,19 +50,28 @@ describe('buildHdiutilArgs', () => {
     volName: 'My App',
     srcFolder: '/tmp/stage',
     outDmg: '/tmp/out/My App.dmg',
+    sizeMb: 123,
   });
 
-  test('builds a compressed UDZO create argv with the volume name and paths', () => {
+  test('builds a compressed UDZO create argv with the volume name, paths and size', () => {
     expect(args).toEqual([
       'create',
       '-volname',
       'My App',
       '-srcfolder',
       '/tmp/stage',
+      '-size',
+      '123m',
       '-ov',
       '-format',
       'UDZO',
       '/tmp/out/My App.dmg',
     ]);
   });
+});
+
+test("dmgSizeMb leaves headroom over the staged bytes, where hdiutil's own estimate fell short", () => {
+  const appBytes = 89_160_066; // a Bun 1.4.5 app binary, which failed under hdiutil's estimate
+  expect(dmgSizeMb(appBytes) * 2 ** 20).toBeGreaterThan(appBytes * 1.2);
+  expect(dmgSizeMb(0)).toBeGreaterThan(0);
 });
