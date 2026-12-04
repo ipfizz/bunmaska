@@ -101,6 +101,6 @@ export {
   setLogLevel,
   setLogSink,
 } from '../common/logger';
-export { currentPlatform, isSupported, mapPlatform, type Platform } from '../common/platform';
+export { currentPlatform, isSupported, type Platform } from '../common/platform';
 export { BUNMASKA_VERSION } from '../common/version';
 export type { Rect, Rect as Rectangle } from './platform/native';
