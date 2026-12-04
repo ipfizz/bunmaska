@@ -49,11 +49,12 @@ export const LEGS: Readonly<Record<string, Leg>> = {
     timeoutMs: 120000,
   },
   // CI's blink job: the API-level e2e suites on the Blink engine BUNMASKA_TEST_ENGINE_ID pins
-  // (cocoa-frameless-window's drag test needs CI=true: it takes the foreground).
+  // (cocoa-frameless-window's drag test needs CI=true: it takes the foreground). Not protocol-e2e:
+  // Blink serves no protocol.handle scheme until D048's phase 2.
   'macos-blink': {
-    minPass: 32,
+    minPass: 28,
     maxSkip: 0,
-    minFiles: 12,
+    minFiles: 11,
     paths: [
       'navigation-e2e',
       'window-open-e2e',
@@ -65,7 +66,6 @@ export const LEGS: Readonly<Record<string, Leg>> = {
       'isolation-e2e',
       'split-eval-e2e',
       'electron-preload-e2e',
-      'protocol-e2e',
       'cocoa-frameless-window',
     ].map((suite) => `tests/integration/macos/${suite}.test.ts`),
     timeoutMs: 60000,
