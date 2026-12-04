@@ -1,6 +1,8 @@
 import type { Pointer } from 'bun:ffi';
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { type LogRecord, resetLogger, setLogSink } from '../../../../../src/common/logger';
+import { IPC_HANDLER_NAME } from '../../../../../src/common/wire-names';
+import { DOM_READY_HANDLER_NAME } from '../../../../../src/main/platform/dom-ready';
 import type { NativeProtocol, NativeWindow } from '../../../../../src/main/platform/native';
 import { WindowsWebContents } from '../../../../../src/main/platform/windows/windows-web-contents';
 import { WindowsWebView } from '../../../../../src/main/platform/windows/windows-webkit-view';
@@ -90,6 +92,25 @@ describe('WindowsWebContents', () => {
     }
     exec?.onMessage(JSON.stringify({ execId, outcome: '{"v":2}' }));
     expect(await pending).toBe(2);
+  });
+
+  test("a send before the page's bridge runs is held until the page's first message", () => {
+    const { contents, options, evaluated } = createContents();
+    const ipc = options.messageHandlers.find((handler) => handler.name === IPC_HANDLER_NAME);
+    contents.sendEnvelopeToRenderer('{"kind":"send","channel":"early","args":[]}');
+    expect(evaluated.filter((code) => code.includes('early'))).toHaveLength(0);
+    ipc?.onMessage('{"kind":"send","channel":"hello","args":[]}');
+    contents.sendEnvelopeToRenderer('{"kind":"send","channel":"later","args":[]}');
+    const sent = evaluated.flatMap((code) => ['early', 'later'].filter((ch) => code.includes(ch)));
+    expect(sent).toEqual(['early', 'later']);
+  });
+
+  test('a held send goes out when the page reports dom-ready', () => {
+    const { contents, options, evaluated } = createContents();
+    const domReady = options.messageHandlers.find((h) => h.name === DOM_READY_HANDLER_NAME);
+    contents.sendEnvelopeToRenderer('{"kind":"send","channel":"early","args":[]}');
+    domReady?.onMessage('');
+    expect(evaluated.filter((code) => code.includes('early'))).toHaveLength(1);
   });
 
   test('only a frameless window gets the title-bar controls, as Electron ignores them framed', () => {
