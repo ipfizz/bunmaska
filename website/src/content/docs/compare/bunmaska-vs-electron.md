@@ -21,7 +21,7 @@ The short version: on maturity, ecosystem, and depth-of-Windows, Electron wins -
 | Runtime deps | several | **zero** |
 | Platforms | Win / macOS / Linux | **Win (x64) / macOS / Linux** |
 | API | the original | **drop-in, ~70-80% parity** |
-| Maturity | 10+ years, runs everything | **alpha** |
+| Maturity | 10+ years, runs everything | **beta** |
 
 ## Where Electron still wins (yes, really)
 

@@ -16,7 +16,7 @@
 
 <p align="center">
   <strong>Same APIs. 23MB downloads. Zero native builds.</strong><br>
-  <sub>No bundled Chromium. Native modules that are just <code>.ts</code> files. It's alpha, and it says so.</sub>
+  <sub>No bundled Chromium. Native modules that are just <code>.ts</code> files. It's pre-1.0, and it says so.</sub>
 </p>
 
 <p align="center">
@@ -112,13 +112,13 @@ Two things that aren't "Electron but smaller" - they're structurally different.
 
 ## FAQ
 
-**Is this production-ready?** No. It says alpha for a reason. If you're already running this in production, we admire your courage and decline all responsibility. If you're a large company doing an evaluation, please read the word "alpha" three more times before proceeding.
+**Is this production-ready?** No. It's pre-1.0 for a reason. If you're already running this in production, we admire your courage and decline all responsibility. If you're a large company doing an evaluation, please read the version number three more times before proceeding.
 
 **Why not just Electron?** No bundled Chromium - so your apps are small, and the OS patches the browser engine for you while you sleep. Plus native modules with no build step. If you need the last slice of the API or battle-tested stability *today*, use Electron and check back.
 
 **Does it really have no Chromium?** Your app ships none. Everything renders on WebKit - the system framework on macOS and Linux, a from-source WinCairo build on Windows, never WebView2. The one Chromium in the project is opt-in: an experimental [Blink engine](https://bunmaska.org/docs/concepts/engine) on macOS, for development, which lives in the engine store and never ships inside an app.
 
-**What breaks?** It's alpha, so: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure at 2 a.m.), and a few APIs differ per platform. We publish exactly which on the [parity matrix](https://bunmaska.org/docs/migrating/parity) - no fantasy, no vapor.
+**What breaks?** It's pre-1.0, so: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure at 2 a.m.), and a few APIs differ per platform. We publish exactly which on the [parity matrix](https://bunmaska.org/docs/migrating/parity) - no fantasy, no vapor.
 
 **Is it single-process?** Partly. Your main process and the native UI share one cooperatively-pumped Bun process, and WebKit runs your pages in its own web process, so a crashing page doesn't take the app down. There's no Chromium-style process model to tune, and we're upfront about what that costs on the [trade-offs page](https://bunmaska.org/docs/compare/bunmaska-vs-electron).
 

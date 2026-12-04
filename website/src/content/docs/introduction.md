@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: "Electron minus Chromium, powered by Bun and WebKit. Same app, BrowserWindow and ipcMain APIs, 23 MB downloads, zero native builds. Alpha."
+description: "Electron minus Chromium, powered by Bun and WebKit. Same app, BrowserWindow and ipcMain APIs, 23 MB downloads, zero native builds. Beta."
 seoTitle: "Introduction - a drop-in Electron replacement on Bun"
 order: 1
 ---
@@ -25,9 +25,9 @@ The result is an app that downloads in **~16-23 MB** instead of 150 MB+, and a n
 
 ## Status
 
-It's **alpha**. It genuinely works on **macOS, Linux, and Windows** today - real windows, WebKit rendering on all three (system framework on macOS/Linux, a from-source WinCairo build on Windows), Electron-style IPC (with context isolation on macOS and Linux), menus, tray, dialogs, clipboard (incl. images), `nativeImage`, `safeStorage`, `powerMonitor`, and a CLI that packages real `.app`/`.deb`/`.exe` distributables (plus `.dmg` with a flag). A few APIs differ per platform - `printToPDF` and `capturePage` are macOS + Linux, and those two plus custom `protocol://` are engine-blocked on Windows - and the [parity matrix](/docs/migrating/parity) is honest about every cell. Some method-level corners are still being filled in.
+It's **beta**. It genuinely works on **macOS, Linux, and Windows** today, and real Electron apps run after a [dependency swap](/docs/migrating-from-electron) - real windows, WebKit rendering on all three (system framework on macOS/Linux, a from-source WinCairo build on Windows), Electron-style IPC (with context isolation on macOS and Linux), menus, tray, dialogs, clipboard (incl. images), `nativeImage`, `safeStorage`, `powerMonitor`, and a CLI that packages real `.app`/`.deb`/`.exe` distributables (plus `.dmg` with a flag). A few APIs differ per platform - `printToPDF` and `capturePage` are macOS + Linux, and those two plus custom `protocol://` are engine-blocked on Windows - and the [parity matrix](/docs/migrating/parity) is honest about every cell. Some method-level corners are still being filled in.
 
-If you're evaluating it for production, read the word "alpha" one more time, then keep reading anyway.
+If you're evaluating it for production, read the word "beta" one more time, then keep reading anyway.
 
 ## Where to go next
 

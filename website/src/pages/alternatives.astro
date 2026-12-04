@@ -7,7 +7,7 @@ import { faq, faqPageJsonLd } from "../faq";
 
 const title = "Electron alternatives in 2026: lightweight, without Chromium";
 const description =
-  "bunmaska is an Electron alternative built on Bun and system WebKit - no bundled Chromium, no CVE re-ship treadmill, a drop-in API. Honest alpha status inside.";
+  "bunmaska is an Electron alternative built on Bun and system WebKit - no bundled Chromium, no CVE re-ship treadmill, a drop-in API. Honest beta status inside.";
 ---
 
 <Base title={title} description={description} jsonLd={faqPageJsonLd()}>
@@ -37,8 +37,8 @@ const description =
       <p>
         The API. You keep writing against <code>app</code>, <code>BrowserWindow</code>,
         <code>ipcMain</code>, <code>ipcRenderer</code>, <code>Menu</code>, <code>dialog</code>,
-        <code>clipboard</code>, and <code>webContents</code> - so migrating an existing app is
-        mostly changing an import. See the
+        <code>clipboard</code>, and <code>webContents</code> - so most existing apps migrate
+        by aliasing the <code>electron</code> package to bunmaska. See the
         <a href="/docs/migrating-from-electron">migration guide</a> and the exact
         <a href="/docs/migrating/parity">API parity matrix</a>.
       </p>
@@ -82,7 +82,7 @@ const description =
 
       <h2>The honest part</h2>
       <p>
-        It's alpha. It runs on macOS, Linux, and Windows (x64), it covers most of the Electron
+        It's beta. It runs on macOS, Linux, and Windows (x64), it covers most of the Electron
         surface real apps use, and its pages never get Node. We
         publish exactly what works, per platform, on the
         <a href="/docs/migrating/parity">parity matrix</a> - no vapor. If you need the last

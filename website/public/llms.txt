@@ -3,7 +3,7 @@
 > Electron minus Chromium, powered by Bun and WebKit. Same APIs, ~23 MB
 > downloads, zero native builds: native modules are just `.ts` files (no
 > node-gyp). Pure `bun:ffi`, no prebuilt native binaries, zero runtime deps.
-> Alpha, open source (MIT). Runs on macOS, Linux, and Windows (x64).
+> Beta, open source (MIT). Runs on macOS, Linux, and Windows (x64).
 > Package: https://www.npmjs.com/package/bunmaska - Source: https://github.com/ipfizz/bunmaska
 
 bunmaska keeps the Electron API surface (`app`, `BrowserWindow`, `ipcMain`,
