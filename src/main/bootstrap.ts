@@ -5,6 +5,7 @@ import { BunmaskaError } from '../common/errors';
 import { bunVersionProblem, ELECTRON_COMPAT_VERSION } from '../common/version';
 import { app } from './api/app';
 import { electronArgv } from './api/app-environment';
+import { installProcessInfo } from './api/process-info';
 import { markAppReady, setAppShutdownHook, setAppStartHook } from './api/app-lifecycle';
 import { dialog } from './api/dialog';
 import { installDefaultApplicationMenu } from './api/menu';
@@ -120,6 +121,7 @@ export const applyElectronProcess = (
 ): void => {
   proc.type = 'browser';
   proc.versions['electron'] = ELECTRON_COMPAT_VERSION;
+  installProcessInfo(proc as unknown as Record<string, unknown>);
   proc.resourcesPath = appPath;
   if (!isPackaged) {
     proc.defaultApp = true;
