@@ -11,8 +11,10 @@ The short version: on maturity, ecosystem, and depth-of-Windows, Electron wins -
 
 | | Electron | Bunmaska |
 | --- | --- | --- |
-| Download size | 150 MB+ | **~16-23 MB** |
-| Installed size | ~220 MB | **~60 MB** |
+| Download size | 115 MB zip, 125 MB dmg | **38 MB zip, 43 MB dmg** |
+| Installed size | 253 MB | **85 MB** |
+| Memory, idle with one window | 82 MB | 78 MB |
+| Startup to the first page (warm) | **0.27 s** | 0.42 s |
 | Rendering engine | bundled Chromium (every app, again) | **system WebKit** by default, pinnable via the engine store (from-source WinCairo on Windows) |
 | Runtime | Node + V8 | **Bun + JavaScriptCore** |
 | Process model | multi-process (sandboxed renderers) | **one cooperatively-pumped main process**, pages in WebKit's web process |
@@ -32,10 +34,20 @@ The short version: on maturity, ecosystem, and depth-of-Windows, Electron wins -
 
 ## Where Bunmaska wins
 
-- **Size & updates.** ~3× smaller installed, ~7-10× smaller to download, tiny updates, and no Chromium-CVE re-ship treadmill.
+- **Size & updates.** About 3× smaller to install and to download, updates a third the size, and no Chromium-CVE re-ship treadmill.
 - **Buildless native modules.** The `node-gyp` / `electron-rebuild` treadmill simply doesn't exist. See [Native Modules](/docs/native-modules/overview).
 - **Supply chain.** Zero runtime deps, no prebuilt native binaries, no postinstall scripts. Your SBOM is "Bun + your code."
 
 ## So which should you use?
 
-If you need Windows ARM64, the full API surface, or battle-tested stability **today** - use Electron, and check back on Bunmaska later. If you're shipping a focused app for macOS, Linux, or Windows x64 and you care that it's small, fast, and doesn't drag a browser engine and a compiler toolchain along for the ride - that's exactly what Bunmaska is for.
+If you need Windows ARM64, the full API surface, or battle-tested stability **today** - use Electron, and check back on Bunmaska later. If you're shipping a focused app for macOS, Linux, or Windows x64 and you care that it's small and doesn't drag a browser engine and a compiler toolchain along for the ride - that's exactly what Bunmaska is for.
+
+## How we measured
+
+Measured on 2026-12-03 on an Apple M5 MacBook (16 GB, macOS 26.4) with the same app on both sides: Electron's own [minimal-repro](https://github.com/electron/minimal-repro), one 800x600 window with a preload. Bunmaska ran the beta on Bun 1.4.5 and the system WebKit, built with `bunmaska build --dmg`. Electron 45.6.1 came from npm, packaged the way Electron Forge does it: `Electron.app` with the app in `Resources/app`.
+
+- **Size:** `du` of the `.app`; the zip from `ditto -c -k`, the disk image from `hdiutil create -format UDZO`. Nearly all of Bunmaska's 85 MB is the Bun runtime.
+- **Memory:** the summed `footprint` (the figure Activity Monitor shows) of every process the app runs, after 10 seconds idle: Bunmaska's app plus the three WebKit services it starts, Electron's main process plus its three helpers.
+- **Startup:** from the shell launching the binary to the window's first `did-finish-load`, the median of five warm launches. A first launch after copying the app took 0.57 s for Bunmaska and 1.9 s for Electron.
+
+These are macOS arm64 numbers for a tiny app. A Linux build also uses the system's WebKit (WebKitGTK), so it too carries only the Bun runtime; a Windows build embeds its WebKit engine, so it is larger. We have not measured those two yet.

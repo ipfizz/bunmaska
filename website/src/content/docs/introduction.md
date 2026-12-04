@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: "Electron minus Chromium, powered by Bun and WebKit. Same app, BrowserWindow and ipcMain APIs, 23 MB downloads, zero native builds. Beta."
+description: "Electron minus Chromium, powered by Bun and WebKit. Same app, BrowserWindow and ipcMain APIs, a third of Electron's size, zero native builds. Beta."
 seoTitle: "Introduction - a drop-in Electron replacement on Bun"
 order: 1
 ---
@@ -15,7 +15,7 @@ You already know how to use Bunmaska, because it looks exactly like Electron. Yo
 - **Renderer:** the system WebKit (`WKWebView` on macOS, WebKitGTK on Linux) - **not** a second copy of Chromium bundled into every app.
 - **Native code:** no build step. The whole framework is TypeScript calling the operating system through `bun:ffi`: no prebuilt native binaries, zero runtime dependencies.
 
-The result is an app that downloads in **~16-23 MB** instead of 150 MB+, and a native-module story that doesn't involve `node-gyp` ever again.
+The result is an app that downloads in **about 40 MB** instead of Electron's 115 MB, and a native-module story that doesn't involve `node-gyp` ever again.
 
 ## The three things that matter
 

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <strong>Same APIs. 23MB downloads. Zero native builds.</strong><br>
+  <strong>Same APIs. A third of Electron's size. Zero native builds.</strong><br>
   <sub>No bundled Chromium. Native modules that are just <code>.ts</code> files. It's pre-1.0, and it says so.</sub>
 </p>
 
@@ -59,7 +59,7 @@ For an app that follows Electron's security defaults (sandboxed preloads, contex
 
 Most "lighter Electron" projects are just better at gzipping. Anyone can gzip a binary. Bunmaska does something structurally different:
 
-1. **The runtime is Bun**, not Node - millisecond startup, TypeScript runs natively, no transpile step.
+1. **The runtime is Bun**, not Node - TypeScript runs natively, no transpile step.
 2. **The renderer is the system's WebKit** - `WKWebView` on macOS, WebKitGTK on Linux - not a second browser bundled into every app.
 3. **The bridge is pure `bun:ffi`** - no native build step, no prebuilt binaries, zero runtime dependencies, no postinstall. Dozens of system libraries wired from TypeScript, with no compiler to install.
 4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly aliasing one package.

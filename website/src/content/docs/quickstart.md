@@ -20,7 +20,7 @@ bun install
 bun run dev
 ```
 
-A real native window opens, rendered by the system WebKit. No 150 MB of Chromium in sight. Edit a file and it reloads.
+A real native window opens, rendered by the system WebKit. No bundled Chromium in sight. Edit a file and it reloads.
 
 ## The smallest real app
 

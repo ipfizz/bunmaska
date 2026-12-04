@@ -11,7 +11,7 @@ Everyone's "lighter Electron" pitch is "we made the binary smaller." Cute. Anyon
 
 Your main process runs on [Bun](https://bun.sh), not Node - and that's not a detail:
 
-- **Millisecond startup.** Bun boots several times faster than Node, and JavaScriptCore (the engine behind Safari) is tuned for exactly that - fast start, lean memory. Your app window appears before Electron has finished unpacking itself.
+- **Startup on par, not a miracle.** A one-window app shows its first page in about 0.4 s warm on an M5 Mac, against Electron 45's 0.3 s, with about the same memory. The win is size, below. [How we measured](/docs/compare/bunmaska-vs-electron#how-we-measured).
 - **TypeScript is the native language.** `bunmaska run src/main.ts` executes your TS directly - no transpile step, no build config, no `ts-node` tax.
 - **The toolchain collapses to one binary.** Package manager, bundler, test runner and `bun build --compile` all ship inside Bun - it's how the CLI packages your whole app into a single executable with no electron-builder in sight.
 - **`bun:ffi` is the moat-maker.** The same FFI that makes native modules buildless (next section) is a first-class, JIT-optimized part of the runtime - not an addon system bolted on later.
@@ -35,14 +35,14 @@ Electron has one engine story: a private Chromium in every app, re-shipped with 
 
 On macOS and Linux, the result is the whole point: **your app update is your code, not a browser.**
 
-- **~3× smaller installed** and **~7-10× smaller to download** than the Electron equivalent.
-- Updates are tiny - there's no 150 MB Chromium to re-ship every release.
+- **About 3× smaller** than the same app on Electron: 85 MB against 253 MB installed, about 40 MB against 115 MB to download.
+- Updates are a third the size: there's no Chromium to re-ship every release.
 - On macOS and Linux, engine security updates arrive with the OS or the engine store - never as a rebuild of your app.
 
 | | Electron | Bunmaska |
 | --- | --- | --- |
-| Download | 150 MB+ | **~16-23 MB** |
-| Installed | ~220 MB | **~60 MB** |
+| Download | ~115 MB | **~40 MB** |
+| Installed | ~253 MB | **~85 MB** |
 | Runtime deps | several | **zero** |
 | Prebuilt native binaries | a lot | **none** |
 
