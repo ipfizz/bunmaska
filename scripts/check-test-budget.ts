@@ -10,6 +10,8 @@ type Leg = {
   readonly maxSkip: number;
   readonly paths?: readonly string[];
   readonly timeoutMs?: number;
+  /** Each path in a `bun test` of its own: CEF initializes once per process (D048). */
+  readonly processPerPath?: boolean;
 };
 
 type Counts = { readonly pass: number; readonly skip: number; readonly fail: number };
@@ -39,6 +41,26 @@ export const LEGS: Readonly<Record<string, Leg>> = {
       'tests/integration/macos/cli-build-windows-cross.test.ts',
     ],
     timeoutMs: 120000,
+  },
+  // CI's blink job: the API-level e2e suites on the Blink engine BUNMASKA_TEST_ENGINE_ID pins.
+  'macos-blink': {
+    minPass: 31,
+    maxSkip: 0,
+    paths: [
+      'navigation-e2e',
+      'window-open-e2e',
+      'ipc-e2e',
+      'context-bridge-e2e',
+      'execute-javascript-e2e',
+      'file-url-e2e',
+      'preload-e2e',
+      'isolation-e2e',
+      'split-eval-e2e',
+      'electron-preload-e2e',
+      'protocol-e2e',
+    ].map((suite) => `tests/integration/macos/${suite}.test.ts`),
+    timeoutMs: 60000,
+    processPerPath: true,
   },
 };
 
@@ -80,10 +102,12 @@ export const budgetProblems = (leg: Leg, counts: Counts, exitCode: number | null
   return problems;
 };
 
-/** Runs one leg's tests, streaming their output, and reports what breaks its budget. */
-const runLeg = async (name: string, leg: Leg): Promise<string[]> => {
-  const timeout = String(leg.timeoutMs ?? 30000);
-  const proc = Bun.spawn([process.execPath, 'test', '--timeout', timeout, ...(leg.paths ?? [])], {
+/** One `bun test` run, its output streamed through, and the summary it ended with. */
+const runTests = async (
+  timeout: string,
+  paths: readonly string[],
+): Promise<{ counts: Counts; exitCode: number | null }> => {
+  const proc = Bun.spawn([process.execPath, 'test', '--timeout', timeout, ...paths], {
     stdout: 'inherit',
     stderr: 'pipe',
   });
@@ -95,7 +119,24 @@ const runLeg = async (name: string, leg: Leg): Promise<string[]> => {
     stderr += decoder.decode(chunk, { stream: true });
   }
   const exitCode = await proc.exited;
-  const counts = parseCounts(stderr);
+  return { counts: parseCounts(stderr), exitCode };
+};
+
+/** Runs one leg's tests and reports what breaks its budget. */
+const runLeg = async (name: string, leg: Leg): Promise<string[]> => {
+  const timeout = String(leg.timeoutMs ?? 30000);
+  const paths = leg.paths ?? [];
+  let counts: Counts = { pass: 0, skip: 0, fail: 0 };
+  let exitCode: number | null = 0;
+  for (const batch of leg.processPerPath === true ? paths.map((path) => [path]) : [paths]) {
+    const run = await runTests(timeout, batch);
+    counts = {
+      pass: counts.pass + run.counts.pass,
+      skip: counts.skip + run.counts.skip,
+      fail: counts.fail + run.counts.fail,
+    };
+    exitCode = exitCode === 0 ? run.exitCode : exitCode;
+  }
   process.stdout.write(
     `\ntest budget [${name}]: pass=${counts.pass} skip=${counts.skip} fail=${counts.fail} ` +
       `(min pass ${leg.minPass}, max skip ${leg.maxSkip})\n`,
