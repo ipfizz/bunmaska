@@ -174,3 +174,11 @@ jobs:
         env:
           BUNMASKA_ENGINES_PATH: ${{ runner.temp }}\engines
         run: bun scripts/e2e.ts --engine ${{ env.WINDOWS_ENGINE_ID }}
+
+      # Only this job cross-compiles: a cross target downloads that OS's Bun runtime.
+      - name: Cross-compile Linux and Windows apps from macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        env:
+          BUNMASKA_TEST_CROSS_BUILD: "1"
+        run: bun scripts/check-test-budget.ts macos-cross

@@ -13,6 +13,11 @@ const peSubsystem = (exe: Uint8Array): number => {
   return view.getUint16(peOffset + 24 + 68, true);
 };
 
+// A cross-compile downloads Bun's Windows runtime, so only CI's e2e job runs it
+// (BUNMASKA_TEST_CROSS_BUILD=1) and an offline validate never needs it.
+const crossBuilds =
+  currentPlatform() === 'macos' && process.env['BUNMASKA_TEST_CROSS_BUILD'] === '1';
+
 describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
   const workDir = mkdtempSync(join(tmpdir(), 'bunmaska-cli-build-windows-cross-'));
   /** Stands in for a WinCairo engine: the build checks only for WebKit2.dll. */
@@ -27,7 +32,7 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  test.skipIf(currentPlatform() !== 'macos')(
+  test.skipIf(!crossBuilds)(
     'produces a GUI-subsystem .exe and its zip, replacing an earlier build',
     async () => {
       const entry = join(workDir, 'entry.ts');
@@ -51,7 +56,7 @@ describe('buildWindowsApp cross-compiled from macOS (integration)', () => {
     120000,
   );
 
-  test.skipIf(currentPlatform() !== 'macos')(
+  test.skipIf(!crossBuilds)(
     'a Windows build after a Linux one into the same --out ships no Linux file',
     async () => {
       const entry = join(workDir, 'shared.ts');

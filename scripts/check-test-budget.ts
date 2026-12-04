@@ -16,11 +16,11 @@ type Counts = { readonly pass: number; readonly skip: number; readonly fail: num
 
 /**
  * Host legs by `os.platform()`: the full suite on darwin and linux; on Windows the unit tier and its
- * own integration suites on the hosted engine (the rest is not path-portable).
+ * own integration suites on the hosted engine (the rest is not path-portable). Then CI-only legs.
  * ponytail: counts only; a per-OS file floor would catch a few files vanishing in the headroom.
  */
 export const LEGS: Readonly<Record<string, Leg>> = {
-  darwin: { minPass: 1733, maxSkip: 194 },
+  darwin: { minPass: 1733, maxSkip: 205 }, // skips the suites macos-cross runs
   linux: { minPass: 1572, maxSkip: 231 },
   'windows-unit': { minPass: 2120, maxSkip: 32, paths: ['tests/unit'] },
   // Without BUNMASKA_TEST_ENGINE_ID naming an installed engine, the engine suites skip past maxSkip.
@@ -29,6 +29,16 @@ export const LEGS: Readonly<Record<string, Leg>> = {
     maxSkip: 3,
     paths: ['tests/integration/windows', 'tests/integration/single-instance-backend.test.ts'],
     timeoutMs: 60000,
+  },
+  // CI's e2e job: the builds that download another OS's Bun runtime (BUNMASKA_TEST_CROSS_BUILD=1).
+  'macos-cross': {
+    minPass: 10,
+    maxSkip: 0,
+    paths: [
+      'tests/integration/cli-build-linux.test.ts',
+      'tests/integration/macos/cli-build-windows-cross.test.ts',
+    ],
+    timeoutMs: 120000,
   },
 };
 
