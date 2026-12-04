@@ -42,9 +42,10 @@ export const LEGS: Readonly<Record<string, Leg>> = {
     ],
     timeoutMs: 120000,
   },
-  // CI's blink job: the API-level e2e suites on the Blink engine BUNMASKA_TEST_ENGINE_ID pins.
+  // CI's blink job: the API-level e2e suites on the Blink engine BUNMASKA_TEST_ENGINE_ID pins
+  // (cocoa-frameless-window's drag test needs CI=true: it takes the foreground).
   'macos-blink': {
-    minPass: 31,
+    minPass: 32,
     maxSkip: 0,
     paths: [
       'navigation-e2e',
@@ -58,6 +59,7 @@ export const LEGS: Readonly<Record<string, Leg>> = {
       'split-eval-e2e',
       'electron-preload-e2e',
       'protocol-e2e',
+      'cocoa-frameless-window',
     ].map((suite) => `tests/integration/macos/${suite}.test.ts`),
     timeoutMs: 60000,
     processPerPath: true,
