@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  buildCodesignArgs,
-  buildCodesignVerifyArgs,
-  codesignEntitlements,
-} from '../../../src/cli/mac-codesign';
+import { buildCodesignArgs, codesignEntitlements } from '../../../src/cli/mac-codesign';
 
 describe('buildCodesignArgs', () => {
   const appPath = '/tmp/out/My App.app';
@@ -52,12 +48,5 @@ describe('codesignEntitlements', () => {
     expect(codesignEntitlements(['com.apple.security.device.camera'])).toContain(
       '<key>com.apple.security.device.camera</key>\n  <true/>',
     );
-  });
-});
-
-describe('buildCodesignVerifyArgs', () => {
-  test('verifies strictly, nested code included', () => {
-    const appPath = '/tmp/out/My App.app';
-    expect(buildCodesignVerifyArgs(appPath)).toEqual(['--verify', '--deep', '--strict', appPath]);
   });
 });

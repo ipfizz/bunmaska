@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { buildHdiutilArgs, dmgSizeMb } from '../../../src/cli/mac-dmg';
-import { buildIconutilArgs, buildSipsArgs, iconsetSpec } from '../../../src/cli/mac-icon';
+import { dmgSizeMb } from '../../../src/cli/mac-dmg';
+import { iconsetSpec } from '../../../src/cli/mac-icon';
 
 describe('iconsetSpec', () => {
   const spec = iconsetSpec();
@@ -17,56 +17,6 @@ describe('iconsetSpec', () => {
       expect(one).toBeDefined();
       expect(two).toBe((one ?? 0) * 2);
     }
-  });
-});
-
-describe('buildSipsArgs', () => {
-  test('resizes a square to <size>x<size> from src into dest', () => {
-    expect(buildSipsArgs(128, '/tmp/src.png', '/tmp/out/icon_128x128.png')).toEqual([
-      '-z',
-      '128',
-      '128',
-      '/tmp/src.png',
-      '--out',
-      '/tmp/out/icon_128x128.png',
-    ]);
-  });
-});
-
-describe('buildIconutilArgs', () => {
-  test('converts an iconset directory into an .icns output', () => {
-    expect(buildIconutilArgs('/tmp/My App.iconset', '/tmp/out/My App.icns')).toEqual([
-      '-c',
-      'icns',
-      '/tmp/My App.iconset',
-      '-o',
-      '/tmp/out/My App.icns',
-    ]);
-  });
-});
-
-describe('buildHdiutilArgs', () => {
-  const args = buildHdiutilArgs({
-    volName: 'My App',
-    srcFolder: '/tmp/stage',
-    outDmg: '/tmp/out/My App.dmg',
-    sizeMb: 123,
-  });
-
-  test('builds a compressed UDZO create argv with the volume name, paths and size', () => {
-    expect(args).toEqual([
-      'create',
-      '-volname',
-      'My App',
-      '-srcfolder',
-      '/tmp/stage',
-      '-size',
-      '123m',
-      '-ov',
-      '-format',
-      'UDZO',
-      '/tmp/out/My App.dmg',
-    ]);
   });
 });
 

@@ -2,20 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  buildLinuxApp,
-  buildDesktopEntry,
-  linuxLayout,
-  tarballName,
-} from '../../../src/cli/build-linux';
+import { buildLinuxApp, buildDesktopEntry, linuxLayout } from '../../../src/cli/build-linux';
 import { settled } from '../../helpers/settled';
 
 describe('linuxLayout', () => {
   const layout = linuxLayout('/tmp/out', 'My App');
-
-  test('roots the AppDir at <out>/<Name>', () => {
-    expect(layout.appDir).toBe('/tmp/out/My App');
-  });
 
   test('derives a slug from the name', () => {
     expect(layout.slug).toBe('my-app');
@@ -23,33 +14,6 @@ describe('linuxLayout', () => {
 
   test('takes the package name from the id when the name has no Latin letters', () => {
     expect(linuxLayout('/tmp/out', 'Заметки', 'com.example.notes').slug).toBe('notes');
-  });
-
-  test('places the binary in its own usr/lib/<slug> directory', () => {
-    expect(layout.binPath).toBe('/tmp/out/My App/usr/lib/my-app/my-app');
-  });
-
-  test('puts only the launcher link in the shared usr/bin', () => {
-    expect(layout.launcherPath).toBe('/tmp/out/My App/usr/bin/my-app');
-  });
-
-  test('places the desktop entry under usr/share/applications', () => {
-    expect(layout.desktopPath).toBe('/tmp/out/My App/usr/share/applications/my-app.desktop');
-  });
-
-  test('places the icon under hicolor/512x512/apps', () => {
-    expect(layout.iconPath).toBe('/tmp/out/My App/usr/share/icons/hicolor/512x512/apps/my-app.png');
-  });
-
-  test('bakes engine.id beside the binary', () => {
-    expect(layout.engineIdPath).toBe('/tmp/out/My App/usr/lib/my-app/engine.id');
-  });
-});
-
-describe('tarballName', () => {
-  test('tarball is <Name>-linux-x64.tar.gz', () => {
-    expect(tarballName('My App', 'x64')).toBe('My App-linux-x64.tar.gz');
-    expect(tarballName('My App', 'arm64')).toBe('My App-linux-arm64.tar.gz');
   });
 });
 

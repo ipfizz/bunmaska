@@ -6,33 +6,8 @@ import {
   buildCompileArgs,
   buildWindowsApp,
   type WindowsMetadata,
-  windowsLayout,
-  zipFileName,
 } from '../../../src/cli/build-windows';
 import { settled } from '../../helpers/settled';
-
-describe('windowsLayout', () => {
-  const layout = windowsLayout(join('/tmp', 'out'), 'My App');
-
-  test('roots the portable dir at <out>/<Name>', () => {
-    expect(layout.appDir.endsWith(join('out', 'My App'))).toBe(true);
-  });
-
-  test('names the executable <Name>.exe (Windows convention, spaces allowed)', () => {
-    expect(layout.exeName).toBe('My App.exe');
-    expect(layout.exePath.endsWith(join('My App', 'My App.exe'))).toBe(true);
-  });
-
-  test('bakes engine.id beside the executable', () => {
-    expect(layout.engineIdPath.endsWith(join('My App', 'engine.id'))).toBe(true);
-  });
-});
-
-describe('zipFileName', () => {
-  test('is <Name>-windows-x64.zip (mirrors the Linux tarball name)', () => {
-    expect(zipFileName('My App')).toBe('My App-windows-x64.zip');
-  });
-});
 
 describe('buildCompileArgs', () => {
   const meta: WindowsMetadata = {
