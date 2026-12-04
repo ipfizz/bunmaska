@@ -32,13 +32,18 @@
 
 ## Before / after
 
-Change your imports. Keep your app.
+Alias the package. Keep your app.
+
+```jsonc
+// package.json
+"dependencies": {
+  "electron": "npm:bunmaska"   // was: "electron": "^45.0.0"
+}
+```
+
+Your `import { app, BrowserWindow } from 'electron'` and `require('electron')` now get Bunmaska, preloads included, and `bunmaska .` starts the app. Or change the imports yourself:
 
 ```ts
-// Before - Electron
-import { app, BrowserWindow } from 'electron';
-
-// After - bunmaska
 import { app, BrowserWindow } from 'bunmaska';
 
 app.whenReady().then(() => {
@@ -47,7 +52,7 @@ app.whenReady().then(() => {
 });
 ```
 
-That's the whole migration for most apps. The difference is what you *don't* ship: no second copy of Chromium baked into every build, so your app is a fraction of the size, your users stop getting browser CVEs that have nothing to do with your code, and your update is your code - not a browser. The smaller, faster apps are a side effect, not the pitch. [We measured it, though](https://bunmaska.org/docs/why-bunmaska) - we're allergic to lying in README files.
+For an app that follows Electron's security defaults (sandboxed preloads, context isolation), that's most of the migration; the [migration guide](https://bunmaska.org/docs/migrating-from-electron) covers the rest. The difference is what you *don't* ship: no second copy of Chromium baked into every build, so your app is a fraction of the size, your users stop getting browser CVEs that have nothing to do with your code, and your update is your code - not a browser. The smaller, faster apps are a side effect, not the pitch. [We measured it, though](https://bunmaska.org/docs/why-bunmaska) - we're allergic to lying in README files.
 
 ## How it works
 
@@ -56,7 +61,7 @@ Most "lighter Electron" projects are just better at gzipping. Anyone can gzip a 
 1. **The runtime is Bun**, not Node - millisecond startup, TypeScript runs natively, no transpile step.
 2. **The renderer is the system's WebKit** - `WKWebView` on macOS, WebKitGTK on Linux - not a second browser bundled into every app.
 3. **The bridge is pure `bun:ffi`** - no native build step, no prebuilt binaries, zero runtime dependencies, no postinstall. Dozens of system libraries wired from TypeScript, with no compiler to install.
-4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly changing an import.
+4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly aliasing one package.
 5. **The engine is a choice, not a tax** - system WebKit by default, or [pin an exact build](https://bunmaska.org/docs/concepts/engine) when you need byte-for-byte consistency. No Chromium ships with your app.
 
 ## Install
