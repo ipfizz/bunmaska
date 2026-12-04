@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatch } from '../../../src/cli/index';
 import type { BuildOptions, BuildTarget, Command } from '../../../src/cli/parse-args';
+import { currentPlatform } from '../../../src/common/platform';
 import { captureStdio } from '../../helpers/capture-stdio';
 
 const originalCwd = process.cwd();
@@ -54,13 +55,7 @@ describe('dispatch refuses build options that do not apply, before building', ()
     },
   });
 
-  test.each<[string, BuildOptions, string]>([
-    ['--sign off macOS', { target: 'linux', sign: '-' }, '--sign is macOS-only'],
-    ['--notarize off macOS', { target: 'windows', notarize: true }, '--notarize is macOS-only'],
-    ['--dmg off macOS', { target: 'linux', dmg: true }, '--dmg is macOS-only'],
-    ['--embed-engine off Windows', { target: 'linux', embedEngine: 'x' }, 'Windows-only'],
-    ['engine.embed on Linux', { target: 'linux' }, 'not supported on Linux'],
-  ])('%s', async (_label, options, message) => {
+  const refuses = async (options: BuildOptions, message: string): Promise<void> => {
     inProjectWithConfig('export default { engine: { embed: true } };\n');
     const built: string[] = [];
     let code = -1;
@@ -70,14 +65,27 @@ describe('dispatch refuses build options that do not apply, before building', ()
     expect(code).toBe(1);
     expect(built).toEqual([]);
     expect(streams.err.join('')).toContain(message);
+  };
+
+  test.each<[string, BuildOptions, string]>([
+    ['--sign off macOS', { target: 'windows', sign: '-' }, '--sign is macOS-only'],
+    ['--notarize off macOS', { target: 'windows', notarize: true }, '--notarize is macOS-only'],
+    ['--dmg off macOS', { target: 'windows', dmg: true }, '--dmg is macOS-only'],
+  ])('%s', async (_label, options, message) => {
+    await refuses(options, message);
+  });
+
+  // A Windows host refuses --target linux first (BUILD_HOSTS).
+  test.skipIf(currentPlatform() === 'windows').each<[string, BuildOptions, string]>([
+    ['--embed-engine off Windows', { target: 'linux', embedEngine: 'x' }, 'Windows-only'],
+    ['engine.embed on Linux', { target: 'linux' }, 'not supported on Linux'],
+  ])('%s', async (_label, options, message) => {
+    await refuses(options, message);
   });
 });
 
 describe('dispatch refuses a target before the renderer builds', () => {
-  test.each<[BuildTarget, string]>([
-    ['linux', 'not supported on Linux'],
-    ['windows', 'engine.embed needs the pinned engine installed'],
-  ])('%s', async (target, message) => {
+  const refusesBeforeRenderer = async (target: BuildTarget, message: string): Promise<void> => {
     // A missing renderer entry would fail first if the renderer were built before the refusal.
     inProjectWithConfig(
       "export default { engine: { embed: true }, renderer: { entry: 'missing.tsx' } };\n",
@@ -88,6 +96,15 @@ describe('dispatch refuses a target before the renderer builds', () => {
     });
     expect(code).toBe(1);
     expect(streams.err.join('')).toContain(message);
+  };
+
+  // A Windows host refuses --target linux first (BUILD_HOSTS).
+  test.skipIf(currentPlatform() === 'windows')('linux', async () => {
+    await refusesBeforeRenderer('linux', 'not supported on Linux');
+  });
+
+  test('windows', async () => {
+    await refusesBeforeRenderer('windows', 'engine.embed needs the pinned engine installed');
   });
 });
 

@@ -322,7 +322,8 @@ describe('Menu role realization spec', () => {
     realizeMenu(Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]));
     expect(realized?.map((spec) => spec.accelerator)).toEqual([
       'CommandOrControl+Z',
-      'Shift+CommandOrControl+Z',
+      // Electron's redo is Ctrl+Y on Windows.
+      process.platform === 'win32' ? 'Control+Y' : 'Shift+CommandOrControl+Z',
     ]);
   });
 

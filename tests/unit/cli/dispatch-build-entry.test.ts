@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BuildLinuxAppOptions } from '../../../src/cli/build-linux';
+import type { BuildWindowsAppOptions } from '../../../src/cli/build-windows';
 import { dispatch } from '../../../src/cli/index';
 import { currentPlatform } from '../../../src/common/platform';
 import { captureStdio } from '../../helpers/capture-stdio';
@@ -21,20 +22,20 @@ describe('dispatch resolves the build entry from bunmaska.config.ts', () => {
 
   const buildWithConfig = async (
     entry: string | undefined,
-  ): Promise<{ code: number; captured: BuildLinuxAppOptions | undefined }> => {
+  ): Promise<{ code: number; captured: BuildWindowsAppOptions | undefined }> => {
     dir = mkdtempSync(join(tmpdir(), 'bunmaska-build-entry-'));
     writeFileSync(
       join(dir, 'bunmaska.config.ts'),
       "export default { name: 'Demo', entry: 'src/main.ts' };\n",
     );
     process.chdir(dir);
-    let captured: BuildLinuxAppOptions | undefined;
+    let captured: BuildWindowsAppOptions | undefined;
     const code = await dispatch(
-      { kind: 'build', ...(entry === undefined ? {} : { entry }), options: { target: 'linux' } },
+      { kind: 'build', ...(entry === undefined ? {} : { entry }), options: { target: 'windows' } },
       {
-        buildLinux: async (opts) => {
+        buildWindows: async (opts) => {
           captured = opts;
-          return { appDir: '/tmp/Demo', tarball: '/tmp/Demo.tar.gz', deb: '/tmp/demo.deb' };
+          return { appDir: '', exePath: '', zip: '' };
         },
       },
     );
@@ -62,7 +63,10 @@ describe('dispatch resolves the build entry from bunmaska.config.ts', () => {
   });
 });
 
-describe('dispatch takes the .deb maintainer from package.json', () => {
+// A Windows host refuses --target linux (BUILD_HOSTS): its builder's inputs are tested elsewhere.
+const linuxBuilds = currentPlatform() !== 'windows';
+
+describe.skipIf(!linuxBuilds)('dispatch takes the .deb maintainer from package.json', () => {
   const originalCwd = process.cwd();
   let dir: string | undefined;
   afterEach(() => {
@@ -91,50 +95,56 @@ describe('dispatch takes the .deb maintainer from package.json', () => {
   });
 });
 
-describe("dispatch describes the app with its own package.json, never as Bunmaska's", () => {
-  const originalCwd = process.cwd();
-  let dir: string | undefined;
-  afterEach(() => {
-    process.chdir(originalCwd);
-    if (dir !== undefined) {
-      rmSync(dir, { recursive: true, force: true });
-      dir = undefined;
-    }
-  });
+describe.skipIf(!linuxBuilds)(
+  "dispatch describes the app with its own package.json, never as Bunmaska's",
+  () => {
+    const originalCwd = process.cwd();
+    let dir: string | undefined;
+    afterEach(() => {
+      process.chdir(originalCwd);
+      if (dir !== undefined) {
+        rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+      }
+    });
 
-  const captured = async (pkg: object): Promise<Record<string, unknown>> => {
-    dir = mkdtempSync(join(tmpdir(), 'bunmaska-build-description-'));
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
-    process.chdir(dir);
-    const seen: Record<string, unknown> = {};
-    for (const target of ['linux', 'windows'] as const) {
-      await dispatch(
-        { kind: 'build', entry: 'app.ts', options: { target, name: 'Demo' } },
-        {
-          buildLinux: async (opts) => {
-            seen['description'] = opts.description;
-            return { appDir: '', tarball: '', deb: '' };
+    const captured = async (pkg: object): Promise<Record<string, unknown>> => {
+      dir = mkdtempSync(join(tmpdir(), 'bunmaska-build-description-'));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
+      process.chdir(dir);
+      const seen: Record<string, unknown> = {};
+      for (const target of ['linux', 'windows'] as const) {
+        await dispatch(
+          { kind: 'build', entry: 'app.ts', options: { target, name: 'Demo' } },
+          {
+            buildLinux: async (opts) => {
+              seen['description'] = opts.description;
+              return { appDir: '', tarball: '', deb: '' };
+            },
+            buildWindows: async (opts) => {
+              seen['publisher'] = opts.publisher;
+              return { appDir: '', exePath: '', zip: '' };
+            },
           },
-          buildWindows: async (opts) => {
-            seen['publisher'] = opts.publisher;
-            return { appDir: '', exePath: '', zip: '' };
-          },
-        },
-      );
-    }
-    return seen;
-  };
+        );
+      }
+      return seen;
+    };
 
-  test('takes the first line of the description and the author name', async () => {
-    expect(
-      await captured({ description: 'Takes notes.\nMore text.', author: 'Ada <ada@example.com>' }),
-    ).toEqual({ description: 'Takes notes.', publisher: 'Ada' });
-  });
+    test('takes the first line of the description and the author name', async () => {
+      expect(
+        await captured({
+          description: 'Takes notes.\nMore text.',
+          author: 'Ada <ada@example.com>',
+        }),
+      ).toEqual({ description: 'Takes notes.', publisher: 'Ada' });
+    });
 
-  test('falls back to the app name for both', async () => {
-    expect(await captured({})).toEqual({ description: 'Demo', publisher: 'Demo' });
-  });
-});
+    test('falls back to the app name for both', async () => {
+      expect(await captured({})).toEqual({ description: 'Demo', publisher: 'Demo' });
+    });
+  },
+);
 
 describe("dispatch hands every builder the app's own version", () => {
   const originalCwd = process.cwd();
@@ -174,8 +184,12 @@ describe("dispatch hands every builder the app's own version", () => {
     return version;
   };
 
-  test.each(['linux', 'windows'] as const)('%s', async (target) => {
-    expect(await versionFor(target)).toBe('4.5.6');
+  test.skipIf(!linuxBuilds)('linux', async () => {
+    expect(await versionFor('linux')).toBe('4.5.6');
+  });
+
+  test('windows', async () => {
+    expect(await versionFor('windows')).toBe('4.5.6');
   });
 
   test.skipIf(currentPlatform() !== 'macos')('macos', async () => {
@@ -210,12 +224,12 @@ describe('dispatch builds the renderer apart from its dev output', () => {
     let rendererDir = '';
     await captureStdio(async () => {
       await dispatch(
-        { kind: 'build', entry: 'app.ts', options: { target: 'linux', name: 'Demo' } },
+        { kind: 'build', entry: 'app.ts', options: { target: 'windows', name: 'Demo' } },
         {
-          buildLinux: async (opts) => {
+          buildWindows: async (opts) => {
             rendererDir = opts.rendererDir ?? '';
             shipped = readdirSync(rendererDir);
-            return { appDir: '', tarball: '', deb: '' };
+            return { appDir: '', exePath: '', zip: '' };
           },
         },
       );

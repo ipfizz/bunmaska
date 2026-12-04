@@ -32,7 +32,8 @@ describe('runApp', () => {
     });
 
     expect(env?.['BUNMASKA_WEBKIT_ID']).toBe('webkit-2-1.2.3-x-linux-x64');
-    expect(env?.['PATH']).toBeDefined(); // the ambient environment survives
+    // The ambient environment survives; a key's case is the OS's own (Windows: Path).
+    expect(Object.keys(env ?? {})).toEqual(expect.arrayContaining(Object.keys(process.env)));
   });
 
   test('leaves the environment untouched when there is no pin', async () => {

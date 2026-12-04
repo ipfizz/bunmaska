@@ -52,10 +52,11 @@ describe('dispatch keeps each target to the icon type it can use', () => {
     }
   });
 
-  const buildWith = async (
-    target: 'linux' | 'windows',
-    icons: { readonly cli?: string; readonly config?: string },
-  ): Promise<{ code: number; icon: string | undefined; built: boolean; stderr: string }> => {
+  // Windows targets build on every host, so these hold on the Windows leg too.
+  const buildWith = async (icons: {
+    readonly cli?: string;
+    readonly config?: string;
+  }): Promise<{ code: number; icon: string | undefined; built: boolean; stderr: string }> => {
     dir = mkdtempSync(join(tmpdir(), 'bunmaska-icon-'));
     if (icons.config !== undefined) {
       writeFileSync(
@@ -73,17 +74,12 @@ describe('dispatch keeps each target to the icon type it can use', () => {
           kind: 'build',
           entry: 'app.ts',
           options: {
-            target,
+            target: 'windows',
             name: 'Demo',
             ...(icons.cli === undefined ? {} : { icon: icons.cli }),
           },
         },
         {
-          buildLinux: async (opts) => {
-            built = true;
-            icon = opts.icon;
-            return { appDir: '', tarball: '', deb: '' };
-          },
           buildWindows: async (opts) => {
             built = true;
             icon = opts.icon;
@@ -96,19 +92,19 @@ describe('dispatch keeps each target to the icon type it can use', () => {
   };
 
   test('a config icon the target cannot use is skipped with a warning', async () => {
-    const result = await buildWith('windows', { config: 'icon.png' });
+    const result = await buildWith({ config: 'icon.png' });
     expect(result.code).toBe(0);
     expect(result.icon).toBeUndefined();
     expect(result.stderr).toContain('icon.png');
   });
 
   test('an --icon the target cannot use fails before building', async () => {
-    const result = await buildWith('linux', { cli: 'icon.icns' });
+    const result = await buildWith({ cli: 'icon.png' });
     expect(result.code).toBe(1);
     expect(result.built).toBe(false);
   });
 
   test('an icon of the right type passes through', async () => {
-    expect((await buildWith('linux', { config: 'icon.png' })).icon).toBe('icon.png');
+    expect((await buildWith({ config: 'icon.ico' })).icon).toBe('icon.ico');
   });
 });

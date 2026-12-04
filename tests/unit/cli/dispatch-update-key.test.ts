@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatch } from '../../../src/cli/index';
 import { runKeygen } from '../../../src/cli/keygen';
-import { currentArch } from '../../../src/common/platform';
 import { verifyArtifact } from '../../../src/common/signature';
 import { captureStdio } from '../../helpers/capture-stdio';
 
 /** The builder is stubbed to a real mini bundle so emitUpdateArtifact runs for real. */
-const ARTIFACT = `demo-stable-linux-${currentArch()}.tar.zst`;
+const ARTIFACT = 'demo-stable-windows-x64.tar.zst'; // a Windows target builds on every host
 
 const originalCwd = process.cwd();
 let dir: string | undefined;
@@ -43,9 +42,9 @@ describe('dispatch build --update signing', () => {
         {
           kind: 'build',
           entry: 'app.ts',
-          options: { target: 'linux', name: 'Demo', update: true },
+          options: { target: 'windows', name: 'Demo', update: true },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        { buildWindows: async () => ({ appDir: bundle, exePath: '', zip: '' }) },
       );
     });
     expect(code).toBe(0);
@@ -67,13 +66,13 @@ describe('dispatch build --update signing', () => {
           kind: 'build',
           entry: 'app.ts',
           options: {
-            target: 'linux',
+            target: 'windows',
             name: 'Demo',
             update: true,
             updateKey: join(keysDir, 'update-signing-key.pem'),
           },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        { buildWindows: async () => ({ appDir: bundle, exePath: '', zip: '' }) },
       );
     });
     expect(code).toBe(0);
@@ -104,11 +103,15 @@ describe('dispatch build rejects unusable update options before building', () =>
     let code = -1;
     await captureStdio(async () => {
       code = await dispatch(
-        { kind: 'build', entry: 'app.ts', options: { target: 'linux', name: 'Demo', ...options } },
         {
-          buildLinux: async () => {
+          kind: 'build',
+          entry: 'app.ts',
+          options: { target: 'windows', name: 'Demo', ...options },
+        },
+        {
+          buildWindows: async () => {
             built = true;
-            return { appDir: root, tarball: '', deb: '' };
+            return { appDir: root, exePath: '', zip: '' };
           },
         },
       );
@@ -132,12 +135,12 @@ describe('dispatch build --update manifest', () => {
         {
           kind: 'build',
           entry: 'app.ts',
-          options: { target: 'linux', name: 'Demo', update: true },
+          options: { target: 'windows', name: 'Demo', update: true },
         },
         {
-          buildLinux: async (opts) => {
+          buildWindows: async (opts) => {
             baked = opts.channel;
-            return { appDir: bundle, tarball: '', deb: '' };
+            return { appDir: bundle, exePath: '', zip: '' };
           },
         },
       );
