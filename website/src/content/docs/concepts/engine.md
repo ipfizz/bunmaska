@@ -106,3 +106,15 @@ Where each piece stands today:
 - **Windows brings its own WebKit (WinCairo), never WebView2** (that's Chromium). The Win32 backend is in beta (x64); a hosted WinCairo engine is on the feed today (`bunmaska engine install <id>`, then `engine.embed: true`), or embed your own build with `--embed-engine`.
 
 So today the default - the system WebKit - is what nearly every app should use. The pinned tier is the opt-in path to byte-for-byte "tested == shipped."
+
+## The Blink engine (experimental)
+
+For an app that needs something only Chromium has (WebUSB, WebHID, WebSerial, a renderer that must match an Electron build), macOS can run its pages on **Blink** instead, through a pinned CEF engine: `engine.webkit: "cef-154.0.34-154.0.8037.98-bunmaska1-macos-arm64"`. It is never bundled with an app. It lives once in the engine store like any pinned engine, and you build it with `tools/engine/build-cef-engine.ts` from a Bunmaska checkout, then `bunmaska engine install <its dir>`. Windows, menus, dialogs and the rest stay native; only the web contents are Chromium.
+
+It is experimental, it runs under `bunmaska dev` and `run` only (`bunmaska build` refuses a Blink pin), and it has these limits:
+
+- **No renderer sandbox.** Blink's renderers run with the app's full rights, and a pinned Chromium goes stale between engine updates. So a Blink window refuses remote `http(s)` pages, page navigations, iframes and redirects alike: an app load rejects with `ERR_BLOCKED_BY_CLIENT` and one warning says why. Loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) always load, so a dev server works. A window opts in with `webPreferences: { sandbox: false }`, Electron's own sandbox switch, and a popup inherits its opener's choice. Only do that for content you trust.
+- **Cookies are not Keychain-encrypted on disk.** `safeStorage` still is.
+- **One instance per `userData`.** A second launch on the same `userData` hands its arguments to the running one and exits with code 0 and one line on stderr. Use `app.requestSingleInstanceLock()` to get the `second-instance` event.
+- **Permissions** go through [`setPermissionRequestHandler`](/docs/api/session) for every request (notifications, geolocation, camera and microphone, ...). With no handler each one is granted, as in Electron. Unlike Electron, Blink keeps each origin's answer in its profile, so the handler is asked once per origin.
+- **Not wired yet:** custom `protocol.handle` schemes, `session` cookies and `clearStorageData` (they reject).

@@ -303,7 +303,7 @@ Limits on Windows today: there are no modifier keys, so a `modifiers` array is i
 
 Called before the page's `window.open()`, a `target="_blank"` link or a `target="_blank"` form opens a window. `{ action: 'allow' }` opens a real popup in a new `BrowserWindow`, sized by the page's `features` and then by `overrideBrowserWindowOptions`. The page gets a working window object back and the popup keeps `window.opener`, so OAuth popups that post back to their opener work, and [`did-create-window`](#event-did-create-window) fires. The popup closes when its opener does, unless you return `outlivesOpener: true`. `createWindow(options)` replaces `new BrowserWindow`: build a `BrowserWindow` from `options` before it returns, and return its `webContents` (there is no `WebContentsView`). With no handler every window opens, as in Electron; anything but an `allow` object denies.
 
-Differences from Electron: `frameName` is always `''` (a named window is still reused), `features` holds only the size and position WebKit read, and only on macOS, so elsewhere the page cannot size its popup. `postBody` is never set, though a form's POST still reaches the popup. As in Electron, the popup runs no preload unless `overrideBrowserWindowOptions` names one. The [Blink engine](/docs/concepts/engine) refuses every popup, with a warning.
+Differences from Electron: `frameName` is always `''` (a named window is still reused), `features` holds only the size and position WebKit read, and only on macOS, so elsewhere the page cannot size its popup. `postBody` is never set, though a form's POST still reaches the popup. As in Electron, the popup runs no preload unless `overrideBrowserWindowOptions` names one.
 
 ```ts
 import { shell } from 'bunmaska';
@@ -571,7 +571,6 @@ Electron's `webContents` is huge; Bunmaska implements the navigation + scripting
 - **Page dialogs** - `alert()`, `confirm()` and `<input type="file">` open native sheets on macOS (an app-modal dialog while the window is hidden or minimized, so a `show: false` window waiting for `ready-to-show` can still be answered); `prompt()` returns `null` there, as it does in Electron. On Linux and Windows Bunmaska adds no handling of its own.
 - **Editing & clipboard commands** - `undo`/`redo`/`cut`/`copy`/`paste`/`selectAll`/`replace`, `cut`-style menu wiring, `replaceMisspelling`.
 - **Media / audio** - `isAudioMuted` / `setAudioMuted`, `setBackgroundThrottling`, `getOSProcessId`, `getProcessId`.
-- **Popups on Blink** - the Blink engine refuses every `window.open` popup, with a warning; the handler still sees each one.
 - **`capturePage` / `printToPDF` on Windows** - both are **engine-blocked**. `capturePage` and `printToPDF` work on macOS and Linux. The WinCairo WebKit2 C API exposes neither a PDF sink nor a UI-process snapshot.
 - **DevTools on Windows** - `openDevTools` logs a warning and does nothing. WinCairo does not export a verified inspector entry point.
 - **Zoom plumbing** - `setVisualZoomLevelLimits` does nothing, and there is no `zoomLevel` persistence across reloads (zoom is stored in-memory and reapplied per `setZoomFactor`). `contents.session` is always `session.defaultSession`.

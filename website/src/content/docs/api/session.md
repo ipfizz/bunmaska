@@ -45,7 +45,7 @@ A `Session` is not constructed directly - you reach it through `session.defaultS
 
 * `handler` Function | null - `(webContents, permission, callback, details)`, as in Electron. Call `callback(granted)` once, now or later; `details` has `requestingUrl`, `isMainFrame` and, for `media`, `mediaTypes`.
 
-Bunmaska consults it where the engine asks before granting: on _macOS_ (12 or later) that is the camera and microphone (`'media'`). Without a handler, or after `setPermissionRequestHandler(null)`, WebKit shows its own prompt. A handler that throws denies the request, and the error is reported like any uncaught exception.
+Bunmaska consults it where the engine asks before granting: on _macOS_ (12 or later) that is the camera and microphone (`'media'`). Without a handler, or after `setPermissionRequestHandler(null)`, WebKit shows its own prompt. The [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) asks for every permission and grants it when no handler is set, as Electron does. A handler that throws denies the request, and the error is reported like any uncaught exception.
 
 Linux and Windows engines don't ask the app: WebKitGTK denies what it is not told to allow, and WinCairo decides on its own. There, creating a window while a handler is set logs a one-time warning that it goes unheard.
 
@@ -192,7 +192,7 @@ The default session is deliberately minimal right now. Compared to Electron's `s
 - **Cache (`ses.getCacheSize()`, `ses.clearCache()`)** - no granular cache inspection or HTTP-cache-only clear (use `clearStorageData()`, which clears the cache with everything else).
 - **Proxy (`ses.setProxy()`, `ses.resolveProxy()`, `ses.forceReloadProxyConfig()`)** - no proxy configuration.
 - **Network interception (`ses.webRequest`, `ses.protocol`, `ses.fetch()`)** - no request interception (`webRequest` throws), per-session protocols, or main-process fetch.
-- **Permissions** - `setPermissionRequestHandler` is consulted for the camera and microphone on macOS only, and `setPermissionCheckHandler` never (see above); there is no `setDisplayMediaRequestHandler()`.
+- **Permissions** - `setPermissionRequestHandler` is consulted for the camera and microphone on macOS only (every permission under Blink), and `setPermissionCheckHandler` never (see above); there is no `setDisplayMediaRequestHandler()`.
 - **Device access (`ses.setDevicePermissionHandler()`, `ses.setBluetoothPairingHandler()`, `select-hid-device` / `select-serial-port` / `select-usb-device` events)** - not present.
 - **Downloads (`ses.downloadURL()`, `ses.setDownloadPath()`, the `will-download` event)** - no download management.
 - **Networking knobs (`ses.enableNetworkEmulation()`, `ses.setCertificateVerifyProc()`, `ses.setSSLConfig()`, `ses.resolveHost()`, `ses.allowNTLMCredentialsForDomains()`, `ses.preconnect()`, `ses.closeAllConnections()`)** - none implemented.
