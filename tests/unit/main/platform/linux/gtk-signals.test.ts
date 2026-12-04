@@ -75,15 +75,22 @@ describe('a throwing handler never unwinds into GLib', () => {
 });
 
 describe('makeLoadCallbacks', () => {
+  // GError domains are process-local quarks; these stand in for g_quark_to_string.
+  const DOMAINS = ['', 'WebKitNetworkError', 'g-io-error-quark'];
+
   const record = () => {
     const events: NativeNavigationEvent[] = [];
-    const { changed, failed } = makeLoadCallbacks((event) => events.push(event));
+    const { changed, failed } = makeLoadCallbacks(
+      (event) => events.push(event),
+      (quark) => DOMAINS[quark] ?? '',
+    );
     const loadChanged = nativeCall(changed, LOAD_CHANGED_CB_DEF);
     const loadFailed = nativeCall(failed, LOAD_FAILED_CB_DEF);
     return {
       events,
       emitChanged: (loadEvent: number) => loadChanged(null, loadEvent, null),
-      emitFailed: (error: Pointer | null) => loadFailed(null, 0, null, error, null),
+      emitFailed: (error: Pointer | null, uri: Pointer | null = null) =>
+        loadFailed(null, 0, uri, error, null),
       close: () => {
         changed.close();
         failed.close();
@@ -92,11 +99,11 @@ describe('makeLoadCallbacks', () => {
   };
 
   /** A hand-built 64-bit `GError { GQuark domain; gint code; gchar *message }`. */
-  const gError = (code: number, message: string): { ptr: Pointer; keep: unknown[] } => {
+  const gError = (code: number, message: string, domain = 1): { ptr: Pointer; keep: unknown[] } => {
     const text = Buffer.from(`${message}\0`);
     const buf = new ArrayBuffer(16);
     const view = new DataView(buf);
-    view.setUint32(0, 1, true);
+    view.setUint32(0, domain, true);
     view.setInt32(4, code, true);
     view.setBigUint64(8, BigInt(ptr(text)), true);
     return { ptr: ptr(buf), keep: [text, buf] };
@@ -116,18 +123,45 @@ describe('makeLoadCallbacks', () => {
     ]);
   });
 
-  test('a failed load never emits did-finish-load for the FINISHED that follows it', () => {
+  test('a failed load names the failing URI and never emits did-finish-load after it', () => {
     const load = record();
-    const error = gError(302, 'Load request cancelled');
+    const error = gError(399, 'Load failed');
+    const uri = Buffer.from('https://gone.test/\0');
     load.emitChanged(WEBKIT_LOAD_STARTED);
-    load.emitFailed(error.ptr);
+    load.emitFailed(error.ptr, ptr(uri));
     load.emitChanged(WEBKIT_LOAD_FINISHED);
     load.close();
     expect(load.events).toEqual([
       { type: 'did-start-loading' },
-      { type: 'did-fail-load', errorCode: 302, errorDescription: 'Load request cancelled' },
+      {
+        type: 'did-fail-load',
+        errorCode: 399,
+        errorDescription: 'Load failed',
+        url: 'https://gone.test/',
+      },
       { type: 'did-stop-loading' },
     ]);
+  });
+
+  test("a cancelled load reports Electron's ERR_ABORTED, which never fails a later load", () => {
+    const load = record();
+    const error = gError(302, 'Load request cancelled');
+    load.emitFailed(error.ptr);
+    load.close();
+    expect(load.events[0]).toEqual({
+      type: 'did-fail-load',
+      errorCode: -3,
+      errorDescription: 'Load request cancelled',
+      url: '',
+    });
+  });
+
+  test("a GIO error is read in its own domain: a refused connection is Chromium's -102", () => {
+    const load = record();
+    const error = gError(39, 'Connection refused', 2);
+    load.emitFailed(error.ptr);
+    load.close();
+    expect(load.events[0]).toMatchObject({ type: 'did-fail-load', errorCode: -102 });
   });
 
   test('the next load after a failure finishes normally', () => {
@@ -150,7 +184,12 @@ describe('makeLoadCallbacks', () => {
     const load = record();
     load.emitFailed(null);
     load.close();
-    expect(load.events[0]).toEqual({ type: 'did-fail-load', errorCode: -1, errorDescription: '' });
+    expect(load.events[0]).toEqual({
+      type: 'did-fail-load',
+      errorCode: -1,
+      errorDescription: '',
+      url: '',
+    });
   });
 });
 

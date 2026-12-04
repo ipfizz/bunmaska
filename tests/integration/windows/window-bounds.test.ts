@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * Windows + engine only. `setBounds` / `setPosition` move + size the real native
@@ -12,16 +13,10 @@ const hasEngine = currentPlatform() === 'windows' && resolveWindowsEngineDir() !
 describe.skipIf(!hasEngine)('Windows BrowserWindow setBounds/setPosition', () => {
   test('round-trip through SetWindowPos/GetWindowRect', async () => {
     const fixture = `${import.meta.dir}/fixtures/window-bounds-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    const code = await proc.exited;
-    expect(stdout).toContain('BOUNDS_OK');
-    expect(stdout).toContain('boundsOk=true');
-    expect(stdout).toContain('positionOk=true');
-    expect(code).toBe(0);
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('BOUNDS_OK');
+    expect(probe.stdout, probeOutput(probe)).toContain('boundsOk=true');
+    expect(probe.stdout, probeOutput(probe)).toContain('positionOk=true');
+    expect(probe.code, probeOutput(probe)).toBe(0);
   }, 40000);
 });

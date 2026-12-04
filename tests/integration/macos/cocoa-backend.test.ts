@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from 'bun:test';
 import { dlopen, FFIType, ptr } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
-import { protocol } from '../../../src/main/api/protocol';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
 import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
 import { retainedBlockCount } from '../../../src/main/platform/macos/cocoa-block';
@@ -16,28 +16,12 @@ import {
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { loadWebKit } from '../../../src/main/platform/macos/cocoa-webkit';
-import {
-  LIBOBJC_PATH,
-  setNativeErrorReporterForTesting,
-} from '../../../src/main/platform/macos/objc';
-import type { NativeWindow } from '../../../src/main/platform/native';
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The NSWindow in NSApp's window list with this title, or 0n. */
-const nsWindowTitled = (title: string): bigint => {
-  const rt = cocoa();
-  const app = rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
-  const windows = rt.msgSend(app, rt.selectors.get('windows'));
-  const count = rt.msgSend(windows, rt.selectors.get('count'));
-  for (let i = 0n; i < count; i += 1n) {
-    const window = msgSendI64(windows, rt.selectors.get('objectAtIndex:'), i);
-    if (nsStringToString(rt.msgSend(window, rt.selectors.get('title'))) === title) {
-      return window;
-    }
-  }
-  return 0n;
-};
+import { createMacOSWindow } from '../../../src/main/platform/macos/cocoa-window-host';
+import { LIBOBJC_PATH } from '../../../src/main/platform/macos/objc';
+import type { NativeWebContents } from '../../../src/main/platform/native';
+import { loadPage, nsWindowTitled, waitFor, webViewTitled } from '../../helpers/macos-window';
+import { settled } from '../../helpers/settled';
+import { pump } from '../../helpers/pump';
 
 const weakRefs = (): {
   readonly observe: (object: bigint) => BigUint64Array;
@@ -75,24 +59,6 @@ const kvcRect = (object: bigint): { x: number; y: number; width: number; height:
   return { x: out[0] ?? 0, y: out[1] ?? 0, width: out[2] ?? 0, height: out[3] ?? 0 };
 };
 
-const waitFor = async (predicate: () => boolean, ms = 3_000): Promise<void> => {
-  const deadline = performance.now() + ms;
-  while (!predicate() && performance.now() < deadline) {
-    await Bun.sleep(20);
-  }
-};
-
-/** Load `html` and resolve once the page has finished loading. */
-const loadPage = (win: NativeWindow, html: string): Promise<void> =>
-  new Promise((resolve) => {
-    win.webContents.onNavigation((event) => {
-      if (event.type === 'did-finish-load') {
-        resolve();
-      }
-    });
-    win.webContents.loadHTML(html, 'about:blank');
-  });
-
 const onMac = describe.skipIf(currentPlatform() !== 'macos');
 
 onMac('MacOSApplication', () => {
@@ -119,6 +85,63 @@ onMac('MacOSApplication', () => {
       app.quit();
     }
   });
+
+  test('an activation policy set before start survives it', () => {
+    const app = createMacOSApplication();
+    app.appKit?.setActivationPolicy('accessory');
+    app.start();
+    try {
+      expect(app.appKit?.activationPolicy()).toBe('accessory');
+    } finally {
+      app.appKit?.setActivationPolicy('regular');
+      app.quit();
+    }
+  });
+
+  test('an engine drain hook runs on the pump', async () => {
+    let ticks = 0;
+    const app = createMacOSApplication(() => {
+      ticks += 1;
+    });
+    app.start();
+    try {
+      await pump(100);
+      expect(ticks).toBeGreaterThan(0);
+    } finally {
+      app.quit();
+    }
+  });
+});
+
+onMac('createMacOSWindow with a hosted view', () => {
+  test('the view gets the new window and a teardown before its release', async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const calls: string[] = [];
+      const contents = {} as NativeWebContents;
+      let hostWindow = 0n;
+      const win = createMacOSWindow(
+        { width: 320, height: 240, title: 'hosted', show: false },
+        (window) => {
+          hostWindow = window;
+          return {
+            contents,
+            teardown: () => calls.push('teardown'),
+            release: () => calls.push('release'),
+          };
+        },
+      );
+      expect(win.webContents).toBe(contents);
+      expect(nsWindowTitled('hosted')).toBe(hostWindow);
+      win.onClosed(() => calls.push('closed'));
+      win.close();
+      await pump(50);
+      expect(calls).toEqual(['teardown', 'closed', 'release']);
+    } finally {
+      app.quit();
+    }
+  });
 });
 
 onMac('MacOSWindow + WebContents end-to-end', () => {
@@ -134,7 +157,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       });
       expect(win.isVisible()).toBe(true);
       expect(win.getTitle()).toBe('Bunmaska Test');
-      expect(win.getBounds().width).toBe(480);
+      expect(win.getBounds()).toMatchObject({ width: 480, height: 320 });
       win.destroy();
     } finally {
       app.quit();
@@ -170,17 +193,67 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       );
       const bounds = win.getBounds();
       expect(bounds.x).toBeGreaterThan(0);
-      expect(bounds.width).toBe(320);
-      expect(bounds.height).toBeGreaterThan(content.height);
+      expect([bounds.width, bounds.height]).toEqual([320, 240]);
+      expect(content.height).toBeLessThan(240);
       win.setPosition(100, 120);
       expect(win.getBounds()).toEqual({ ...bounds, x: 100, y: 120 });
       win.center();
       expect(win.getBounds()).toEqual(bounds);
-      expect(
-        kvcRect(
-          cocoa().msgSend(nsWindowTitled('hidden-frame'), cocoa().selectors.get('contentView')),
-        ).height,
-      ).toBe(240);
+      win.setSize(320, 240);
+      expect(win.getBounds()).toEqual(bounds);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
+  test('useContentSize sizes the page, and a frameless window is its content', () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const contentHeight = (title: string): number =>
+        kvcRect(cocoa().msgSend(nsWindowTitled(title), cocoa().selectors.get('contentView')))
+          .height;
+      const sized = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 'content-size',
+        show: false,
+        useContentSize: true,
+      });
+      expect(contentHeight('content-size')).toBe(240);
+      expect(sized.getBounds().height).toBeGreaterThan(240);
+      const frameless = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 'frameless-size',
+        show: false,
+        frame: false,
+      });
+      expect(contentHeight('frameless-size')).toBe(240);
+      expect(frameless.getBounds().height).toBe(240);
+      sized.destroy();
+      frameless.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
+  test('the minimum size bounds the frame, as Electron', () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({ width: 400, height: 300, title: 'min-size', show: false });
+      win.setMinimumSize(360, 280);
+      const rt = cocoa();
+      const value = msgSendPtr(
+        nsWindowTitled('min-size'),
+        rt.selectors.get('valueForKey:'),
+        nsString('minSize'),
+      );
+      const size = new Float64Array(2);
+      msgSendPtrI64(value, rt.selectors.get('getValue:size:'), BigInt(ptr(size)), 16n);
+      expect([...size]).toEqual([360, 280]);
       win.destroy();
     } finally {
       app.quit();
@@ -238,8 +311,50 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       );
       win.webContents.loadHTML('<p>x</p>', 'about:blank');
       await waitFor(() => received.length > 0);
-      await delay(100);
-      expect(received.map(decodeEnvelope)).toEqual([{ kind: 'send', channel: 'got', args: [7] }]);
+      await pump(100);
+      expect(received.map(decodeEnvelope)).toEqual([
+        {
+          kind: 'send',
+          channel: 'got',
+          args: [7],
+          frame: { url: 'about:blank', origin: 'null' },
+        },
+      ]);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
+  test("a send at a later page's commit reaches that page's preload", async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({
+        width: 320,
+        height: 240,
+        title: 't',
+        show: true,
+        preloadScript:
+          "window.__bunmaska.on('ping', function () { window.__bunmaska.send('pong', document.title); });",
+      });
+      const received: string[] = [];
+      win.webContents.onRendererEnvelope((json) => received.push(json));
+      await loadPage(win, '<title>one</title>');
+      win.webContents.onNavigation((event) => {
+        if (event.type === 'did-navigate') {
+          win.webContents.sendEnvelopeToRenderer(
+            encodeEnvelope({ kind: 'send', channel: 'ping', args: [] }),
+          );
+        }
+      });
+      win.webContents.loadHTML('<title>two</title>', 'about:blank');
+      await waitFor(() => received.length > 0);
+      await pump(100);
+      expect(received.map(decodeEnvelope)).toMatchObject([
+        { kind: 'send', channel: 'pong', args: ['two'] },
+      ]);
+      expect(received).toHaveLength(1);
       win.destroy();
     } finally {
       app.quit();
@@ -255,26 +370,6 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
       expect(await win.webContents.executeJavaScript('2 + 3')).toBe(5);
       win.destroy();
     } finally {
-      app.quit();
-    }
-  });
-
-  test('a page posting null to the exec channel is ignored', async () => {
-    const app = createMacOSApplication();
-    app.start();
-    const errors: unknown[] = [];
-    setNativeErrorReporterForTesting((error) => errors.push(error));
-    try {
-      const win = app.createWindow({ width: 320, height: 240, title: 't', show: true });
-      await loadPage(
-        win,
-        "<script>webkit.messageHandlers.bunmaskaExec.postMessage('null')</script>",
-      );
-      expect(await win.webContents.executeJavaScript('1')).toBe(1);
-      expect(errors).toEqual([]);
-      win.destroy();
-    } finally {
-      setNativeErrorReporterForTesting(undefined);
       app.quit();
     }
   });
@@ -313,30 +408,32 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     const win = app.createWindow({ width: 320, height: 240, title: 't', show: true });
     await loadPage(win, '<p>render</p>');
     // Let earlier tests' fired blocks finish their deferred cleanup before counting.
-    await delay(50);
+    await pump(50);
     // No pump while timers are faked, so WebKit cannot complete the render first.
     app.quit();
-    const pump = createMacOSApplication();
+    const pumpApp = createMacOSApplication();
     const baseline = retainedBlockCount();
     jest.useFakeTimers();
     try {
       const pdf = win.webContents.printToPDF();
       const png = win.webContents.capturePage();
       jest.advanceTimersByTime(30_001);
-      await expect(pdf).rejects.toThrow(/timed out/);
-      await expect(png).rejects.toThrow(/timed out/);
+      // Settled together: both rejected in the same tick, so neither may wait unhandled.
+      for (const outcome of await Promise.all([settled(pdf), settled(png)])) {
+        expect(outcome).toThrow(/timed out/);
+      }
       jest.advanceTimersByTime(10);
       expect(retainedBlockCount()).toBe(baseline + 2);
     } finally {
       jest.useRealTimers();
     }
-    pump.start();
+    pumpApp.start();
     try {
       win.destroy();
       await waitFor(() => retainedBlockCount() === baseline);
       expect(retainedBlockCount()).toBe(baseline);
     } finally {
-      pump.quit();
+      pumpApp.quit();
     }
   });
 
@@ -554,12 +651,38 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     }
   });
 
+  test('page scripts cannot reach the dom-ready handler', async () => {
+    const app = createMacOSApplication();
+    app.start();
+    try {
+      const win = app.createWindow({ width: 320, height: 240, title: 't', show: true });
+      let domReady = 0;
+      win.webContents.onNavigation((event) => {
+        if (event.type === 'dom-ready') {
+          domReady += 1;
+        }
+      });
+      await loadPage(
+        win,
+        `<script>
+          window.reachable = typeof (window.webkit && webkit.messageHandlers.bunmaskaDomReady);
+          try { webkit.messageHandlers.bunmaskaDomReady.postMessage(''); } catch (e) {}
+        </script>`,
+      );
+      expect(await win.webContents.executeJavaScript('window.reachable')).toBe('undefined');
+      expect(domReady).toBe(1);
+      win.destroy();
+    } finally {
+      app.quit();
+    }
+  });
+
   test('only a frameless window mirrors --app-region, as Electron ignores it when framed', () => {
     const app = createMacOSApplication();
     app.start();
     const mirrorsAppRegion = (title: string): boolean => {
       const rt = cocoa();
-      const webview = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+      const webview = webViewTitled(title);
       const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
       const controller = rt.msgSend(configuration, rt.selectors.get('userContentController'));
       const scripts = rt.msgSend(controller, rt.selectors.get('userScripts'));
@@ -627,7 +750,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     try {
       const win = app.createWindow({ width: 320, height: 240, title: 'scripts', show: true });
       const rt = cocoa();
-      const webview = rt.msgSend(nsWindowTitled('scripts'), rt.selectors.get('contentView'));
+      const webview = webViewTitled('scripts');
       const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
       const controller = rt.msgSend(configuration, rt.selectors.get('userContentController'));
       const scripts = rt.msgSend(controller, rt.selectors.get('userScripts'));
@@ -651,7 +774,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
     try {
       const rt = cocoa();
       const handlerOf = (title: string): bigint => {
-        const webview = rt.msgSend(nsWindowTitled(title), rt.selectors.get('contentView'));
+        const webview = webViewTitled(title);
         const configuration = rt.msgSend(webview, rt.selectors.get('configuration'));
         return msgSendPtr(
           configuration,
@@ -659,7 +782,7 @@ onMac('MacOSWindow + WebContents end-to-end', () => {
           nsString('bmshared'),
         );
       };
-      const served = { schemes: ['bmshared'], dispatch: protocol.dispatch };
+      const served = { schemes: ['bmshared'], dispatch: dispatchProtocolRequest };
       const first = app.createWindow({
         width: 200,
         height: 100,

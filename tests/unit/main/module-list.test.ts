@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   IMPLEMENTED_MODULES,
-  isImplemented,
   KNOWN_ELECTRON_MODULES,
   notImplementedMessage,
 } from '../../../src/main/module-list';
@@ -15,25 +14,23 @@ describe('IMPLEMENTED_MODULES', () => {
   });
 });
 
-describe('isImplemented', () => {
-  test('is true for a shipped module', () => {
-    expect(isImplemented('app')).toBe(true);
-  });
-
-  test('is false for a known-but-unshipped module', () => {
-    expect(isImplemented('crashReporter')).toBe(false);
-  });
-
-  test('is false for an unknown name', () => {
-    expect(isImplemented('TotallyMadeUp')).toBe(false);
-  });
-});
-
 describe('notImplementedMessage', () => {
-  test('names the module and the project', () => {
-    const message = notImplementedMessage('Tray');
-    expect(message).toMatch(/Tray/);
-    expect(message).toMatch(/Bunmaska/);
-    expect(message).toMatch(/not yet implemented/i);
+  test('a module still to come is named as not implemented yet', () => {
+    expect(notImplementedMessage('ShareMenu')).toStartWith(
+      "Bunmaska: 'ShareMenu' is not implemented yet.",
+    );
+  });
+
+  test('an out-of-scope module names its replacement', () => {
+    expect(notImplementedMessage('net')).toStartWith(
+      "Bunmaska: 'net' is out of scope by design; use fetch in the main process.",
+    );
+    expect(notImplementedMessage('utilityProcess')).toContain('use Bun.spawn or a Worker');
+  });
+
+  test('an out-of-scope module without a replacement says only that', () => {
+    expect(notImplementedMessage('TouchBar')).toStartWith(
+      "Bunmaska: 'TouchBar' is out of scope by design. See ",
+    );
   });
 });

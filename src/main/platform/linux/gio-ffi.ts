@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGIO_PATH = 'libgio-2.0.so.0';
@@ -56,23 +55,18 @@ export const GIO_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // () -> GCancellable* (transfer-full: g_object_unref). An operation it is passed to refs it.
+  g_cancellable_new: {
+    args: [],
+    returns: FFIType.pointer,
+  },
+  // (cancellable) -> void. Thread-safe; the operation then completes with G_IO_ERROR_CANCELLED.
+  g_cancellable_cancel: {
+    args: [FFIType.pointer],
+    returns: FFIType.void,
+  },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GIO_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadGioFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGioFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGIO_PATH, GIO_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGioFFI = libraryAccessor('linux', 'loadGioFFI()', () =>
+  dlopenLinux(LIBGIO_PATH, GIO_FFI_SYMBOLS),
+);

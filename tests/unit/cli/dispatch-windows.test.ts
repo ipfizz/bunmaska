@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BuildWindowsAppOptions } from '../../../src/cli/build-windows';
+import { gc } from '../../../src/common/engine-links';
 import { INSTALLATION_COMPLETE } from '../../../src/common/engine-store';
 import { dispatch } from '../../../src/cli/index';
 import { captureStdio } from '../../helpers/capture-stdio';
@@ -74,6 +75,14 @@ describe('dispatch --target windows with engine.embed', () => {
     expect(code).toBe(0);
     expect(captured?.engineId).toBe(ID);
     expect(captured?.embedEngine).toBe(join(dir, 'store', ID, 'lib'));
+  });
+
+  test('registers the embedded engine, so a prune keeps it for the next build', async () => {
+    mkdirSync(join(dir, 'store', ID), { recursive: true });
+    writeFileSync(join(dir, 'store', ID, INSTALLATION_COMPLETE), '');
+    expect((await buildWindows()).code).toBe(0);
+    const pruned = await gc(join(dir, 'store'));
+    expect(pruned.kept).toEqual([ID]);
   });
 
   test('refuses to build when the pinned engine is not installed', async () => {

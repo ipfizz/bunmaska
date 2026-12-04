@@ -3,7 +3,8 @@ import { nsString } from './cocoa-foundation';
 import { disposeMenu } from './cocoa-menu';
 import { msgSendF64, msgSendPtr, msgSendU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
+import { sharedActionTarget } from './cocoa-runtime-class';
+import { windowScreenFrame } from './cocoa-screen';
 import type { Handle } from './objc';
 
 /** `NSVariableStatusItemLength`. */
@@ -11,29 +12,9 @@ const NS_VARIABLE_STATUS_ITEM_LENGTH = -1;
 
 const clickRegistry = new Map<Handle, () => void>();
 
-let sharedTarget: Handle | undefined;
-
-const ensureTarget = (): Handle => {
-  if (sharedTarget !== undefined) {
-    return sharedTarget;
-  }
-  const rt = cocoa();
-  const targetClass = defineObjcClass('BunmaskaTrayTarget', 'NSObject', [
-    {
-      selector: 'bunmaskaTrayAction:',
-      typeEncoding: 'v@:@',
-      args: ['object'],
-      impl: (_self, _cmd, sender) => {
-        clickRegistry.get(sender)?.();
-      },
-    },
-  ]);
-  sharedTarget = rt.msgSend(
-    rt.msgSend(targetClass, rt.selectors.get('alloc')),
-    rt.selectors.get('init'),
-  );
-  return sharedTarget;
-};
+const ensureTarget = sharedActionTarget('BunmaskaTrayTarget', 'bunmaskaTrayAction:', (sender) => {
+  clickRegistry.get(sender)?.();
+});
 
 const systemStatusBar = (): Handle => {
   const rt = cocoa();
@@ -125,6 +106,11 @@ const create = (image: string, options?: TrayImageOptions): TrayInstance => {
       rt.msgSend(item, rt.selectors.get('release'));
       disposeMenu(contextMenu);
       contextMenu = 0n;
+    },
+    getBounds: () => {
+      const btn = button();
+      const window = btn === 0n ? 0n : rt.msgSend(btn, rt.selectors.get('window'));
+      return window === 0n ? { x: 0, y: 0, width: 0, height: 0 } : windowScreenFrame(window);
     },
     isDestroyed: () => destroyed,
   };

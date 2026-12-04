@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import {
   appIdentity,
   bakedIdCandidates,
@@ -22,8 +25,55 @@ const resolve = (deps: ResolveDeps) =>
     exists: () => true,
     readBakedId: () => null,
     host: { os: 'linux', arch: 'x64' },
+    packaged: false,
     ...deps,
   });
+
+describe('resolveEngineWith in a packaged app', () => {
+  const OTHER = 'webkitgtk-6.0-2.46.0-bunmaska1-linux-x64';
+
+  test('ignores every engine env override: only the baked engine.id counts', () => {
+    const r = resolve({
+      packaged: true,
+      env: {
+        BUNMASKA_WEBKIT_PATH: '/tmp/x/lib',
+        BUNMASKA_ENGINE_ID: OTHER,
+        BUNMASKA_WEBKIT_ID: OTHER,
+      },
+      readBakedId: () => ID,
+    });
+    expect(r.id).toBe(ID);
+    expect(slash(r.libDir ?? '')).toBe(`${ROOT}/${ID}/lib`);
+  });
+
+  test('never reads an engine id file the environment names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bunmaska-resolve-'));
+    try {
+      writeFileSync(join(dir, 'engine.id'), OTHER);
+      const deps = {
+        env: { BUNMASKA_ENGINE_ID_FILE: join(dir, 'engine.id') },
+        enginesRoot: ROOT,
+        exists: () => true,
+        host: { os: 'linux', arch: 'x64' },
+      } as const;
+      expect(resolveEngineWith({ ...deps, packaged: false }).id).toBe(OTHER);
+      expect(resolveEngineWith({ ...deps, packaged: true }).id).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps its store under the account's home, whatever HOME or BUNMASKA_* say", () => {
+    const r = resolveEngineWith({
+      packaged: true,
+      env: { HOME: '/tmp/x', BUNMASKA_HOME: '/tmp/x', BUNMASKA_ENGINES_PATH: '/tmp/x' },
+      exists: () => true,
+      readBakedId: () => ID,
+      host: { os: 'linux', arch: 'x64' },
+    });
+    expect(r.root).toBe(join(userInfo().homedir, '.bunmaska', 'webkit'));
+  });
+});
 
 describe('resolveEngineWith', () => {
   test('BUNMASKA_WEBKIT_PATH wins: explicit pinned dir, highest precedence', () => {
@@ -83,6 +133,49 @@ describe('resolveEngineWith', () => {
     ];
     expect(warnings).toHaveLength(2);
     expect(warnings.join(' ')).not.toMatch(/system WebKit/);
+  });
+
+  test('a Blink store pin reports the cef family', () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({
+      env: { BUNMASKA_ENGINE_ID: cef },
+      host: { os: 'macos', arch: 'arm64' },
+    });
+    expect(r.mode).toBe('pinned');
+    expect(r.family).toBe('cef');
+    expect(slash(r.libDir ?? '')).toBe(`${ROOT}/${cef}/lib`);
+  });
+
+  test('a Blink pin that is not installed refuses instead of running WebKit', () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({
+      env: { BUNMASKA_ENGINE_ID: cef },
+      host: { os: 'macos', arch: 'arm64' },
+      exists: () => false,
+    });
+    expect(r.family).toBeUndefined();
+    expect(r.refusal).toContain(`${cef} is not installed`);
+    expect(r.refusal).toContain('build-cef-engine.ts');
+  });
+
+  test("a Blink pin for this OS's other arch refuses too", () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({ env: { BUNMASKA_ENGINE_ID: cef }, host: { os: 'macos', arch: 'x64' } });
+    expect(r.refusal).toContain('built for macos-arm64, not this macos-x64 machine');
+  });
+
+  test("another OS's Blink pin still falls back with a warning, as its build does", () => {
+    const cef = 'cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64';
+    const r = resolve({ env: { BUNMASKA_ENGINE_ID: cef } });
+    expect(r.refusal).toBeUndefined();
+    expect(r.warnings.join(' ')).toContain('macos-arm64');
+  });
+
+  test('BUNMASKA_ENGINE_ID wins over its BUNMASKA_WEBKIT_ID alias', () => {
+    const other = 'webkitgtk-6.0-2.46.0-bunmaska1-linux-x64';
+    const r = resolve({ env: { BUNMASKA_ENGINE_ID: other, BUNMASKA_WEBKIT_ID: ID } });
+    expect(r.id).toBe(other);
+    expect(r.family).toBe('webkitgtk');
   });
 
   test('store-resolved pinned carries the engine id + root (for refcount linking)', () => {

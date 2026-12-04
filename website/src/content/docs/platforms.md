@@ -1,6 +1,6 @@
 ---
 title: Platform Support
-description: "Which WebKit bunmaska uses on each OS: WKWebView on macOS, WebKitGTK on Linux, from-source WinCairo on Windows, in beta (x64). Never Chromium."
+description: "Which WebKit bunmaska uses on each OS: WKWebView on macOS, WebKitGTK on Linux, from-source WinCairo on Windows, in beta (x64). No bundled Chromium."
 seoTitle: "Platform support - macOS, Linux, Windows (x64)"
 order: 4
 ---
@@ -29,16 +29,16 @@ Bunmaska ships on **macOS, Linux, and now Windows** (in beta, x64) - each drivin
 
 ## Windows
 
-A from-scratch Win32 backend on pure `bun:ffi` - native windows + a cooperative message pump, the **WinCairo WebKit** view (WebKit's real Windows port, *not* WebView2/Chromium), the renderer↔main IPC bridge (no context isolation yet: the preload and `window.__bunmaska` run in the page world, so load only trusted content), an application menu bar, and the secondary modules: clipboard (text/HTML/**images**), dialogs, menus, tray, notifications, `safeStorage` via DPAPI, screen, shell, global shortcuts, power monitor/blocker, native theme, and `session.clearStorageData`. It validates on a `windows-latest` CI runner alongside macOS and Linux.
+A from-scratch Win32 backend on pure `bun:ffi` - native windows + a cooperative message pump, the **WinCairo WebKit** view (WebKit's real Windows port, *not* WebView2/Chromium), the renderer↔main IPC bridge (no context isolation yet: the preload runs in the page's own world, so load only trusted content), an application menu bar, and the secondary modules: clipboard (text/HTML/**images**), dialogs, menus, tray, notifications, `safeStorage` via DPAPI, screen, shell, global shortcuts, power monitor/blocker, native theme, and `session.clearStorageData`. It validates on a `windows-latest` CI runner alongside macOS and Linux.
 
 - **Architectures:** `x64` today. Upstream WinCairo is x64-only, so **ARM64 is on the roadmap**, not shipping. 32-bit (x86) is not supported, on purpose.
 - **Engine:** Windows ships no system WebKit, so an app loads a **WinCairo `WebKit2.dll`** - built from WebKit source by us (a clang-cl from-source build, proven end-to-end) and bundled with the app, or resolved from the engine store. The engine directory is placed on the DLL search path so its dependency closure (ICU, libcurl, ANGLE, …) resolves beside it.
-- **The distribution piece:** you can ship a Windows app **today** by embedding the engine in the build: `engine.embed: true` for a pinned engine you installed from the feed, or `bunmaska build --embed-engine <dir>` for your own build. On a dev machine, `BUNMASKA_WEBKIT_PATH` or a pinned engine in the store also works. With no engine at all, the app refuses to start and tells you which of those to provide. A hosted WinCairo engine is on the feed today; the stable-train build and ARM64 are next.
-- **Engine-blocked gaps:** `printToPDF`, `capturePage`, and custom `protocol://` schemes can't be served on Windows - the WinCairo WebKit2 C API simply doesn't expose those entry points (confirmed against the DLL's exports). `printToPDF` and `capturePage` reject with a clear error, and creating a window while custom schemes are registered logs a warning, rather than anything silently no-opping. DevTools, the tray context menu, and a fully isolated content world are follow-ups. Full picture on the [parity matrix](/docs/migrating/parity).
+- **The distribution piece:** you can ship a Windows app **today** by embedding the engine in the build: `engine.embed: true` for a pinned engine you installed from the feed, or `bunmaska build --embed-engine <dir>` for your own build. A pinned engine installed in the store also works. With no engine at all, the app refuses to start and tells you which of those to provide. A hosted WinCairo engine is on the feed today; the stable-train build and ARM64 are next.
+- **Engine-blocked gaps:** `printToPDF`, `capturePage`, and custom `protocol://` schemes can't be served on Windows - the WinCairo WebKit2 C API simply doesn't expose those entry points (confirmed against the DLL's exports). `printToPDF` and `capturePage` reject with a clear error, and creating a window while custom schemes are registered logs a warning, rather than anything silently no-opping. A fully isolated preload world is the same class of gap: the DLL's public API has no content world. DevTools is not: the WinCairo inspector is simply not wired up yet. The tray context menu does show (`TrackPopupMenu` on right-click). Full picture on the [parity matrix](/docs/migrating/parity).
 
 ## Requirements (all platforms)
 
-- **[Bun](https://bun.sh) ≥ 1.3** - Bunmaska runs on Bun, not Node.
-- The system WebKit listed above. **No Chromium is downloaded or bundled, ever.**
+- **[Bun](https://bun.sh) ≥ 1.4.5** - Bunmaska runs on Bun, not Node.
+- The system WebKit listed above. **No Chromium is bundled with an app, ever**; the opt-in [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) is a separate install into the engine store.
 
 Next: [Building & Distribution](/docs/building) - how to package for each of these.

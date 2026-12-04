@@ -1,6 +1,15 @@
 import { service } from '../platform/index';
 import { type NativeImage, nativeImage } from './native-image';
 
+/** Electron's `clipboard.write` data. `rtf` and `bookmark` are accepted and dropped. */
+export type ClipboardWriteData = {
+  readonly text?: string;
+  readonly html?: string;
+  readonly image?: NativeImage;
+  readonly rtf?: string;
+  readonly bookmark?: string;
+};
+
 /** Reads are async everywhere because GDK 4 can only read async (D033); Electron's are sync. */
 export type Clipboard = {
   /** `''` if the clipboard holds no text. */
@@ -13,8 +22,12 @@ export type Clipboard = {
   readImage(): Promise<NativeImage>;
   /** Written as PNG. */
   writeImage(image: NativeImage): void;
+  /** Every format at once, so a later paste picks the one it understands. */
+  write(data: ClipboardWriteData): void;
   /** MIME type names. */
   availableFormats(): string[];
+  /** Whether {@link availableFormats} lists `format`. */
+  has(format: string): boolean;
   clear(): void;
 };
 
@@ -43,8 +56,18 @@ export const clipboard: Clipboard = {
   writeImage(image) {
     getBackend().writeImage(image.toPNG());
   },
+  write({ text, html, image }) {
+    getBackend().write({
+      ...(text !== undefined ? { text } : {}),
+      ...(html !== undefined ? { html } : {}),
+      ...(image !== undefined ? { image: image.toPNG() } : {}),
+    });
+  },
   availableFormats() {
     return getBackend().availableFormats();
+  },
+  has(format) {
+    return getBackend().availableFormats().includes(format);
   },
   clear() {
     getBackend().clear();

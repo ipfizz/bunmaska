@@ -1,8 +1,6 @@
-import { type FFIFunction, FFIType } from 'bun:ffi';
+import { CString, type FFIFunction, FFIType, type Pointer, read } from 'bun:ffi';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
 import {
   type EngineResolution,
   engineLibPath,
@@ -10,6 +8,7 @@ import {
   resolveEngine,
 } from '../../engine/resolve';
 import { dlopen, type NarrowLibrary } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 
 const LIBGLIB_PATH = 'libglib-2.0.so.0';
 
@@ -84,6 +83,11 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.cstring],
     returns: FFIType.u32,
   },
+  // (GQuark) -> const gchar* (BORROWED, never free; NULL for 0).
+  g_quark_to_string: {
+    args: [FFIType.u32],
+    returns: FFIType.pointer,
+  },
   // (domain:GQuark, code:gint, message) -> GError* (transfer-full; g_error_free).
   g_error_new_literal: {
     args: [FFIType.u32, FFIType.i32, FFIType.cstring],
@@ -126,6 +130,22 @@ export const GLIB_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.u32,
   },
+  // (value /*GVariant* 'i'*/) -> gint32; the same guard.
+  g_variant_get_int32: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
+  // (dictionary /*a{s*}*/, key, expected_type /*GVariantType*; unboxes an a{sv} 'v'*/) ->
+  //  GVariant* (transfer-full), or NULL when the key is absent or holds another type.
+  g_variant_lookup_value: {
+    args: [FFIType.pointer, FFIType.cstring, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (value /*GVariant* 's'*/, length /*gsize* or null*/) -> const gchar* (BORROWED from value).
+  g_variant_get_string: {
+    args: [FFIType.pointer, FFIType.pointer],
+    returns: FFIType.cstring,
+  },
   // (string) -> GVariant* 's' (FLOATING).
   g_variant_new_string: {
     args: [FFIType.cstring],
@@ -155,6 +175,16 @@ export const GLIB_FFI_SYMBOLS = {
   // (object_path) -> GVariant* 'o' (FLOATING).
   g_variant_new_object_path: {
     args: [FFIType.cstring],
+    returns: FFIType.pointer,
+  },
+  // (value) -> GVariant* 'v' boxing `value` (FLOATING; SINKS a floating `value`).
+  g_variant_new_variant: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (key, value) -> GVariant* '{kv}' (FLOATING; SINKS both).
+  g_variant_new_dict_entry: {
+    args: [FFIType.pointer, FFIType.pointer],
     returns: FFIType.pointer,
   },
   // (type_string) -> GVariantType* (transfer-full). Builders BORROW it.
@@ -209,21 +239,16 @@ export const GLIB_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GLIB_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
+export const loadGlibFFI = libraryAccessor('linux', 'loadGlibFFI()', () =>
+  dlopenLinux(LIBGLIB_PATH, GLIB_FFI_SYMBOLS),
+);
 
-export const loadGlibFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGlibFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGLIB_PATH, GLIB_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
+/** A borrowed (transfer-none) C string, never freed; NULL reads as `''`. */
+export const readBorrowedString = (pointer: Pointer | null): string =>
+  pointer === null ? '' : new CString(pointer).toString();
+
+/** A `GError`'s message: `{ GQuark domain @0; gint code @4; gchar *message @8 }`. */
+export const readGErrorMessage = (error: Pointer | bigint): string => {
+  const message = read.ptr(error, 8);
+  return message === 0 ? '' : new CString(message as Pointer).toString();
 };

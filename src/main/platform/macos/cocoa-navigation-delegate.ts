@@ -1,59 +1,94 @@
+import { FFIType } from 'bun:ffi';
 import type { NativeNavigationEvent } from '../native';
-import { nsStringToString } from './cocoa-foundation';
-import { msgSendReturnsI64 } from './cocoa-msgsend-variants';
+import { netErrorOf } from '../webkit-net-errors';
+import { holdReply } from './cocoa-block';
+import { nsString, nsStringToString } from './cocoa-foundation';
+import { msgSendPtr, msgSendPtrReturnsU8, msgSendReturnsI64 } from './cocoa-msgsend-variants';
+import { type NavigationPolicy, navigationPolicy, POLICY_ALLOW } from './cocoa-navigation-policy';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
+import { type RoutedObject, routedClass } from './cocoa-runtime-class';
 import type { Handle } from './objc';
 
-/** `WKNavigationDelegate` bridge (D026): one instance per web view, routed by the IMP's `self`. */
+type Routes = {
+  readonly onNavigation: (event: NativeNavigationEvent) => void;
+  readonly policy: NavigationPolicy;
+};
 
-const registry = new Map<Handle, (event: NativeNavigationEvent) => void>();
-
-let delegateClass: Handle | undefined;
-
-/** NSURLErrorDomain codes Electron apps branch on, as the Chromium net errors Electron reports. */
-const NET_ERROR_BY_NSURL_CODE: ReadonlyMap<number, number> = new Map([
-  [-999, -3], // cancelled: ERR_ABORTED
-  [-1001, -7], // timed out: ERR_TIMED_OUT
-  [-1003, -105], // cannot find host: ERR_NAME_NOT_RESOLVED
-  [-1009, -106], // not connected: ERR_INTERNET_DISCONNECTED
-]);
+/** The URL an NSError names as failing (`NSURLErrorFailingURLErrorKey`); `''` if none. */
+const failingUrl = (error: Handle): string => {
+  const rt = cocoa();
+  const info = rt.msgSend(error, rt.selectors.get('userInfo'));
+  const url =
+    info === 0n
+      ? 0n
+      : msgSendPtr(info, rt.selectors.get('objectForKey:'), nsString('NSErrorFailingURLKey'));
+  // Any value can sit under the key; absoluteString on a non-NSURL is an uncatchable NSException.
+  const isUrl =
+    url !== 0n &&
+    msgSendPtrReturnsU8(url, rt.selectors.get('isKindOfClass:'), rt.classes.get('NSURL')) === 1;
+  return isUrl ? nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))) : '';
+};
 
 const failEvent = (error: Handle): NativeNavigationEvent => {
   const rt = cocoa();
   const code = Number(msgSendReturnsI64(error, rt.selectors.get('code')));
   const domain = nsStringToString(rt.msgSend(error, rt.selectors.get('domain')));
-  const netError = domain === 'NSURLErrorDomain' ? NET_ERROR_BY_NSURL_CODE.get(code) : undefined;
   return {
     type: 'did-fail-load',
-    errorCode: netError ?? code,
+    errorCode: netErrorOf(domain, code),
     errorDescription: nsStringToString(rt.msgSend(error, rt.selectors.get('localizedDescription'))),
+    url: failingUrl(error),
   };
 };
 
-const ensureDelegateClass = (): Handle => {
-  if (delegateClass !== undefined) {
-    return delegateClass;
-  }
-  delegateClass = defineObjcClass('BunmaskaNavigationDelegate', 'NSObject', [
+const createDelegate = routedClass<Routes>('BunmaskaNavigationDelegate', (routesOf) => {
+  /** The event sink for a delegate instance, if it is still registered. */
+  const handlerOf = (self: Handle): ((event: NativeNavigationEvent) => void) | undefined =>
+    routesOf(self)?.onNavigation;
+  return [
+    {
+      selector: 'webView:decidePolicyForNavigationAction:decisionHandler:',
+      typeEncoding: 'v@:@@@?',
+      args: ['object', 'object', 'object'],
+      impl: (self, _cmd, _webView, action, decisionHandler) => {
+        const reply = holdReply(decisionHandler, [FFIType.i64]);
+        let decision = POLICY_ALLOW;
+        try {
+          const policy = routesOf(self)?.policy;
+          if (policy !== undefined) {
+            decision = navigationPolicy(action, policy);
+          }
+        } finally {
+          reply(decision);
+        }
+      },
+    },
     {
       selector: 'webView:didStartProvisionalNavigation:',
       typeEncoding: 'v@:@@',
       args: ['object', 'object'],
-      impl: (self) => registry.get(self)?.({ type: 'did-start-loading' }),
+      impl: (self, _cmd, webView) => {
+        const handler = handlerOf(self);
+        // The web view's URL names the navigation from its start (getURL reads the committed one).
+        const url = cocoa().msgSend(webView, cocoa().selectors.get('URL'));
+        const absolute =
+          url === 0n ? 0n : cocoa().msgSend(url, cocoa().selectors.get('absoluteString'));
+        handler?.({ type: 'did-start-navigation', url: nsStringToString(absolute) });
+        handler?.({ type: 'did-start-loading' });
+      },
     },
     {
       selector: 'webView:didCommitNavigation:',
       typeEncoding: 'v@:@@',
       args: ['object', 'object'],
-      impl: (self) => registry.get(self)?.({ type: 'did-navigate' }),
+      impl: (self) => handlerOf(self)?.({ type: 'did-navigate' }),
     },
     {
       selector: 'webView:didFinishNavigation:',
       typeEncoding: 'v@:@@',
       args: ['object', 'object'],
       impl: (self) => {
-        const handler = registry.get(self);
+        const handler = handlerOf(self);
         handler?.({ type: 'did-finish-load' });
         handler?.({ type: 'did-stop-loading' });
       },
@@ -63,45 +98,33 @@ const ensureDelegateClass = (): Handle => {
       typeEncoding: 'v@:@@@',
       args: ['object', 'object', 'object'],
       impl: (self, _cmd, _webView, _navigation, error) => {
-        const handler = registry.get(self);
+        const handler = handlerOf(self);
         handler?.(failEvent(error));
         handler?.({ type: 'did-stop-loading' });
       },
+    },
+    {
+      // Implemented, it also stops WebKit reloading the page itself: the app decides, as in Electron.
+      selector: 'webViewWebContentProcessDidTerminate:',
+      typeEncoding: 'v@:@',
+      args: ['object'],
+      impl: (self) => handlerOf(self)?.({ type: 'render-process-gone' }),
     },
     {
       selector: 'webView:didFailProvisionalNavigation:withError:',
       typeEncoding: 'v@:@@@',
       args: ['object', 'object', 'object'],
       impl: (self, _cmd, _webView, _navigation, error) => {
-        const handler = registry.get(self);
+        const handler = handlerOf(self);
         handler?.(failEvent(error));
         handler?.({ type: 'did-stop-loading' });
       },
     },
-  ]);
-  return delegateClass;
-};
+  ];
+});
 
-export type NavigationDelegate = {
-  /** The Objective-C delegate instance to pass to `setNavigationDelegate:`. */
-  readonly handle: Handle;
-  /** Unregister and release the delegate instance (window teardown). */
-  readonly destroy: () => void;
-};
-
-/** Create a `WKNavigationDelegate` routing its callbacks to `onNavigation`. */
+/** A `WKNavigationDelegate` (pass to `setNavigationDelegate:`) routing events to `onNavigation`. */
 export const createNavigationDelegate = (
   onNavigation: (event: NativeNavigationEvent) => void,
-): NavigationDelegate => {
-  const rt = cocoa();
-  const cls = ensureDelegateClass();
-  const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
-  registry.set(handle, onNavigation);
-  return {
-    handle,
-    destroy: () => {
-      registry.delete(handle);
-      rt.msgSend(handle, rt.selectors.get('release'));
-    },
-  };
-};
+  policy: NavigationPolicy,
+): RoutedObject => createDelegate({ onNavigation, policy });

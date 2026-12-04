@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /** JavaScriptCoreGTK is its own shared object, separate from libwebkitgtk. */
@@ -13,23 +12,18 @@ export const JSC_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },
+  // (JSCValue*, guint indent) -> char* (transfer-full): g_free it, as above.
+  jsc_value_to_json: {
+    args: [FFIType.pointer, FFIType.u32],
+    returns: FFIType.pointer,
+  },
+  // (JSCValue*) -> gboolean.
+  jsc_value_is_undefined: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
+  },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof JSC_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadJscFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadJscFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBJSC_PATH, JSC_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadJscFFI = libraryAccessor('linux', 'loadJscFFI()', () =>
+  dlopenLinux(LIBJSC_PATH, JSC_FFI_SYMBOLS),
+);

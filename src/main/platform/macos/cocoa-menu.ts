@@ -1,5 +1,12 @@
 import { nsString } from './cocoa-foundation';
 import {
+  appMenuSetter,
+  keyEquivalent,
+  keyEquivalentModifierMask,
+  menuTitle,
+  roleSelector,
+} from './cocoa-menu-encoding';
+import {
   msgSendI64,
   msgSendPtr,
   msgSendPtr3,
@@ -9,20 +16,18 @@ import {
   msgSendU8,
 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
+import { sharedActionTarget } from './cocoa-runtime-class';
 import type { NativeMenuItemSpec } from '../services';
 import type { Handle } from './objc';
 
 // Every non-role item targets one shared BunmaskaMenuTarget (D026), which looks its spec up here.
 const clickRegistry = new Map<Handle, NativeMenuItemSpec>();
 
-let sharedTarget: Handle | undefined;
-
 const setState = (item: Handle, on: boolean): void => {
   msgSendI64(item, cocoa().selectors.get('setState:'), on ? 1n : 0n);
 };
 
-/** Electron semantics: a checkbox flips; a radio turns on and clears its adjacent radios. */
+/** Electron semantics: a checkbox flips; a radio turns on and clears the other radios up to the separators. */
 const toggleChecked = (item: Handle, type: 'checkbox' | 'radio'): void => {
   const rt = cocoa();
   if (type === 'checkbox') {
@@ -35,48 +40,43 @@ const toggleChecked = (item: Handle, type: 'checkbox' | 'radio'): void => {
   const at = (i: number): Handle => msgSendI64(menu, rt.selectors.get('itemAtIndex:'), BigInt(i));
   for (const step of [-1, 1]) {
     for (let i = index + step; i >= 0 && i < count; i += step) {
-      if (clickRegistry.get(at(i))?.type !== 'radio') {
+      const neighbour = at(i);
+      if (msgSendReturnsU8(neighbour, rt.selectors.get('isSeparatorItem')) === 1) {
         break;
       }
-      setState(at(i), false);
+      if (clickRegistry.get(neighbour)?.type === 'radio') {
+        setState(neighbour, false);
+      }
     }
   }
   setState(item, true);
 };
 
-const ensureTarget = (): Handle => {
-  if (sharedTarget !== undefined) {
-    return sharedTarget;
-  }
-  const rt = cocoa();
-  const targetClass = defineObjcClass('BunmaskaMenuTarget', 'NSObject', [
-    {
-      selector: 'bunmaskaMenuAction:',
-      typeEncoding: 'v@:@',
-      args: ['object'],
-      impl: (_self, _cmd, sender) => {
-        const spec = clickRegistry.get(sender);
-        if (spec?.type === 'checkbox' || spec?.type === 'radio') {
-          toggleChecked(sender, spec.type);
-        }
-        spec?.onClick?.();
-      },
-    },
+const ensureTarget = sharedActionTarget(
+  'BunmaskaMenuTarget',
+  'bunmaskaMenuAction:',
+  (sender) => {
+    const spec = clickRegistry.get(sender);
+    if (spec?.type === 'checkbox' || spec?.type === 'radio') {
+      toggleChecked(sender, spec.type);
+    }
+    spec?.onClick?.();
+  },
+  [
     {
       // AppKit autoenabling overwrites setEnabled: with this answer on every menu update.
       selector: 'validateMenuItem:',
       typeEncoding: 'c@:@',
       args: ['object'],
       returns: 'bool',
-      impl: (_self, _cmd, item) => msgSendReturnsU8(item, rt.selectors.get('isEnabled')),
+      impl: (_self, _cmd, item) =>
+        msgSendReturnsU8(item, cocoa().selectors.get('isEnabled')) === 1 ? 1 : 0,
     },
-  ]);
-  sharedTarget = rt.msgSend(
-    rt.msgSend(targetClass, rt.selectors.get('alloc')),
-    rt.selectors.get('init'),
-  );
-  return sharedTarget;
-};
+  ],
+);
+
+const sharedApplication = (): Handle =>
+  cocoa().msgSend(cocoa().classes.get('NSApplication'), cocoa().selectors.get('sharedApplication'));
 
 const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   const rt = cocoa();
@@ -87,21 +87,23 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   const checkable = spec.type === 'checkbox' || spec.type === 'radio';
   // A role item gets its first-responder selector and a nil target, so AppKit routes it up
   // the responder chain like the native shortcut (D035).
-  const isRole = spec.roleSelector !== undefined;
+  const selector = roleSelector(spec.role);
+  const isRole = selector !== undefined;
   const targeted = !isRole && (spec.type === 'normal' || checkable);
   // A nil action is the only way to keep a responder-chain role disabled under autoenabling.
   const action =
     isRole && spec.enabled
-      ? rt.selectors.get(spec.roleSelector as string)
+      ? rt.selectors.get(selector)
       : targeted
         ? rt.selectors.get('bunmaskaMenuAction:')
         : 0n;
+  const key = keyEquivalent(spec.accelerator);
   const item = msgSendPtr3(
     rt.msgSend(rt.classes.get('NSMenuItem'), rt.selectors.get('alloc')),
     rt.selectors.get('initWithTitle:action:keyEquivalent:'),
-    nsString(spec.label),
+    nsString(menuTitle(spec.label)),
     action,
-    nsString(spec.keyEquivalent),
+    nsString(key),
   );
 
   if (targeted) {
@@ -110,8 +112,9 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   }
 
   // Always set the mask: AppKit's Command-only default turns redo's Shift+Cmd+Z into Cmd+Z (D035).
-  if (spec.keyEquivalent !== '') {
-    msgSendI64(item, rt.selectors.get('setKeyEquivalentModifierMask:'), spec.modifierMask ?? 0n);
+  if (key !== '') {
+    const mask = keyEquivalentModifierMask(spec.accelerator);
+    msgSendI64(item, rt.selectors.get('setKeyEquivalentModifierMask:'), mask);
   }
 
   if (checkable) {
@@ -128,6 +131,11 @@ const realizeItem = (spec: NativeMenuItemSpec): Handle => {
   if (spec.type === 'submenu' && spec.submenu !== undefined) {
     const submenu = realizeMenu(spec.submenu);
     msgSendPtr(item, rt.selectors.get('setSubmenu:'), submenu);
+    const setter = appMenuSetter(spec.role);
+    // As in Electron, only a non-empty Window menu is handed over (by handOverRoleMenus).
+    if (setter !== undefined && (setter !== 'setWindowsMenu:' || spec.submenu.length > 0)) {
+      roleSubmenus.set(submenu, setter);
+    }
     rt.msgSend(submenu, rt.selectors.get('release'));
   }
 
@@ -143,12 +151,36 @@ export const realizeMenu = (items: ReadonlyArray<NativeMenuItemSpec>): Handle =>
   );
   for (const spec of items) {
     const item = realizeItem(spec);
+    if (spec.visible === false) {
+      // Electron's acceleratorWorksWhenHidden default: a hidden item is often a shortcut alias.
+      msgSendU8(item, rt.selectors.get('setHidden:'), 1);
+      msgSendU8(item, rt.selectors.get('setAllowsKeyEquivalentWhenHidden:'), 1);
+    }
     msgSendPtr(menu, rt.selectors.get('addItem:'), item);
     if (spec.type !== 'separator') {
       rt.msgSend(item, rt.selectors.get('release')); // separatorItem is +0
     }
   }
   return menu;
+};
+
+/** The Window, Help and Services submenus a role asks to hand to NSApp, keyed by submenu. */
+const roleSubmenus = new Map<Handle, string>();
+
+/**
+ * Hand the main menu's role submenus to NSApp. Only once the menu IS the main menu: with another
+ * main menu installed (the default one always is), AppKit kept its own Window menu instead.
+ */
+export const handOverRoleMenus = (menu: Handle): void => {
+  const rt = cocoa();
+  for (let i = 0; i < menuItemCount(menu); i += 1) {
+    const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), BigInt(i));
+    const submenu = rt.msgSend(item, rt.selectors.get('submenu'));
+    const setter = roleSubmenus.get(submenu);
+    if (setter !== undefined) {
+      msgSendPtr(sharedApplication(), rt.selectors.get(setter), submenu);
+    }
+  }
 };
 
 const forgetItems = (menu: Handle): void => {
@@ -158,6 +190,7 @@ const forgetItems = (menu: Handle): void => {
     clickRegistry.delete(item);
     const submenu = rt.msgSend(item, rt.selectors.get('submenu'));
     if (submenu !== 0n) {
+      roleSubmenus.delete(submenu);
       forgetItems(submenu);
     }
   }
@@ -182,9 +215,10 @@ let lastPopup: Handle = 0n;
 
 /** Install `menu` as the main menu; `0n` (nil) clears the menu bar. The replaced menu is disposed. */
 export const setApplicationMenu = (menu: Handle): void => {
-  const rt = cocoa();
-  const app = rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
-  msgSendPtr(app, rt.selectors.get('setMainMenu:'), menu);
+  msgSendPtr(sharedApplication(), cocoa().selectors.get('setMainMenu:'), menu);
+  if (menu !== 0n) {
+    handOverRoleMenus(menu);
+  }
   if (mainMenu !== menu) {
     disposeMenu(mainMenu);
     mainMenu = menu;

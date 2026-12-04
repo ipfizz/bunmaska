@@ -1,22 +1,33 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { observePowerEvents } from '../../../src/main/platform/macos/cocoa-power';
+import {
+  macosGetSystemIdleTime,
+  observePowerEvents,
+} from '../../../src/main/platform/macos/cocoa-power';
+import { macosIsOnBatteryPower } from '../../../src/main/platform/macos/iokit-ffi';
 
-// Exercises the real NSWorkspace + distributed notification observer registration
-// on macOS. A real sleep/wake/lock can't be triggered in CI, so the observers are
-// verified to attach without throwing (defineObjcClass + addObserver across both
-// notification centers).
-if (currentPlatform() === 'macos') {
-  describe('cocoa-power', () => {
-    test('observePowerEvents registers the sleep/wake/lock observers without throwing', () => {
-      expect(() =>
-        observePowerEvents({
-          onSuspend: () => undefined,
-          onResume: () => undefined,
-          onLockScreen: () => undefined,
-          onUnlockScreen: () => undefined,
-        }),
-      ).not.toThrow();
-    });
+// A real sleep, lock or unplug can't be triggered in CI: the observers are checked to attach,
+// and the queries against what the OS reports.
+describe.skipIf(currentPlatform() !== 'macos')('cocoa-power', () => {
+  test('observePowerEvents attaches the sleep, lock and power-source observers', () => {
+    expect(() =>
+      observePowerEvents({
+        onSuspend: () => undefined,
+        onResume: () => undefined,
+        onLockScreen: () => undefined,
+        onUnlockScreen: () => undefined,
+      }),
+    ).not.toThrow();
   });
-}
+
+  test('the idle time is a whole, non-negative number of seconds', () => {
+    const seconds = macosGetSystemIdleTime();
+    expect(Number.isInteger(seconds)).toBe(true);
+    expect(seconds).toBeGreaterThanOrEqual(0);
+  });
+
+  test('isOnBatteryPower agrees with the source pmset says the Mac draws from', () => {
+    const drawing = Bun.spawnSync(['pmset', '-g', 'ps']).stdout.toString();
+    expect(macosIsOnBatteryPower()).toBe(!drawing.includes("'AC Power'"));
+  });
+});

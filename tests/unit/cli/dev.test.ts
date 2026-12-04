@@ -1,26 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import {
-  DEV_DEFAULT_ENTRY,
-  type DevDeps,
-  DevSupervisor,
-  defaultDevDeps,
-  resolveDevEntry,
-} from '../../../src/cli/dev';
-import { type ChangeAction, classifyChange } from '../../../src/cli/dev-classify';
+import { type DevDeps, DevSupervisor } from '../../../src/cli/dev';
+import { defaultDevDeps } from '../../../src/cli/dev-command';
+import type { ChangeAction } from '../../../src/cli/dev-classify';
 import { tempProject } from '../../helpers/temp-project';
-
-describe('resolveDevEntry', () => {
-  test('prefers the explicit entry', () => {
-    expect(resolveDevEntry({ entry: 'a.ts' }, 'b.ts')).toBe('b.ts');
-  });
-
-  test('falls back to the config entry, then the default', () => {
-    expect(resolveDevEntry({ entry: 'a.ts' })).toBe('a.ts');
-    expect(resolveDevEntry({})).toBe(DEV_DEFAULT_ENTRY);
-  });
-});
 
 type HarnessOptions = {
   readonly classify?: (relPath: string) => ChangeAction;
@@ -31,6 +15,17 @@ type HarnessOptions = {
 };
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** A fixed rule for the supervisor's tests: the classifier itself is tested in dev-classify. */
+const byPath = (relPath: string): ChangeAction => {
+  if (relPath.startsWith('node_modules/')) {
+    return 'ignore';
+  }
+  if (relPath.startsWith('src/renderer/')) {
+    return 'rebuild';
+  }
+  return relPath.endsWith('.ts') ? 'restart' : 'reload';
+};
 
 /** A controllable harness over the supervisor's seams. */
 const makeHarness = (opts: HarnessOptions = {}) => {
@@ -48,7 +43,7 @@ const makeHarness = (opts: HarnessOptions = {}) => {
   const deps: DevDeps = {
     debounceMs: 100,
     ...(opts.killGraceMs !== undefined ? { killGraceMs: opts.killGraceMs } : {}),
-    ...(opts.classify !== undefined ? { classify: opts.classify } : {}),
+    classify: opts.classify ?? byPath,
     ...(opts.rebuild !== undefined
       ? {
           rebuild: () => {
@@ -136,8 +131,6 @@ const makeHarness = (opts: HarnessOptions = {}) => {
 
 const noop = (): void => undefined;
 
-const rendererAt = (relPath: string): ChangeAction => classifyChange(relPath, 'src/renderer');
-
 describe('DevSupervisor', () => {
   test('spawns the entry on construction', () => {
     const h = makeHarness();
@@ -168,7 +161,8 @@ describe('DevSupervisor', () => {
   test('by default an edit to a .js module the entry imports restarts', async () => {
     using p = tempProject({ 'main.js': "require('./ipc.js');", 'ipc.js': '' });
     const h = makeHarness();
-    new DevSupervisor(p.dir, 'main.js', h.deps);
+    const { classify: _fixedRule, ...defaultRule } = h.deps;
+    new DevSupervisor(p.dir, 'main.js', defaultRule);
     h.fire('ipc.js');
     await h.tick();
     expect(h.spawns).toHaveLength(2);
@@ -227,7 +221,7 @@ describe('DevSupervisor', () => {
 
 describe('DevSupervisor rebuild action', () => {
   test('a renderer change rebuilds without restarting or reloading directly', async () => {
-    const h = makeHarness({ classify: rendererAt, rebuild: noop });
+    const h = makeHarness({ rebuild: noop });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
     h.fire('src/renderer/App.tsx');
     await h.tick();
@@ -240,7 +234,6 @@ describe('DevSupervisor rebuild action', () => {
   test('a restart coalesced with a renderer change rebuilds before spawning', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -258,7 +251,6 @@ describe('DevSupervisor rebuild action', () => {
   test('a renderer change during a restart delays the spawn until it is rebuilt', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -277,7 +269,6 @@ describe('DevSupervisor rebuild action', () => {
 
   test('a throwing rebuild is logged and does not wedge later rebuilds', async () => {
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => Promise.reject(new Error('bundler exploded')),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -292,7 +283,6 @@ describe('DevSupervisor rebuild action', () => {
   test('rebuilds requested mid-build run once after it, never concurrently', async () => {
     const builds: Array<() => void> = [];
     const h = makeHarness({
-      classify: rendererAt,
       rebuild: () => new Promise<void>((r) => builds.push(r)),
     });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
@@ -312,13 +302,61 @@ describe('DevSupervisor rebuild action', () => {
   });
 
   test('a rebuild coalesced with a reload wins', async () => {
-    const h = makeHarness({ classify: rendererAt, rebuild: noop });
+    const h = makeHarness({ rebuild: noop });
     new DevSupervisor('/proj', 'src/main.ts', h.deps);
     h.fire('dist/renderer/main.js');
     h.fire('src/renderer/App.tsx');
     await h.tick();
     expect(h.rebuilds).toBe(1);
     expect(h.reloads).toBe(0);
+  });
+});
+
+/** Timers on a virtual clock: `advance` fires each one whose deadline it passes, in order. */
+const virtualClock = () => {
+  let now = 0;
+  let nextId = 1;
+  const pending = new Map<number, { readonly at: number; readonly fn: () => void }>();
+  return {
+    timers: {
+      set: (fn: () => void, ms: number): number => {
+        pending.set(nextId, { at: now + ms, fn });
+        nextId += 1;
+        return nextId - 1;
+      },
+      clear: (handle: unknown): void => {
+        pending.delete(handle as number);
+      },
+    },
+    advance: (ms: number): void => {
+      const until = now + ms;
+      for (;;) {
+        const due = [...pending].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at);
+        const [first] = due;
+        if (first === undefined) {
+          break;
+        }
+        pending.delete(first[0]);
+        now = first[1].at;
+        first[1].fn();
+      }
+      now = until;
+    },
+  };
+};
+
+describe('DevSupervisor debounce', () => {
+  test('a steady trickle of changes still restarts within the max wait', async () => {
+    // An app appending a log line every frame must not hold a main.ts edit back forever.
+    const clock = virtualClock();
+    const h = makeHarness();
+    new DevSupervisor('/proj', 'src/main.ts', { ...h.deps, timers: clock.timers });
+    for (let elapsed = 0; elapsed < 2000; elapsed += 50) {
+      h.fire('src/main.ts');
+      clock.advance(50);
+    }
+    await flush();
+    expect(h.spawns.length).toBeGreaterThan(1);
   });
 });
 
@@ -391,15 +429,20 @@ describe('defaultDevDeps', () => {
         `import { startDevReload } from ${JSON.stringify(devReload)};`,
         'const deadline = setTimeout(() => process.exit(2), 5000);',
         'startDevReload(() => {',
-        "  writeFileSync('reloaded.txt', process.env.BUNMASKA_DEV ?? '');",
+        "  writeFileSync('reloaded.txt', process.env.BUNMASKA_DEV + ':' + process.ppid);",
         '  clearTimeout(deadline);',
         '  process.exit(0);',
         '});',
       ].join('\n'),
     });
-    const child = defaultDevDeps(p.dir, () => undefined, { PATH: '' }).spawn('app.ts');
+    const child = defaultDevDeps(p.dir, {
+      log: noop,
+      env: { PATH: '' },
+      watch: { warn: noop, onFatal: noop },
+    }).spawn('app.ts');
     child.reload();
     expect(await child.exited).toBe(0);
-    expect(readFileSync(join(p.dir, 'reloaded.txt'), 'utf8')).toBe('1');
+    // The child knows it is the supervised one: BUNMASKA_DEV names its parent.
+    expect(readFileSync(join(p.dir, 'reloaded.txt'), 'utf8')).toBe(`${process.pid}:${process.pid}`);
   });
 });

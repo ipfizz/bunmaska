@@ -3,13 +3,18 @@ import { dlopen, FFIType, type Pointer } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
 import { cstr } from '../../../src/main/platform/cstr';
 import {
+  isWaylandSession,
   linuxGlobalShortcutBackend,
   pollX11ShortcutsOnce,
 } from '../../../src/main/platform/linux/x11-global-shortcut';
 import { loadX11FFI } from '../../../src/main/platform/linux/x11-ffi';
 import { CONTROL_MASK, SHIFT_MASK } from '../../../src/main/platform/linux/x11-keymap';
 
-const hasDisplay = currentPlatform() === 'linux' && linuxGlobalShortcutBackend.isSupported();
+// Gated on the X server, never on the code under test: a broken isSupported() must fail, not skip.
+const onX11 =
+  currentPlatform() === 'linux' &&
+  Boolean(process.env['DISPLAY']) &&
+  !isWaylandSession(process.env);
 
 const xSync = (dpy: Pointer): void => {
   loadX11FFI().symbols.XSync(dpy, 0);
@@ -25,7 +30,7 @@ const loadXtst = () =>
 
 const xtst = ((): ReturnType<typeof loadXtst> | null => {
   try {
-    return hasDisplay ? loadXtst() : null;
+    return onX11 ? loadXtst() : null;
   } catch {
     return null;
   }
@@ -47,9 +52,13 @@ const pumpShortcuts = async (until: () => boolean): Promise<void> => {
   }
 };
 
-describe.skipIf(!hasDisplay)('x11-global-shortcut under an X server', () => {
+describe.skipIf(!onX11)('x11-global-shortcut under an X server', () => {
   afterEach(() => {
     linuxGlobalShortcutBackend.unregisterAll();
+  });
+
+  test('supports global shortcuts on an X11 display', () => {
+    expect(linuxGlobalShortcutBackend.isSupported()).toBe(true);
   });
 
   test('register() grabs a letter combo', () => {

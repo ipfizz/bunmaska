@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { IpcMainImpl } from '../../../src/main/api/ipc-main';
+import { dispatchIpc, IpcMainImpl } from '../../../src/main/api/ipc-main';
 import type { WebContents } from '../../../src/main/api/web-contents';
 import { decodeEnvelope, encodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
-import type { NativeApplication, NativeWindow } from '../../../src/main/platform/native';
+import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
  * IPC end-to-end over a real WKWebView.
@@ -16,20 +17,15 @@ import type { NativeApplication, NativeWindow } from '../../../src/main/platform
  * `__bunmaska` - that is the isolation guarantee, proven in `isolation-e2e.test.ts`.
  */
 
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 if (currentPlatform() === 'macos') {
   describe('IPC end-to-end over a real webview', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
 
     beforeAll(() => {
-      app = createMacOSApplication();
-      app.start();
+      fixture = startNativeApp();
     });
 
-    afterAll(() => {
-      app.quit();
-    });
+    afterAll(() => fixture.stop());
 
     /**
      * Drive the isolated-world preload (via `sendEnvelopeToRenderer`) until an
@@ -48,7 +44,7 @@ if (currentPlatform() === 'macos') {
         win.webContents.sendEnvelopeToRenderer(
           encodeEnvelope({ kind: 'send', channel: triggerChannel, args: [] }),
         );
-        await delay(100);
+        await pump(100);
         for (const json of received) {
           const env = decodeEnvelope(json);
           if (predicate(env)) {
@@ -66,7 +62,7 @@ if (currentPlatform() === 'macos') {
         "  window.__bunmaska.send('hello', 1, 2);",
         '});',
       ].join('\n');
-      const win = app.createWindow({
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'ipc',
@@ -102,7 +98,7 @@ if (currentPlatform() === 'macos') {
         '});',
       ].join('\n');
 
-      const win = app.createWindow({
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'ipc',
@@ -114,8 +110,15 @@ if (currentPlatform() === 'macos') {
         received.push(json);
         const env = decodeEnvelope(json);
         if (env.kind === 'send' || env.kind === 'invoke') {
-          const event = { sender: {} as WebContents, reply: () => undefined };
-          const reply = await ipc.dispatch(env, event);
+          const event = {
+            type: 'frame' as const,
+            processId: 1,
+            frameId: 1,
+            sender: {} as WebContents,
+            senderFrame: null,
+            reply: () => undefined,
+          };
+          const reply = await dispatchIpc(ipc, env, event);
           if (reply !== undefined) {
             win.webContents.sendEnvelopeToRenderer(encodeEnvelope(reply));
           }

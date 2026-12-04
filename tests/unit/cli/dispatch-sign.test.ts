@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { BuildMacAppOptions, SignApp } from '../../../src/cli/build-macos';
+import type { BuildMacAppOptions } from '../../../src/cli/build-macos';
+import type { SignApp } from '../../../src/cli/mac-codesign';
 import { dispatch } from '../../../src/cli/index';
 import { currentPlatform } from '../../../src/common/platform';
 
 const onlyMac = currentPlatform() === 'macos';
 
-const NOTARIZE_ENV = ['APPLE_ID', 'TEAM_ID', 'BUNMASKA_NOTARIZE_PASSWORD'] as const;
+const NOTARIZE_ENV = [
+  'BUNMASKA_NOTARIZE_PROFILE',
+  'BUNMASKA_NOTARIZE_KEY',
+  'BUNMASKA_NOTARIZE_KEY_ID',
+] as const;
 const DEVELOPER_ID = 'Developer ID Application: Example (TEAMID123)';
 
 describe('dispatch routes --sign to the macOS builder', () => {
@@ -54,7 +59,7 @@ describe('dispatch --notarize', () => {
       {
         kind: 'build',
         entry: 'app.ts',
-        options: { target: 'macos', sign: DEVELOPER_ID, notarize: true },
+        options: { target: 'macos', name: 'app', sign: DEVELOPER_ID, notarize: true },
       },
       {
         buildMac: async (opts) => {
@@ -99,25 +104,21 @@ describe('dispatch --notarize', () => {
     expect(built).toBe(false);
   });
 
-  test.skipIf(!onlyMac)('skips notarytool without Apple credentials', async () => {
+  test.skipIf(!onlyMac)('skips notarytool without a keychain profile or API key', async () => {
     const { code, notarized } = await notarizeBuild();
     expect(code).toBe(0);
     expect(notarized).toEqual([]);
   });
 
   test.skipIf(!onlyMac)('notarizes the built .app when the credentials are set', async () => {
-    process.env['APPLE_ID'] = 'dev@example.com';
-    process.env['TEAM_ID'] = 'TEAMID123';
-    process.env['BUNMASKA_NOTARIZE_PASSWORD'] = 'app-specific';
+    process.env['BUNMASKA_NOTARIZE_PROFILE'] = 'bunmaska-notary';
     const { code, notarized } = await notarizeBuild();
     expect(code).toBe(0);
     expect(notarized).toEqual(['/tmp/app.app']);
   });
 
   test.skipIf(!onlyMac)('with --dmg, lets the builder notarize before it packages', async () => {
-    process.env['APPLE_ID'] = 'dev@example.com';
-    process.env['TEAM_ID'] = 'TEAMID123';
-    process.env['BUNMASKA_NOTARIZE_PASSWORD'] = 'app-specific';
+    process.env['BUNMASKA_NOTARIZE_PROFILE'] = 'bunmaska-notary';
     let captured: BuildMacAppOptions | undefined;
     const notarize = async (): Promise<void> => undefined;
     const code = await dispatch(

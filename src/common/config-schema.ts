@@ -4,6 +4,13 @@
  */
 
 import { isSystemEngine, parseEngineId } from './engine-id';
+import {
+  assertObject,
+  assertOptionalBoolean,
+  assertOptionalString,
+  assertOptionalStrings,
+} from './config-assert';
+import { type BunmaskaMacConfig, validateMacConfig } from './config-mac';
 import { InvalidArgumentError } from './errors';
 import { type Channel, DEFAULT_CHANNEL } from './manifest';
 
@@ -22,12 +29,12 @@ export type BunmaskaEngineFeedConfig = {
   readonly publicKey?: string;
 };
 
-/** The pinned-WebKit engine: the ONLY engine knob a user configures (D041). */
+/** The pinned engine: the ONLY engine knob a user configures (D041). */
 export type BunmaskaEngineConfig = {
   /**
-   * A full engine-id (`webkitgtk-6.0-2.52.4-bunmaska1-linux-x64`), `system` (the
-   * default: the OS WebView), or a bare upstream version (`2.52.4`), which builds
-   * do not resolve yet and bake as `system` with a warning.
+   * A full engine-id (`webkitgtk-6.0-2.52.4-bunmaska1-linux-x64`, or a `cef-` Blink id on
+   * macOS, D048), `system` (the default: the OS WebView), or a bare upstream version
+   * (`2.52.4`), which builds do not resolve yet and bake as `system` with a warning.
    */
   readonly webkit?: string;
   /** Copy the pinned engine into the bundle for offline/airgapped installs. */
@@ -60,10 +67,16 @@ export type BunmaskaConfig = {
   /** `.icns`/`.png` (macOS), `.png` (Linux), `.ico` (Windows); a build skips a type it cannot use. */
   readonly icon?: string;
   readonly updates?: BunmaskaUpdatesConfig;
-  /** Pinned-WebKit engine configuration (defaults to the system WebView). */
+  /** Pinned engine configuration (defaults to the system WebView). */
   readonly engine?: BunmaskaEngineConfig;
   /** The renderer build Bunmaska owns (optional; apps with their own bundler skip it). */
   readonly renderer?: BunmaskaRendererConfig;
+  /** Preloads `bunmaska build` must pre-bundle whose path does not contain "preload". */
+  readonly preload?: readonly string[];
+  /** URL schemes, Info.plist keys and entitlements for macOS builds. */
+  readonly mac?: BunmaskaMacConfig;
+  /** Globs, relative to the project root, of files a build ships whatever their type, or never. */
+  readonly assets?: { readonly include?: readonly string[]; readonly exclude?: readonly string[] };
 };
 
 /** The config file names searched for, in priority order. */
@@ -75,57 +88,6 @@ export const CONFIG_FILE_NAMES: readonly string[] = [
 
 /** Identity helper giving config authors type-checking and editor completion. */
 export const defineConfig = (config: BunmaskaConfig): BunmaskaConfig => config;
-
-const assertOptionalString = (
-  value: unknown,
-  field: string,
-  source: string,
-): string | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== 'string') {
-    throw new InvalidArgumentError(`${source}: "${field}" must be a string`);
-  }
-  return value;
-};
-
-const assertOptionalBoolean = (
-  value: unknown,
-  field: string,
-  source: string,
-): boolean | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== 'boolean') {
-    throw new InvalidArgumentError(`${source}: "${field}" must be a boolean`);
-  }
-  return value;
-};
-
-/** An object with only `known` keys, so a typo fails instead of being ignored. */
-const assertObject = (
-  value: unknown,
-  field: string,
-  known: readonly string[],
-  source: string,
-): Record<string, unknown> => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new InvalidArgumentError(
-      `${source}: ${field === '' ? 'config' : `"${field}"`} must be an object`,
-    );
-  }
-  for (const key of Object.keys(value)) {
-    if (!known.includes(key)) {
-      const path = field === '' ? key : `${field}.${key}`;
-      throw new InvalidArgumentError(
-        `${source}: unknown key "${path}" (known: ${known.join(', ')})`,
-      );
-    }
-  }
-  return value as Record<string, unknown>;
-};
 
 const isEnginePin = (pin: string): boolean => {
   if (isSystemEngine(pin) || /^\d+(?:\.\d+)+$/.test(pin)) {
@@ -144,7 +106,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
   const record = assertObject(
     raw,
     '',
-    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer'],
+    ['name', 'id', 'entry', 'icon', 'updates', 'engine', 'renderer', 'preload', 'mac', 'assets'],
     source,
   );
   const config: { -readonly [K in keyof BunmaskaConfig]: BunmaskaConfig[K] } = {};
@@ -183,7 +145,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
     const webkit = assertOptionalString(engineRecord['webkit'], 'engine.webkit', source);
     if (webkit !== undefined && !isEnginePin(webkit)) {
       throw new InvalidArgumentError(
-        `${source}: "engine.webkit" must be "system", an upstream version (2.52.4) or a full engine id (webkitgtk-6.0-2.52.4-bunmaska1-linux-x64), got ${JSON.stringify(webkit)}`,
+        `${source}: "engine.webkit" must be "system", an upstream version (2.52.4) or a full engine id (webkitgtk-6.0-2.52.4-bunmaska1-linux-x64, cef-154.0.28-154.0.8037.58-bunmaska1-macos-arm64), got ${JSON.stringify(webkit)}`,
       );
     }
     const embed = assertOptionalBoolean(engineRecord['embed'], 'engine.embed', source);
@@ -211,6 +173,23 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
     };
   }
 
+  const preload = assertOptionalStrings(record['preload'], 'preload', source);
+  if (preload !== undefined) {
+    config.preload = preload;
+  }
+  if (record['mac'] !== undefined) {
+    config.mac = validateMacConfig(record['mac'], source);
+  }
+  if (record['assets'] !== undefined) {
+    const assets = assertObject(record['assets'], 'assets', ['include', 'exclude'], source);
+    const include = assertOptionalStrings(assets['include'], 'assets.include', source);
+    const exclude = assertOptionalStrings(assets['exclude'], 'assets.exclude', source);
+    config.assets = {
+      ...(include !== undefined ? { include } : {}),
+      ...(exclude !== undefined ? { exclude } : {}),
+    };
+  }
+
   const renderer = record['renderer'];
   if (renderer !== undefined) {
     const rendererRecord = assertObject(renderer, 'renderer', ['entry', 'outDir', 'copy'], source);
@@ -221,14 +200,7 @@ export const validateConfig = (raw: unknown, source = 'bunmaska.config'): Bunmas
       );
     }
     const outDir = assertOptionalString(rendererRecord['outDir'], 'renderer.outDir', source);
-    const copyRaw = rendererRecord['copy'];
-    let copy: readonly string[] | undefined;
-    if (copyRaw !== undefined) {
-      if (!Array.isArray(copyRaw) || copyRaw.some((entryPath) => typeof entryPath !== 'string')) {
-        throw new InvalidArgumentError(`${source}: "renderer.copy" must be an array of strings`);
-      }
-      copy = copyRaw as string[];
-    }
+    const copy = assertOptionalStrings(rendererRecord['copy'], 'renderer.copy', source);
     config.renderer = {
       entry,
       ...(outDir !== undefined ? { outDir } : {}),

@@ -1,6 +1,6 @@
 /**
- * Minimal leveled diagnostics (Biome bans `console.*` in committed code). The
- * default sink writes to stderr at `warn` and above; tests swap it via {@link setLogSink}.
+ * Minimal leveled diagnostics (Biome bans `console.*` in committed code). The default sink writes
+ * to stderr at `warn` and above; apps route records elsewhere with the exported {@link setLogSink}.
  */
 
 export type LogLevel = 'silent' | 'error' | 'warn' | 'info' | 'debug';
@@ -43,7 +43,7 @@ export const setLogLevel = (level: LogLevel): void => {
   currentLevel = level;
 };
 
-/** Replace the global sink. Use a collecting sink in tests. */
+/** Replace the global sink, e.g. to forward framework diagnostics into the app's own log. */
 export const setLogSink = (sink: LogSink): void => {
   currentSink = sink;
 };

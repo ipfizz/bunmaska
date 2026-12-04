@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,12 +45,12 @@ describe.skipIf(currentPlatform() !== 'windows')('Windows safeStorage (DPAPI)', 
     expect(Buffer.from(dpapiUnprotect(sealed))).toEqual(Buffer.from(secret));
   });
 
-  test('getOrCreateKey returns a stable 32-byte key and persists it sealed', () => {
-    const first = windowsDpapiBackend.getOrCreateKey();
-    expect(first).toHaveLength(32);
-    expect(existsSync(join(home, 'safestorage.key'))).toBe(true);
-    // A second call reads the persisted (sealed) key back to the same bytes.
-    expect(windowsDpapiBackend.getOrCreateKey()).toEqual(first);
+  test('a written key is persisted sealed and reads back to the same bytes', () => {
+    const key = randomBytes(32);
+    expect(windowsDpapiBackend.readKey('bunmaska-probe')).toBeNull();
+    windowsDpapiBackend.writeKey('bunmaska-probe', key);
+    expect(existsSync(join(home, 'safestorage.bunmaska-probe.key'))).toBe(true);
+    expect(windowsDpapiBackend.readKey('bunmaska-probe')).toEqual(key);
   });
 
   test('isAvailable is true (DPAPI is always present on Windows)', () => {

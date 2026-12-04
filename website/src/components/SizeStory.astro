@@ -2,10 +2,10 @@
 import { HEAD } from "../styles/constants";
 
 const stats = [
-  { num: "~16-23 MB", label: "download" },
-  { num: "~60 MB", label: "installed" },
+  { num: "~40 MB", label: "download" },
+  { num: "~85 MB", label: "installed" },
   { num: "0", label: "runtime deps" },
-  { num: "0", label: "compiled native code" },
+  { num: "0", label: "prebuilt native binaries" },
 ];
 ---
 
@@ -13,7 +13,7 @@ const stats = [
   <div class="text-center">
     <p class="eyebrow mb-4">The whole thing</p>
     <h2 class={HEAD}>
-      ~16-23 MB. Yes, 
+      A third. Yes, 
       <span
         class="serif-accent text-accent-text"
       >
@@ -21,15 +21,15 @@ const stats = [
       </span>
     </h2>
     <p class="mt-4 text-text-muted">
-      Electron asks for 150 MB+ before it's done anything. Bunmaska is the
-      download you won't notice and the app you can't hear running.
+      The same one-window app is 115 MB to download on Electron and about 40 MB on
+      Bunmaska, because there is no browser inside it.
     </p>
   </div>
   <div class="mt-12 space-y-5 px-4 sm:px-12 lg:px-32">
     <div>
       <div class="mb-2 flex items-baseline justify-between">
         <span class="text-sm text-text-muted">A minimal Electron app</span>
-        <span class="font-mono text-sm text-text-faint">150 MB+</span>
+        <span class="font-mono text-sm text-text-faint">~115 MB</span>
       </div>
       <div class="h-2.5 w-full overflow-hidden rounded-full bg-bg-muted">
         <div class="h-full w-full rounded-full bg-border-strong"></div>
@@ -40,10 +40,10 @@ const stats = [
         <span class="text-sm text-text"
           >The same app, on Bunmaska</span
         >
-        <span class="font-mono text-sm text-accent-text">~16-23 MB</span>
+        <span class="font-mono text-sm text-accent-text">~40 MB</span>
       </div>
       <div class="h-2.5 w-full overflow-hidden rounded-full bg-bg-muted">
-        <div class="h-full rounded-full bg-accent" style="width:13%;"></div>
+        <div class="h-full rounded-full bg-accent" style="width:33%;"></div>
       </div>
     </div>
     <p class="text-center text-sm text-text-faint">

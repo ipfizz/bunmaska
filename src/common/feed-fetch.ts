@@ -7,6 +7,20 @@ export const isSecureFeedUrl = (parsed: URL): boolean =>
   parsed.protocol === 'https:' ||
   (parsed.protocol === 'http:' && LOCAL_FEED_HOSTS.has(parsed.hostname));
 
+/** `file` inside the feed directory `base`, keeping `base`'s query (an access token) and fragment. */
+export const feedFileUrl = (base: string, file: string): string => {
+  const url = new URL(base);
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${file.replace(/^\/+/, '')}`;
+  return url.href;
+};
+
+/** `url` with `suffix` added to its path, before any query: the `.sig` beside a file. */
+export const withPathSuffix = (url: string, suffix: string): string => {
+  const parsed = new URL(url);
+  parsed.pathname += suffix;
+  return parsed.href;
+};
+
 export const assertSizeWithin = (length: number, max: number, what: string): void => {
   if (length > max) {
     throw new Error(`${what} exceeds the ${max}-byte limit (got ${length})`);

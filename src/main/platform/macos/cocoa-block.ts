@@ -1,5 +1,8 @@
-import { FFIType, JSCallback, type Pointer, ptr } from 'bun:ffi';
-import { callFromNative, dataSymbolAddress, type Handle } from './objc';
+import { CFunction, FFIType, JSCallback, type Pointer, ptr, read } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
+import { dlopen } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
+import { callFromNative, dataSymbolAddress, type Handle, ptrIn } from './objc';
 
 /**
  * Hand-built ObjC Blocks for completion-handler APIs (D022b). The runtime calls a
@@ -50,10 +53,12 @@ export type BlockArg = number | bigint | null;
  * Build a block for a completion handler called exactly once; it frees itself after
  * firing. `argTypes` follow the implicit block pointer, which `handler` never sees.
  * Declare ObjC object params as `FFIType.u64`: `ptr` loses tagged-pointer bits (D029).
+ * `threadsafe` for a handler called on another queue (AVFoundation's): it runs later, on the JS thread.
  */
 export const makeOneShotBlock = (
   handler: (...args: BlockArg[]) => void,
   argTypes: readonly FFIType[] = [],
+  { threadsafe = false }: { readonly threadsafe?: boolean } = {},
 ): Handle => {
   let blockPtr = 0n;
   const cb = new JSCallback(
@@ -64,12 +69,12 @@ export const makeOneShotBlock = (
         cb.close();
       }, 0).unref();
     },
-    { args: [FFIType.ptr, ...argTypes], returns: FFIType.void },
+    { args: [FFIType.ptr, ...argTypes], returns: FFIType.void, threadsafe },
   );
   const invokePtr = cb.ptr;
   if (invokePtr === null) {
     cb.close();
-    throw new Error('cocoa-block: failed to allocate the block JSCallback');
+    throw new FFIError('cocoa-block: failed to allocate the block JSCallback');
   }
 
   const literal = new Uint8Array(BLOCK_LITERAL_SIZE);
@@ -83,4 +88,37 @@ export const makeOneShotBlock = (
   blockPtr = BigInt(ptr(literal));
   retained.set(blockPtr, { literal, cb });
   return blockPtr;
+};
+
+const blockRuntime = libraryAccessor('macos', 'libSystem blocks', () =>
+  dlopen('/usr/lib/libSystem.B.dylib', {
+    _Block_copy: { args: [FFIType.u64], returns: FFIType.u64 },
+    _Block_release: { args: [FFIType.u64], returns: FFIType.void },
+  }),
+);
+
+/**
+ * Copy WebKit's completion block and return a one-shot caller for it. WebKit raises an
+ * uncatchable NSException if the block is freed uncalled, so every path must call the reply.
+ */
+export const holdReply = (
+  block: Handle,
+  argTypes: FFIType[],
+): ((...args: (number | bigint)[]) => void) => {
+  const blocks = blockRuntime().symbols;
+  const held = blocks._Block_copy(block);
+  return (...args) => {
+    // A Block's invoke pointer lives at offset 16 and takes the block itself first (D022b).
+    const invoke = CFunction({
+      ptr: read.u64(ptrIn(held), 16),
+      args: [FFIType.u64, ...argTypes],
+      returns: FFIType.void,
+    });
+    try {
+      invoke(held, ...args);
+    } finally {
+      invoke.close();
+      blocks._Block_release(held);
+    }
+  };
 };

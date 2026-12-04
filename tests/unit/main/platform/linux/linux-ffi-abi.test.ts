@@ -13,9 +13,14 @@ import {
 import { GDK_FFI_SYMBOLS, loadGdkFFI } from '../../../../../src/main/platform/linux/gdk-ffi';
 import { loadGdkPixbufFFI } from '../../../../../src/main/platform/linux/gdk-pixbuf-ffi';
 import { GIO_FFI_SYMBOLS, loadGioFFI } from '../../../../../src/main/platform/linux/gio-ffi';
-import { GLIB_FFI_SYMBOLS, loadGlibFFI } from '../../../../../src/main/platform/linux/glib-ffi';
+import {
+  GLIB_FFI_SYMBOLS,
+  loadGlibFFI,
+  readBorrowedString,
+} from '../../../../../src/main/platform/linux/glib-ffi';
 import {
   GOBJECT_FFI_SYMBOLS,
+  GOBJECT_NEW_PAIR_SYMBOLS,
   loadGObjectFFI,
 } from '../../../../../src/main/platform/linux/gobject-ffi';
 import { loadGtkDialogFFI } from '../../../../../src/main/platform/linux/gtk-dialog-ffi';
@@ -27,10 +32,18 @@ import {
   loadLibnotifyFFI,
 } from '../../../../../src/main/platform/linux/libnotify-ffi';
 import { loadLibsecretFFI } from '../../../../../src/main/platform/linux/libsecret-ffi';
+import { CLEAR_ALL_WEBSITE_DATA } from '../../../../../src/main/platform/linux/linux-website-data';
 import { loadSoupFFI, SOUP_FFI_SYMBOLS } from '../../../../../src/main/platform/linux/soup-ffi';
 import {
+  loadWebKitSessionFFI,
+  WEBKIT_SESSION_FFI_SYMBOLS,
+} from '../../../../../src/main/platform/linux/webkit-session-ffi';
+import {
+  loadWebKitUriSchemeFFI,
+  WEBKIT_URI_SCHEME_FFI_SYMBOLS,
+} from '../../../../../src/main/platform/linux/webkit-uri-scheme-ffi';
+import {
   loadWebKitGtkFFI,
-  readGetUriResult,
   WEBKIT_LOAD_FINISHED,
   WEBKITGTK_FFI_SYMBOLS,
 } from '../../../../../src/main/platform/linux/webkitgtk-ffi';
@@ -66,14 +79,16 @@ const GBOOLEAN_RETURNS: ReadonlyArray<readonly [string, Sym]> = [
   ['notify_notification_close', LIBNOTIFY_FFI_SYMBOLS.notify_notification_close],
   ['soup_cookie_get_secure', SOUP_FFI_SYMBOLS.soup_cookie_get_secure],
   ['soup_cookie_get_http_only', SOUP_FFI_SYMBOLS.soup_cookie_get_http_only],
+  ['soup_message_headers_iter_next', SOUP_FFI_SYMBOLS.soup_message_headers_iter_next],
   [
     'webkit_cookie_manager_add_cookie_finish',
-    WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_add_cookie_finish,
+    WEBKIT_SESSION_FFI_SYMBOLS.webkit_cookie_manager_add_cookie_finish,
   ],
   [
     'webkit_cookie_manager_delete_cookie_finish',
-    WEBKITGTK_FFI_SYMBOLS.webkit_cookie_manager_delete_cookie_finish,
+    WEBKIT_SESSION_FFI_SYMBOLS.webkit_cookie_manager_delete_cookie_finish,
   ],
+  ['jsc_value_is_undefined', JSC_FFI_SYMBOLS.jsc_value_is_undefined],
 ];
 
 describe('gboolean is i32, never bool', () => {
@@ -92,6 +107,7 @@ describe('gboolean is i32, never bool', () => {
 const POINTER_GETTERS: ReadonlyArray<readonly [string, Sym]> = [
   ['webkit_web_view_get_uri', WEBKITGTK_FFI_SYMBOLS.webkit_web_view_get_uri],
   ['jsc_value_to_string', JSC_FFI_SYMBOLS.jsc_value_to_string],
+  ['jsc_value_to_json', JSC_FFI_SYMBOLS.jsc_value_to_json],
   ['g_file_get_path', GIO_FFI_SYMBOLS.g_file_get_path],
   ['soup_cookie_get_name', SOUP_FFI_SYMBOLS.soup_cookie_get_name],
   ['soup_cookie_get_domain', SOUP_FFI_SYMBOLS.soup_cookie_get_domain],
@@ -111,10 +127,16 @@ describe('string getters return a guardable pointer, not cstring', () => {
  */
 const PINNED_ARITY: ReadonlyArray<readonly [string, Sym, number]> = [
   ['g_object_new (gobject-ffi, property form)', GOBJECT_FFI_SYMBOLS.g_object_new, 4],
+  ['g_object_new (two properties)', GOBJECT_NEW_PAIR_SYMBOLS.g_object_new, 6],
   [
     'webkit_web_view_evaluate_javascript (WK6.0)',
     WEBKITGTK_FFI_SYMBOLS.webkit_web_view_evaluate_javascript,
     8,
+  ],
+  [
+    'webkit_web_view_call_async_javascript_function (WK6.0)',
+    WEBKITGTK_FFI_SYMBOLS.webkit_web_view_call_async_javascript_function,
+    9,
   ],
   [
     'webkit_user_content_manager_register_script_message_handler (WK6.0)',
@@ -140,8 +162,9 @@ describe('width-sensitive scalars', () => {
     expect(GDBUS_FFI_SYMBOLS.g_dbus_connection_signal_subscribe.returns).toBe(T.u32);
   });
 
-  test('webkit_uri_scheme_request_finish takes a 64-bit stream length', () => {
-    expect(WEBKITGTK_FFI_SYMBOLS.webkit_uri_scheme_request_finish.args[2]).toBe(T.i64);
+  test('a URI-scheme response takes a 64-bit stream length and a guint status', () => {
+    expect(WEBKIT_URI_SCHEME_FFI_SYMBOLS.webkit_uri_scheme_response_new.args[1]).toBe(T.i64);
+    expect(WEBKIT_URI_SCHEME_FFI_SYMBOLS.webkit_uri_scheme_response_set_status.args[1]).toBe(T.u32);
   });
 
   test('g_date_time_to_unix returns gint64 (i32 truncates post-2038 expirations)', () => {
@@ -171,12 +194,17 @@ describe('constants that change runtime behaviour', () => {
     expect(G_BUS_TYPE_SESSION).toBe(2);
   });
 
+  test('clearStorageData asks for website-data types newer than 6.0 (FILE_SYSTEM is 2.56)', () => {
+    const throughFileSystem = (1 << 13) - 1;
+    expect(CLEAR_ALL_WEBSITE_DATA & throughFileSystem).toBe(throughFileSystem);
+  });
+
   test('WEBKIT_LOAD_FINISHED is 3, not the last index of a 3-member enum', () => {
     expect(WEBKIT_LOAD_FINISHED).toBe(3);
   });
 
-  test('readGetUriResult maps a NULL uri to the empty string', () => {
-    expect(readGetUriResult(null)).toBe('');
+  test('readBorrowedString maps a NULL string (a view before its first load) to empty', () => {
+    expect(readBorrowedString(null)).toBe('');
   });
 });
 
@@ -195,6 +223,8 @@ const LOADERS: ReadonlyArray<readonly [string, () => unknown]> = [
   ['loadLibnotifyFFI', loadLibnotifyFFI],
   ['loadLibsecretFFI', loadLibsecretFFI],
   ['loadWebKitGtkFFI', loadWebKitGtkFFI],
+  ['loadWebKitSessionFFI', loadWebKitSessionFFI],
+  ['loadWebKitUriSchemeFFI', loadWebKitUriSchemeFFI],
   ['loadSoupFFI', loadSoupFFI],
   ['loadX11FFI', loadX11FFI],
 ];

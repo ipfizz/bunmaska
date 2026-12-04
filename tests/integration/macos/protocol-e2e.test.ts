@@ -1,56 +1,41 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { protocol } from '../../../src/main/api/protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
-import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
+import type { NativeWebContents } from '../../../src/main/platform/native';
+import { pumpUntil } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
-/**
- * End-to-end proof that a custom `app://` scheme serves content on a real
- * WKWebView.
- *
- * `protocol.handle('app', ...)` is registered BEFORE the window is created (the
- * scheme handler can only be set on the `WKWebViewConfiguration` before the view
- * exists). The view loads `app://host/index.html`; the `WKURLSchemeHandler` IMP
- * reads the request URL, dispatches it through the protocol registry, and serves
- * the bytes via NSData + NSURLResponse. We pump until did-finish-load, then read
- * the served DOM back with `executeJavaScript` — proving the bytes round-tripped
- * through the custom scheme into a live document.
- */
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await delay(step);
-  }
-};
+// A real WKWebView loads app:// pages from protocol.handle, registered before the window.
 
 const SERVED_HTML = '<html><body><h1 id=x>HELLO</h1></body></html>';
 
 if (currentPlatform() === 'macos') {
   describe('custom app:// scheme over a real WKWebView', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let contents: NativeWebContents;
     let didFinish = false;
 
     beforeAll(async () => {
       // Register the scheme BEFORE the window/web view exists.
-      protocol.handle('app', (request) => {
-        if (request.url === 'app://host/index.html') {
-          return { data: SERVED_HTML, mimeType: 'text/html' };
+      // Electron's handler shape: async, answering with a web Response.
+      protocol.handle('app', async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === '/index.html') {
+          return new Response(SERVED_HTML, { headers: { 'content-type': 'text/html' } });
         }
-        return undefined;
+        if (pathname === '/legacy.txt') {
+          return { data: 'LEGACY', mimeType: 'text/plain' };
+        }
+        return new Response('nope', { status: 404 });
       });
 
-      app = createMacOSApplication();
-      app.start();
-      const win = app.createWindow({
+      fixture = startNativeApp();
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'protocol',
         show: true,
-        protocol: { schemes: ['app'], dispatch: protocol.dispatch },
+        protocol: { schemes: ['app'], dispatch: dispatchProtocolRequest },
       });
       contents = win.webContents;
       contents.onNavigation((navEvent) => {
@@ -63,8 +48,8 @@ if (currentPlatform() === 'macos') {
       await pumpUntil(() => didFinish, 10000);
     });
 
-    afterAll(() => {
-      app.quit();
+    afterAll(async () => {
+      await fixture.stop();
       protocol.unhandle('app');
     });
 
@@ -79,6 +64,13 @@ if (currentPlatform() === 'macos') {
     test('executeJavaScript reads the served DOM content', async () => {
       const text = await contents.executeJavaScript("document.getElementById('x').textContent");
       expect(text).toBe('HELLO');
+    });
+
+    test("the page's fetch sees a Response's status and a { data } answer's body", async () => {
+      const seen = await contents.executeJavaScript(
+        "Promise.all([fetch('app://host/missing').then((r) => r.status), fetch('app://host/legacy.txt').then((r) => r.text())])",
+      );
+      expect(seen).toEqual([404, 'LEGACY']);
     });
   });
 }

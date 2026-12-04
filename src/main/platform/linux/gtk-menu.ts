@@ -1,20 +1,15 @@
-import { JSCallback, type Pointer } from 'bun:ffi';
-import { reportCallbackError } from '../../../common/report-error';
-import { cstr } from '../cstr';
+import { reportingThrows } from '../../../common/report-error';
 import type { MenuRealizer, NativeMenuItemSpec } from '../services';
-import { loadGlibFFI } from './glib-ffi';
-import { G_CONNECT_DEFAULT, loadGObjectFFI } from './gobject-ffi';
-import { loadGMenuFFI } from './gtk-menu-ffi';
+import { type Bindings, type Closable, realBindings } from './gtk-menu-bindings';
 import { deferCallbackClose } from './gtk-signals';
+
+export type { Bindings } from './gtk-menu-bindings';
 
 /**
  * GMenu models plus one GSimpleActionGroup per realization, inserted as `bunmaska` (D039).
- * Activate thunks stay retained for the menu's lifetime and are never closed: GObject jumps
- * into a freed trampoline on the next click (a past SIGSEGV). No accelerators are installed (D035).
+ * Only a realization no widget ever showed is released: a shown one keeps its activate thunks,
+ * or GObject jumps into a freed trampoline on the next click (a past SIGSEGV). No accelerators (D035).
  */
-
-/** `GSimpleAction::activate(action, parameter, user_data)`. */
-const ACTION_ACTIVATE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
 
 /** The prefix every realization's action group is inserted under. */
 export const ACTION_GROUP_PREFIX = 'bunmaska';
@@ -27,26 +22,8 @@ export const actionName = (): string => `menu-${actionCounter++}`;
 /** The `detailed_action` a GMenu item references, e.g. `bunmaska.menu-0`. */
 export const detailedAction = (name: string): string => `${ACTION_GROUP_PREFIX}.${name}`;
 
-type Closable = { close(): void };
-
-export type Bindings = {
-  gMenuNew(): bigint;
-  gMenuAppend(menu: bigint, label: string, detailed: string): void;
-  gMenuAppendSubmenu(menu: bigint, label: string, submenu: bigint): void;
-  gMenuAppendSection(menu: bigint, section: bigint): void;
-  gSimpleActionGroupNew(): bigint;
-  gSimpleActionNew(name: string): bigint;
-  /** A stateful boolean action (renders as a checked/unchecked menu item). */
-  gSimpleActionNewStatefulBool(name: string, state: boolean): bigint;
-  gSimpleActionSetEnabled(action: bigint, enabled: number): void;
-  gActionMapAddAction(group: bigint, action: bigint): void;
-  /** Returns the thunk, which the caller must retain. */
-  connectActivate(action: bigint, thunk: () => void): Closable;
-  /** `g_object_unref` a model or group handle. */
-  unref(handle: bigint): void;
-  /** Fire `detailed` on `group` without a click (tests). */
-  activateAction(group: bigint, detailed: string, parameter: bigint | null): void;
-};
+/** A check-mark action (borrowed from its realization's group) and the item it shows. */
+type Checkable = { readonly action: bigint; readonly spec: NativeMenuItemSpec };
 
 export type MenuEntry = {
   /** Also the realizer's handle. */
@@ -57,15 +34,15 @@ export type MenuEntry = {
   readonly actionNames: string[];
   /** Activate thunks; must outlive the menu. */
   readonly retained: Closable[];
+  readonly checkables: Checkable[];
   /** Kept so a window can re-realize the tree with role wiring. */
   readonly specs: ReadonlyArray<NativeMenuItemSpec>;
 };
 
 const menuEntries = new Map<bigint, MenuEntry>();
 
+/** Only the specs: every window realizes its own bar from them (D039). */
 export type CurrentAppMenu = {
-  readonly model: bigint;
-  readonly group: bigint;
   readonly specs: ReadonlyArray<NativeMenuItemSpec>;
 };
 
@@ -84,61 +61,6 @@ export const onAppMenuChanged = (
 
 let injectedBindings: Bindings | undefined;
 
-const realBindings = (): Bindings => {
-  const gio = loadGMenuFFI();
-  const gobject = loadGObjectFFI();
-  const asPtr = (h: bigint): Pointer => Number(h) as unknown as Pointer;
-  const asHandle = (p: Pointer | null): bigint => BigInt(p === null ? 0 : (p as unknown as number));
-  return {
-    gMenuNew: () => asHandle(gio.symbols.g_menu_new()),
-    gMenuAppend: (menu, label, detailed) =>
-      gio.symbols.g_menu_append(asPtr(menu), cstr(label), cstr(detailed)),
-    gMenuAppendSubmenu: (menu, label, submenu) =>
-      gio.symbols.g_menu_append_submenu(asPtr(menu), cstr(label), asPtr(submenu)),
-    gMenuAppendSection: (menu, section) =>
-      gio.symbols.g_menu_append_section(asPtr(menu), null, asPtr(section)),
-    gSimpleActionGroupNew: () => asHandle(gio.symbols.g_simple_action_group_new()),
-    gSimpleActionNew: (name) => asHandle(gio.symbols.g_simple_action_new(cstr(name), null)),
-    gSimpleActionNewStatefulBool: (name, state) =>
-      // g_variant_new_boolean returns a floating ref that new_stateful sinks.
-      asHandle(
-        gio.symbols.g_simple_action_new_stateful(
-          cstr(name),
-          null,
-          loadGlibFFI().symbols.g_variant_new_boolean(state ? 1 : 0),
-        ),
-      ),
-    gSimpleActionSetEnabled: (action, enabled) =>
-      gio.symbols.g_simple_action_set_enabled(asPtr(action), enabled),
-    gActionMapAddAction: (group, action) =>
-      gio.symbols.g_action_map_add_action(asPtr(group), asPtr(action)),
-    connectActivate: (action, thunk) => {
-      const callback = new JSCallback(
-        (_action: Pointer, _parameter: Pointer, _userData: Pointer): void => {
-          thunk();
-        },
-        ACTION_ACTIVATE_CB_DEF,
-      );
-      gobject.symbols.g_signal_connect_data(
-        asPtr(action),
-        cstr('activate'),
-        callback.ptr,
-        null,
-        null,
-        G_CONNECT_DEFAULT,
-      );
-      return callback;
-    },
-    unref: (handle) => gobject.symbols.g_object_unref(asPtr(handle)),
-    activateAction: (group, detailed, parameter) =>
-      gio.symbols.g_action_group_activate_action(
-        asPtr(group),
-        cstr(detailed),
-        parameter === null ? null : asPtr(parameter),
-      ),
-  };
-};
-
 const bindings = (): Bindings => injectedBindings ?? realBindings();
 
 /** Override the native bindings. Test-only. */
@@ -146,27 +68,31 @@ export const setBindingsForTesting = (fake: Bindings | undefined): void => {
   injectedBindings = fake;
 };
 
+const isChecked = (spec: NativeMenuItemSpec): boolean =>
+  spec.isChecked?.() ?? spec.checked ?? false;
+
+/** Electron flips `checked` in JS on a click; every live check mark follows, radio groups too. */
+const syncCheckMarks = (b: Bindings): void => {
+  for (const entry of menuEntries.values()) {
+    for (const { action, spec } of entry.checkables) {
+      b.gSimpleActionSetState(action, isChecked(spec));
+    }
+  }
+};
+
 type WalkContext = {
   readonly b: Bindings;
   readonly group: bigint;
   readonly actionNames: string[];
   readonly retained: Closable[];
+  readonly checkables: Checkable[];
   /** Per-window role handler; when set, a role item is wired live to it instead of being inert. */
   readonly dispatchRole?: ((spec: NativeMenuItemSpec) => void) | undefined;
 };
 
-/** Electron `&` mnemonics as GTK underlines (`&&` is a literal `&`); literal `_` doubled. */
-const gtkLabel = (label: string): string =>
+/** Electron `&` mnemonics as GTK (and dbusmenu) underlines (`&&` is a literal `&`); `_` doubled. */
+export const gtkLabel = (label: string): string =>
   label.replace(/_/g, '__').replace(/&(&?)/g, (_match, escaped: string) => (escaped ? '&' : '_'));
-
-/** Unwinding into the GLib dispatch would lose a click's error. */
-const guarded = (thunk: () => void) => (): void => {
-  try {
-    thunk();
-  } catch (error) {
-    reportCallbackError(error);
-  }
-};
 
 const wireAction = (
   ctx: WalkContext,
@@ -176,8 +102,9 @@ const wireAction = (
   action: bigint,
   thunk: () => void,
 ): void => {
-  ctx.retained.push(ctx.b.connectActivate(action, guarded(thunk)));
+  ctx.retained.push(ctx.b.connectActivate(action, reportingThrows(thunk)));
   ctx.b.gActionMapAddAction(ctx.group, action);
+  ctx.b.unref(action); // the group holds it now
   ctx.actionNames.push(name);
   ctx.b.gMenuAppend(model, gtkLabel(label), detailedAction(name));
 };
@@ -189,20 +116,25 @@ const appendItems = (
 ): void => {
   let model = root;
   for (const spec of items) {
+    if (spec.visible === false) {
+      continue;
+    }
     if (spec.type === 'separator') {
       // GTK draws a divider only above a NON-empty section, so later items go inside it.
       model = ctx.b.gMenuNew();
       ctx.b.gMenuAppendSection(root, model);
+      ctx.b.unref(model); // `root` holds the section; later items still go in through `model`.
       continue;
     }
     if (spec.type === 'submenu' && spec.submenu !== undefined) {
       const child = ctx.b.gMenuNew();
       appendItems(ctx, child, spec.submenu);
       ctx.b.gMenuAppendSubmenu(model, gtkLabel(spec.label), child);
+      ctx.b.unref(child);
       continue;
     }
-    // Role items act on THIS window via dispatchRole. Roles with no Linux action (quit, about)
-    // or realized without a dispatcher fall through to an inert label (D039).
+    // Role items act on THIS window via dispatchRole (D039). Roles with no Linux action, or
+    // realized without a dispatcher, fall through to their onClick, else an inert label.
     if (
       spec.role !== undefined &&
       ctx.dispatchRole !== undefined &&
@@ -215,18 +147,26 @@ const appendItems = (
       wireAction(ctx, model, spec.label, name, action, () => dispatch(spec));
       continue;
     }
-    if ((spec.type === 'checkbox' || spec.type === 'radio') && spec.onClick !== undefined) {
+    const onClick = spec.onClick;
+    if ((spec.type === 'checkbox' || spec.type === 'radio') && onClick !== undefined) {
       const name = actionName();
-      const action = ctx.b.gSimpleActionNewStatefulBool(name, spec.checked ?? false);
+      const action = ctx.b.gSimpleActionNewStatefulBool(name, isChecked(spec));
       ctx.b.gSimpleActionSetEnabled(action, spec.enabled ? 1 : 0);
-      wireAction(ctx, model, spec.label, name, action, spec.onClick);
+      ctx.checkables.push({ action, spec });
+      wireAction(ctx, model, spec.label, name, action, () => {
+        try {
+          onClick();
+        } finally {
+          syncCheckMarks(ctx.b);
+        }
+      });
       continue;
     }
-    if (spec.type === 'normal' && spec.onClick !== undefined) {
+    if (spec.type === 'normal' && onClick !== undefined) {
       const name = actionName();
       const action = ctx.b.gSimpleActionNew(name);
       ctx.b.gSimpleActionSetEnabled(action, spec.enabled ? 1 : 0);
-      wireAction(ctx, model, spec.label, name, action, spec.onClick);
+      wireAction(ctx, model, spec.label, name, action, onClick);
       continue;
     }
     // No onClick: an inert label.
@@ -242,13 +182,21 @@ const realizeCore = (
   const b = bindings();
   const model = b.gMenuNew();
   const group = b.gSimpleActionGroupNew();
-  const ctx: WalkContext = { b, group, actionNames: [], retained: [], dispatchRole };
+  const ctx: WalkContext = {
+    b,
+    group,
+    actionNames: [],
+    retained: [],
+    checkables: [],
+    dispatchRole,
+  };
   appendItems(ctx, model, items);
   const entry: MenuEntry = {
     model,
     group,
     actionNames: ctx.actionNames,
     retained: ctx.retained,
+    checkables: ctx.checkables,
     specs: items,
   };
   menuEntries.set(model, entry);
@@ -265,24 +213,33 @@ export const realizeForWindow = (
 ): MenuEntry => realizeCore(items, dispatchRole);
 
 /**
- * Re-realize `handle` with its role items dispatching to one window, and release the original.
- * Only for a handle no widget ever showed: its actions are unreachable, so closing its thunks
- * cannot race a click.
+ * Release `handle`'s realization, keeping its specs. Only for a handle no widget ever showed:
+ * its actions are unreachable, so closing its thunks cannot race a click.
  */
-export const rewireForWindow = (
-  handle: bigint,
-  dispatchRole: (spec: NativeMenuItemSpec) => void,
-): MenuEntry | undefined => {
-  const original = menuEntries.get(handle);
-  if (original === undefined) {
+const releaseUnshown = (handle: bigint): MenuEntry | undefined => {
+  const entry = menuEntries.get(handle);
+  if (entry === undefined) {
     return undefined;
   }
   menuEntries.delete(handle);
   const b = bindings();
-  b.unref(original.model);
-  b.unref(original.group);
-  deferCallbackClose(original.retained);
-  return realizeCore(original.specs, dispatchRole);
+  b.unref(entry.model);
+  b.unref(entry.group);
+  deferCallbackClose(entry.retained);
+  return entry;
+};
+
+/** The specs of a never-shown `handle`, its realization released: for a host that draws them. */
+export const takeMenuSpecs = (handle: bigint): ReadonlyArray<NativeMenuItemSpec> | undefined =>
+  releaseUnshown(handle)?.specs;
+
+/** Re-realize a never-shown `handle` with its role items dispatching to one window. */
+export const rewireForWindow = (
+  handle: bigint,
+  dispatchRole: (spec: NativeMenuItemSpec) => void,
+): MenuEntry | undefined => {
+  const original = releaseUnshown(handle);
+  return original === undefined ? undefined : realizeCore(original.specs, dispatchRole);
 };
 
 /** Also swaps (or, for `null`, removes) the bars of live windows, as Electron does on Linux. */
@@ -290,11 +247,11 @@ const setApplicationMenu = (menuHandle: bigint | null): void => {
   if (menuHandle === null) {
     currentAppMenu = undefined;
   } else {
-    const entry = menuEntries.get(menuHandle);
+    const entry = releaseUnshown(menuHandle);
     if (entry === undefined) {
       throw new Error(`setApplicationMenu: unknown menu handle ${menuHandle}`);
     }
-    currentAppMenu = { model: entry.model, group: entry.group, specs: entry.specs };
+    currentAppMenu = { specs: entry.specs };
   }
   for (const listener of [...appMenuListeners]) {
     listener(currentAppMenu);

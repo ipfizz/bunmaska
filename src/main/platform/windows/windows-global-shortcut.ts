@@ -32,15 +32,24 @@ const NAMED_VK = new Map<string, number>([
   ['End', 0x23],
   ['PageUp', 0x21],
   ['PageDown', 0x22],
-  ['Plus', 0xbb], // VK_OEM_PLUS
   ['Insert', 0x2d],
+  ['PrintScreen', 0x2c],
+  ['Capslock', 0x14],
+  ['Numlock', 0x90],
+  ['Scrolllock', 0x91],
   ['nummult', 0x6a],
   ['numadd', 0x6b],
   ['numsub', 0x6d],
   ['numdec', 0x6e],
   ['numdiv', 0x6f],
   ...Array.from({ length: 10 }, (_, digit): [string, number] => [`num${digit}`, 0x60 + digit]),
-  // ponytail: no media/volume keys yet; they are VK_VOLUME_MUTE (0xAD) through VK_MEDIA_PLAY_PAUSE (0xB3).
+  ['VolumeMute', 0xad],
+  ['VolumeDown', 0xae],
+  ['VolumeUp', 0xaf],
+  ['MediaNextTrack', 0xb0],
+  ['MediaPreviousTrack', 0xb1],
+  ['MediaStop', 0xb2],
+  ['MediaPlayPause', 0xb3],
 ]);
 
 /** Common US-layout OEM punctuation virtual-key codes (layout-dependent). */
@@ -56,6 +65,23 @@ const PUNCTUATION_VK = new Map<string, number>([
   ['.', 0xbe],
   ['/', 0xbf],
   ['`', 0xc0],
+]);
+
+/** Electron's fixed US mapping (keyboard_util.cc): a character typed with Shift, by its key's VK. */
+const SHIFTED_VK = new Map<string, number>([
+  [')', 0x30],
+  ...[...'!@#$%^&*('].map((char, index): [string, number] => [char, 0x31 + index]),
+  ['_', 0xbd],
+  ['Plus', 0xbb],
+  ['{', 0xdb],
+  ['}', 0xdd],
+  ['|', 0xdc],
+  [':', 0xba],
+  ['"', 0xde],
+  ['<', 0xbc],
+  ['>', 0xbe],
+  ['?', 0xbf],
+  ['~', 0xc0],
 ]);
 
 const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
@@ -89,7 +115,8 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   if (parsed === undefined) {
     return undefined;
   }
-  const vk = keyToVirtualKey(parsed.key);
+  const shifted = SHIFTED_VK.get(parsed.key);
+  const vk = shifted ?? keyToVirtualKey(parsed.key);
   if (vk === undefined) {
     return undefined;
   }
@@ -100,7 +127,7 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   if (parsed.alt) {
     modifiers |= MOD_ALT;
   }
-  if (parsed.shift) {
+  if (parsed.shift || shifted !== undefined) {
     modifiers |= MOD_SHIFT;
   }
   if (parsed.super || parsed.meta) {
@@ -109,7 +136,7 @@ export const acceleratorToHotkey = (accelerator: string): Hotkey | undefined => 
   return { vk, modifiers };
 };
 
-/** The Windows backend plus the pump hook the cooperative drain calls per message. */
+/** The Windows backend plus the hook its hidden message window calls per message. */
 export type WindowsGlobalShortcutBackend = GlobalShortcutBackend & {
   /** Fire the matching callback for a `WM_HOTKEY` message; `true` if it was one. */
   dispatchHotkeyMessage(message: number, wParam: bigint): boolean;
@@ -141,8 +168,8 @@ export const createWindowsGlobalShortcutBackend = (
   };
 
   // Never register against the thread (hwnd NULL): a modal loop (message box, menu,
-  // window drag) drops thread messages. Posted to this window, WM_HOTKEY reaches the pump's
-  // inspector normally and the window's handler while a modal loop runs.
+  // window drag) drops thread messages. Posted to this window, WM_HOTKEY reaches its guarded
+  // handler from the pump's dispatch and from any modal loop's.
   let window: { readonly hwnd: bigint } | undefined;
   const hotkeyWindow = (): bigint => {
     window ??= createWindow((message, wParam) => {
@@ -195,5 +222,5 @@ export const createWindowsGlobalShortcutBackend = (
   };
 };
 
-/** The process-wide Windows globalShortcut backend (the pump dispatches into it). */
+/** The process-wide Windows globalShortcut backend. */
 export const windowsGlobalShortcutBackend = createWindowsGlobalShortcutBackend();

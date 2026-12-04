@@ -23,7 +23,7 @@ import type { NativeMenuItemSpec } from '../../../../../src/main/platform/servic
  * integration test.
  */
 
-type Call = { fn: string; args: unknown[] };
+type Call = { fn: string; args: unknown[]; ret?: bigint };
 
 /** A fake pointer is just a tagged number so identity comparisons work. */
 let nextPtr = 1000;
@@ -41,7 +41,7 @@ const makeFakeBindings = (): { bindings: Bindings; calls: Call[] } => {
   const bindings: Bindings = {
     gMenuNew: () => {
       const p = fakePtr();
-      calls.push({ fn: 'gMenuNew', args: [] });
+      calls.push({ fn: 'gMenuNew', args: [], ret: p });
       return p;
     },
     gMenuAppend: (menu, label, detailed) => {
@@ -63,18 +63,21 @@ const makeFakeBindings = (): { bindings: Bindings; calls: Call[] } => {
       const p = fakePtr();
       lastNewAction = p;
       lastNewActionName = name;
-      calls.push({ fn: 'gSimpleActionNew', args: [name] });
+      calls.push({ fn: 'gSimpleActionNew', args: [name], ret: p });
       return p;
     },
     gSimpleActionNewStatefulBool: (name, state) => {
       const p = fakePtr();
       lastNewAction = p;
       lastNewActionName = name;
-      calls.push({ fn: 'gSimpleActionNewStatefulBool', args: [name, state] });
+      calls.push({ fn: 'gSimpleActionNewStatefulBool', args: [name, state], ret: p });
       return p;
     },
     gSimpleActionSetEnabled: (action, enabled) => {
       calls.push({ fn: 'gSimpleActionSetEnabled', args: [action, enabled] });
+    },
+    gSimpleActionSetState: (action, state) => {
+      calls.push({ fn: 'gSimpleActionSetState', args: [action, state] });
     },
     gActionMapAddAction: (group, action) => {
       // Record the action under its name so activate() can find it.
@@ -130,10 +133,9 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         label: 'Alpha',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => undefined,
       },
-      { label: 'Beta', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
+      { label: 'Beta', type: 'normal', enabled: true, onClick: () => undefined },
     ];
     linuxMenuRealizer.realize(items);
     expect(calls.filter((c) => c.fn === 'gSimpleActionNew')).toHaveLength(2);
@@ -151,7 +153,6 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         type: 'checkbox',
         enabled: true,
         checked: true,
-        keyEquivalent: '',
         onClick: () => undefined,
       },
     ]);
@@ -171,14 +172,12 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         label: 'Alpha',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => fired.push('alpha'),
       },
       {
         label: 'Beta',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => fired.push('beta'),
       },
     ]);
@@ -201,7 +200,6 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         label: 'Bad',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => {
           throw boom;
         },
@@ -236,16 +234,14 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         label: '&File',
         type: 'submenu',
         enabled: true,
-        keyEquivalent: '',
         submenu: [
           {
             label: 'my_notes.txt',
             type: 'normal',
             enabled: true,
-            keyEquivalent: '',
             onClick: () => undefined,
           },
-          { label: 'Save && Quit', type: 'normal', enabled: true, keyEquivalent: '' },
+          { label: 'Save && Quit', type: 'normal', enabled: true },
         ],
       },
     ]);
@@ -259,19 +255,29 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
     const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);
     linuxMenuRealizer.realize([
-      { label: 'Off', type: 'normal', enabled: false, keyEquivalent: '', onClick: () => undefined },
+      { label: 'Off', type: 'normal', enabled: false, onClick: () => undefined },
     ]);
     const enabledCalls = calls.filter((c) => c.fn === 'gSimpleActionSetEnabled');
     expect(enabledCalls).toHaveLength(1);
     expect(enabledCalls[0]?.args[1]).toBe(0);
   });
 
-  test('does not create an action for an item without onClick', () => {
+  test('leaves a hidden item and a hidden separator out of the model', () => {
     const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);
     linuxMenuRealizer.realize([
-      { label: 'Inert', type: 'normal', enabled: true, keyEquivalent: '' },
+      { label: 'Shown', type: 'normal', enabled: true },
+      { label: 'Debug', type: 'normal', enabled: true, visible: false, onClick: () => undefined },
+      { label: '', type: 'separator', enabled: true, visible: false },
     ]);
+    expect(calls.filter((c) => c.fn === 'gMenuAppend').map((c) => c.args[1])).toEqual(['Shown']);
+    expect(calls.filter((c) => c.fn === 'gMenuAppendSection')).toHaveLength(0);
+  });
+
+  test('does not create an action for an item without onClick', () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    linuxMenuRealizer.realize([{ label: 'Inert', type: 'normal', enabled: true }]);
     expect(calls.filter((c) => c.fn === 'gSimpleActionNew')).toHaveLength(0);
     // The label still appears as a (disabled-looking) model entry with no action.
     expect(calls.filter((c) => c.fn === 'gMenuAppend')).toHaveLength(1);
@@ -281,9 +287,9 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
     const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);
     const handle = linuxMenuRealizer.realize([
-      { label: 'A', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-      { label: '', type: 'separator', enabled: true, keyEquivalent: '' },
-      { label: 'B', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
+      { label: 'A', type: 'normal', enabled: true, onClick: () => undefined },
+      { label: '', type: 'separator', enabled: true },
+      { label: 'B', type: 'normal', enabled: true, onClick: () => undefined },
     ]);
     const sections = calls.filter((c) => c.fn === 'gMenuAppendSection');
     expect(sections).toHaveLength(1);
@@ -303,13 +309,12 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
         label: 'File',
         type: 'submenu',
         enabled: true,
-        keyEquivalent: '',
         submenu: [
           {
             label: 'New',
             type: 'normal',
             enabled: true,
-            keyEquivalent: 'n',
+            accelerator: 'CmdOrCtrl+N',
             onClick: () => fired.push('new'),
           },
         ],
@@ -331,10 +336,67 @@ describe('linuxMenuRealizer.realize (fake bindings)', () => {
     const { bindings } = makeFakeBindings();
     setBindingsForTesting(bindings);
     const handle = linuxMenuRealizer.realize([
-      { label: 'A', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-      { label: 'B', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
+      { label: 'A', type: 'normal', enabled: true, onClick: () => undefined },
+      { label: 'B', type: 'normal', enabled: true, onClick: () => undefined },
     ]);
     expect(getMenuEntry(handle)?.retained).toHaveLength(2);
+  });
+});
+
+describe('check marks (fake bindings)', () => {
+  const checkbox = (state: { checked: boolean }): NativeMenuItemSpec => ({
+    label: 'Wrap',
+    type: 'checkbox',
+    enabled: true,
+    checked: state.checked,
+    isChecked: () => state.checked,
+    onClick: () => {
+      state.checked = !state.checked;
+    },
+  });
+
+  test("a click moves the check mark in every live realization to the item's state", () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const spec = checkbox({ checked: false });
+    const first = realizeForWindow([spec], () => undefined);
+    realizeForWindow([spec], () => undefined);
+    const actions = calls.filter((c) => c.fn === 'gSimpleActionNewStatefulBool').map((c) => c.ret);
+    bindings.activateAction(first.group, detailedAction(first.actionNames[0] as string), null);
+    const states = calls
+      .filter((c) => c.fn === 'gSimpleActionSetState' && actions.includes(c.args[0] as bigint))
+      .map((c) => c.args);
+    expect(states).toEqual(actions.map((action) => [action, true]));
+  });
+
+  test("a menu realized later shows the item's current state, not the old snapshot", () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const state = { checked: true };
+    const spec = checkbox(state);
+    state.checked = false;
+    linuxMenuRealizer.realize([spec]);
+    expect(calls.find((c) => c.fn === 'gSimpleActionNewStatefulBool')?.args[1]).toBe(false);
+  });
+});
+
+describe('references (fake bindings)', () => {
+  test('drops its own reference to each section, submenu and action the menu then holds', () => {
+    const { bindings, calls } = makeFakeBindings();
+    setBindingsForTesting(bindings);
+    const handle = linuxMenuRealizer.realize([
+      { label: 'A', type: 'normal', enabled: true, onClick: () => undefined },
+      { label: '', type: 'separator', enabled: true },
+      {
+        label: 'More',
+        type: 'submenu',
+        enabled: true,
+        submenu: [{ label: 'B', type: 'checkbox', enabled: true, onClick: () => undefined }],
+      },
+    ]);
+    const created = calls.filter((c) => c.ret !== undefined).map((c) => c.ret);
+    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
+    expect(unrefs.sort()).toEqual(created.filter((h) => h !== handle).sort());
   });
 });
 
@@ -343,7 +405,6 @@ describe('realizeForWindow (per-window role wiring)', () => {
     label,
     type: 'normal',
     enabled: true,
-    keyEquivalent: '',
     ...extra,
   });
 
@@ -378,6 +439,7 @@ describe('realizeForWindow (per-window role wiring)', () => {
     const copy = role('Copy', { role: 'copy', editingCommand: 'Copy' });
     const handle = linuxMenuRealizer.realize([copy, role('Open', { onClick: () => undefined })]);
     const original = getMenuEntry(handle);
+    const realized = calls.length;
     const dispatched: NativeMenuItemSpec[] = [];
     const entry = rewireForWindow(handle, (s) => dispatched.push(s));
     bindings.activateAction(
@@ -387,8 +449,8 @@ describe('realizeForWindow (per-window role wiring)', () => {
     );
     expect(dispatched).toEqual([copy]);
     expect(getMenuEntry(handle)).toBeUndefined();
-    const unrefs = calls.filter((c) => c.fn === 'unref').map((c) => c.args[0]);
-    expect(unrefs).toEqual([original?.model, original?.group]);
+    const unrefs = calls.slice(realized).filter((c) => c.fn === 'unref');
+    expect(unrefs.slice(0, 2).map((c) => c.args[0])).toEqual([original?.model, original?.group]);
     expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(0);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(1);
@@ -405,32 +467,40 @@ describe('shared app-menu state', () => {
     expect(getCurrentAppMenu()).toBeUndefined();
   });
 
-  test('setApplicationMenu stores the realized model + group as the current menu', () => {
-    const { bindings } = makeFakeBindings();
+  test('setApplicationMenu keeps the specs and releases the realization no window shows', async () => {
+    const { bindings, calls } = makeFakeBindings();
     setBindingsForTesting(bindings);
-    const handle = linuxMenuRealizer.realize([
-      { label: 'App', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-    ]);
-    linuxMenuRealizer.setApplicationMenu(handle);
-    const current = getCurrentAppMenu();
+    const specs: NativeMenuItemSpec[] = [
+      { label: 'App', type: 'normal', enabled: true, onClick: () => undefined },
+    ];
+    const handle = linuxMenuRealizer.realize(specs);
     const entry = getMenuEntry(handle);
-    expect(current?.model).toBe(entry?.model as bigint);
-    expect(current?.group).toBe(entry?.group as bigint);
+    const realized = calls.length;
+    linuxMenuRealizer.setApplicationMenu(handle);
+    expect(getCurrentAppMenu()?.specs).toBe(specs);
+    expect(getMenuEntry(handle)).toBeUndefined();
+    const unrefs = calls
+      .slice(realized)
+      .filter((c) => c.fn === 'unref')
+      .map((c) => c.args[0]);
+    expect(unrefs).toEqual([entry?.model, entry?.group]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.fn === 'closeThunk')).toHaveLength(1);
   });
 
   test('setApplicationMenu tells live windows about a new menu and about null', () => {
     const { bindings } = makeFakeBindings();
     setBindingsForTesting(bindings);
-    const seen: Array<bigint | undefined> = [];
-    const unsubscribe = onAppMenuChanged((menu) => seen.push(menu?.model));
-    const first = linuxMenuRealizer.realize([]);
-    const second = linuxMenuRealizer.realize([]);
-    linuxMenuRealizer.setApplicationMenu(first);
+    const seen: Array<string | undefined> = [];
+    const unsubscribe = onAppMenuChanged((menu) => seen.push(menu?.specs[0]?.label));
+    const bar = (label: string): bigint =>
+      linuxMenuRealizer.realize([{ label, type: 'submenu', enabled: true, submenu: [] }]);
+    linuxMenuRealizer.setApplicationMenu(bar('First'));
     linuxMenuRealizer.setApplicationMenu(null);
-    linuxMenuRealizer.setApplicationMenu(second);
+    linuxMenuRealizer.setApplicationMenu(bar('Second'));
     unsubscribe();
-    linuxMenuRealizer.setApplicationMenu(first);
-    expect(seen).toEqual([first, undefined, second]);
+    linuxMenuRealizer.setApplicationMenu(bar('Third'));
+    expect(seen).toEqual(['First', undefined, 'Second']);
   });
 
   test('throws if setApplicationMenu is given an unknown handle', () => {

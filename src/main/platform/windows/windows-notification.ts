@@ -1,25 +1,21 @@
-import { ptr } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import type { NotificationBackend, NotificationHandle, NotificationSpec } from '../services';
-import { loadUser32 } from './win32-ffi';
-import { loadShell32, NIM_ADD, NIM_DELETE, notifyIconData } from './win32-shell-ffi';
-import { createMessageWindow } from './windows-message-window';
+import type { MessageHandler } from './windows-message-window';
+import { createNotifyIcon, type NotifyIcon, type NotifyIconContent } from './windows-notify-icon';
 
 // A notification is a tray-icon balloon, which Windows 10/11 shows as a toast; flat C, no
-// WinRT COM. ponytail: no rich toasts or AppUserModelID, add them with the WinRT toast API.
+// WinRT COM. ponytail: no rich toasts, add them with the WinRT toast API.
 
 /** The notification icon's callback message (WM_APP range). */
 export const WM_NOTIFICATION = 0x8000 + 2;
 
 const NIIF_INFO = 0x1;
 const NIIF_NOSOUND = 0x10;
-const IDI_APPLICATION = 32512n;
 
 /** Balloon-dismissal notification codes (in the low word of the callback `lParam`). */
 const NIN_BALLOONHIDE = 0x0403;
 const NIN_BALLOONTIMEOUT = 0x0404;
 const NIN_BALLOONUSERCLICK = 0x0405;
-
-let nextUid = 1;
 
 /** The `dwInfoFlags` for a notification balloon (info icon; muted when silent). Pure. */
 export const notificationInfoFlags = (silent: boolean): number =>
@@ -39,50 +35,59 @@ export const isBalloonDismiss = (
   return code === NIN_BALLOONHIDE || code === NIN_BALLOONTIMEOUT || code === NIN_BALLOONUSERCLICK;
 };
 
-/** The balloon `NOTIFYICONDATAW` for `spec` (also valid for NIM_DELETE). */
-const buildNotifyData = (
-  hwnd: bigint,
+/** A user click on the balloon (distinct from timeout/hide). Pure. */
+export const isBalloonClick = (
+  message: number,
+  wParam: number,
+  lParam: number,
   uid: number,
-  hIcon: bigint,
-  spec: NotificationSpec,
-): Uint8Array =>
-  notifyIconData({
-    hwnd,
-    uid,
-    callbackMessage: WM_NOTIFICATION,
-    hIcon,
-    info: {
-      // The subtitle (where present) prefixes the body as a first line.
-      text: spec.subtitle.length > 0 ? `${spec.subtitle}\n${spec.body}` : spec.body,
-      title: spec.title,
-      flags: notificationInfoFlags(spec.silent),
-    },
-  });
+): boolean =>
+  message === WM_NOTIFICATION && wParam === uid && (lParam & 0xffff) === NIN_BALLOONUSERCLICK;
 
-export const windowsNotificationBackend: NotificationBackend = {
+/** The balloon for `spec`, under the stock application icon. */
+const balloon = (spec: NotificationSpec): NotifyIconContent => ({
+  info: {
+    // The subtitle (where present) prefixes the body as a first line.
+    text: spec.subtitle.length > 0 ? `${spec.subtitle}\n${spec.body}` : spec.body,
+    title: spec.title,
+    flags: notificationInfoFlags(spec.silent),
+  },
+});
+
+/** `createIcon` is the native icon factory; tests pass a fake. */
+export const createWindowsNotificationBackend = (
+  createIcon: (callbackMessage: number, handler: MessageHandler) => NotifyIcon = createNotifyIcon,
+): NotificationBackend => ({
   // The balloon mechanism is always available on Windows.
   isSupported: (): boolean => true,
 
   present(spec: NotificationSpec): NotificationHandle {
-    const uid = nextUid++;
-    const shell32 = loadShell32().symbols;
-    const hIcon = loadUser32().symbols.LoadIconW(0n, IDI_APPLICATION);
     let closedCallback: (() => void) | undefined;
+    let clickCallback: (() => void) | undefined;
     let dismissed = false;
 
-    // The handler closes over `window` (assigned synchronously just below; the
-    // balloon dismissal that triggers it only ever arrives later via the pump).
-    const window = createMessageWindow((message, wParam, lParam) => {
-      if (dismissed || !isBalloonDismiss(message, Number(wParam), Number(lParam), uid)) {
+    // The balloon dismissal that calls this only ever arrives later via the pump, after `icon` is set.
+    const icon = createIcon(WM_NOTIFICATION, (message, wParam, lParam) => {
+      const iconId = Number(wParam);
+      const code = Number(lParam);
+      if (dismissed || !isBalloonDismiss(message, iconId, code, icon.uid)) {
         return;
       }
+      // Gone before the click listener runs: it may close() or show() again, or throw.
       dismissed = true;
-      shell32.Shell_NotifyIconW(NIM_DELETE, ptr(buildNotifyData(window.hwnd, uid, hIcon, spec)));
-      window.destroy();
-      closedCallback?.();
+      icon.remove();
+      try {
+        if (isBalloonClick(message, iconId, code, icon.uid)) {
+          clickCallback?.();
+        }
+      } finally {
+        closedCallback?.();
+      }
     });
-
-    shell32.Shell_NotifyIconW(NIM_ADD, ptr(buildNotifyData(window.hwnd, uid, hIcon, spec)));
+    if (!icon.add(balloon(spec))) {
+      icon.remove();
+      throw new FFIError('Shell_NotifyIconW refused the notification: is Explorer running?');
+    }
 
     return {
       close(): void {
@@ -90,13 +95,17 @@ export const windowsNotificationBackend: NotificationBackend = {
           return;
         }
         dismissed = true;
-        shell32.Shell_NotifyIconW(NIM_DELETE, ptr(buildNotifyData(window.hwnd, uid, hIcon, spec)));
-        window.destroy();
+        icon.remove();
         closedCallback?.();
       },
       onClosed(callback: () => void): void {
         closedCallback = callback;
       },
+      onClick(callback: () => void): void {
+        clickCallback = callback;
+      },
     };
   },
-};
+});
+
+export const windowsNotificationBackend = createWindowsNotificationBackend();

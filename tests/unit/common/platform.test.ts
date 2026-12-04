@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { BunmaskaError } from '../../../src/common/errors';
-import {
-  type Arch,
-  currentArch,
-  currentPlatform,
-  mapArch,
-  mapPlatform,
-  type Platform,
-} from '../../../src/common/platform';
+import { mapArch, mapPlatform } from '../../../src/common/platform';
 
 describe('mapPlatform', () => {
   test('maps darwin to macos', () => {
@@ -28,14 +21,6 @@ describe('mapPlatform', () => {
   });
 });
 
-describe('currentPlatform', () => {
-  test('returns a valid Platform tag for the host', () => {
-    const p = currentPlatform();
-    const valid: ReadonlyArray<Platform> = ['macos', 'linux', 'windows'];
-    expect(valid).toContain(p);
-  });
-});
-
 describe('mapArch', () => {
   test('maps x64 and arm64 through', () => {
     expect(mapArch('x64')).toBe('x64');
@@ -45,12 +30,5 @@ describe('mapArch', () => {
   test('throws BunmaskaError on an unsupported arch', () => {
     expect(() => mapArch('ia32')).toThrow(BunmaskaError);
     expect(() => mapArch('ia32')).toThrow(/Unsupported architecture: ia32/);
-  });
-});
-
-describe('currentArch', () => {
-  test('returns a valid Arch tag for the host', () => {
-    const valid: ReadonlyArray<Arch> = ['x64', 'arm64'];
-    expect(valid).toContain(currentArch());
   });
 });

@@ -1,4 +1,5 @@
-import { CString, JSCallback, type Pointer } from 'bun:ffi';
+import { JSCallback, type Pointer } from 'bun:ffi';
+import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { cstr } from '../cstr';
 import {
@@ -7,9 +8,13 @@ import {
   G_BUS_TYPE_SESSION,
   G_BUS_TYPE_SYSTEM,
   G_DBUS_CALL_FLAGS_NONE,
+  G_DBUS_CONNECTION_FLAGS_BUS_CLIENT,
   G_DBUS_SIGNAL_FLAGS_NONE,
   loadGDBusFFI,
 } from './gdbus-ffi';
+import { loadGlibFFI, readBorrowedString } from './glib-ffi';
+import { loadGObjectFFI } from './gobject-ffi';
+import { readArray, readBoolean, readChild, readString, tuple } from './gvariant';
 
 /**
  * GDBus primitives (D037, D038). Never block the pumped thread on a reply only our GMainContext
@@ -34,8 +39,15 @@ export type SignalEvent = {
   readonly parameters: Pointer;
 };
 
-/** Unset in CI, so no system bus is touched there. */
-const liveSystemBusEnabled = (): boolean => process.env['BUNMASKA_ENABLE_LINUX_POWER'] === '1';
+/** A Linux feature that talks to the desktop over D-Bus or to its keyring. */
+export type LinuxBusFeature = 'TRAY' | 'POWER' | 'POWER_BLOCKER' | 'KEYRING';
+
+/**
+ * On by default now that every call they make is bounded or asynchronous (D037, D038);
+ * `BUNMASKA_ENABLE_LINUX_<feature>=0` turns one off, an internal escape hatch (D041).
+ */
+export const linuxFeatureEnabled = (feature: LinuxBusFeature): boolean =>
+  process.env[`BUNMASKA_ENABLE_LINUX_${feature}`] !== '0';
 
 /** `undefined` until probed; `null` when absent or disabled. */
 const cache: { systemBus: Pointer | null | undefined } = { systemBus: undefined };
@@ -43,7 +55,7 @@ const cache: { systemBus: Pointer | null | undefined } = { systemBus: undefined 
 /** Subscriptions are permanent, so their callbacks are retained forever and never closed. */
 const retainedSubscriptionCallbacks: JSCallback[] = [];
 
-/** Bypasses the env gate so a test can prove the probe returns fast; null without a bus. */
+/** Bypasses the feature switch so a test can prove the probe returns fast; null without a bus. */
 export const probeSystemBusUnchecked = (): Pointer | null => {
   const gdbus = loadGDBusFFI();
   try {
@@ -55,14 +67,14 @@ export const probeSystemBusUnchecked = (): Pointer | null => {
 };
 
 /**
- * Null when BUNMASKA_ENABLE_LINUX_POWER is off or there is no bus. g_bus_get_sync blocks on
- * socket I/O but never needs the pump; the result, null included, is cached so it runs once.
+ * Null when the POWER feature is off or there is no bus. g_bus_get_sync blocks on socket I/O but
+ * never needs the pump; the result, null included, is cached so it runs once.
  */
 export const getSystemBus = (): Pointer | null => {
   if (cache.systemBus !== undefined) {
     return cache.systemBus;
   }
-  const conn = liveSystemBusEnabled() ? probeSystemBusUnchecked() : null;
+  const conn = linuxFeatureEnabled('POWER') ? probeSystemBusUnchecked() : null;
   cache.systemBus = conn;
   return conn;
 };
@@ -86,7 +98,7 @@ export const subscribeSignal = (
     ): void => {
       try {
         cb({
-          signalName: signalName === null ? '' : new CString(signalName).toString(),
+          signalName: readBorrowedString(signalName),
           parameters,
         });
       } catch (error) {
@@ -98,7 +110,7 @@ export const subscribeSignal = (
   );
   const cbPtr = callback.ptr;
   if (cbPtr === null) {
-    throw new Error('Failed to allocate a GDBusSignalCallback thunk');
+    throw new FFIError('Failed to allocate a GDBusSignalCallback thunk');
   }
   retainedSubscriptionCallbacks.push(callback);
   return gdbus.symbols.g_dbus_connection_signal_subscribe(
@@ -120,13 +132,9 @@ export const resetSystemBusCacheForTesting = (): void => {
   cache.systemBus = undefined;
 };
 
-/** Separate from the system-bus flag: outbound calls on another bus. Unset in CI. */
-const liveBlockerEnabled = (): boolean =>
-  process.env['BUNMASKA_ENABLE_LINUX_POWER_BLOCKER'] === '1';
-
 const sessionCache: { sessionBus: Pointer | null | undefined } = { sessionBus: undefined };
 
-/** Bypasses the env gate; null without a bus. */
+/** Uncached; null without a bus. */
 export const probeSessionBusUnchecked = (): Pointer | null => {
   const gdbus = loadGDBusFFI();
   try {
@@ -136,12 +144,12 @@ export const probeSessionBusUnchecked = (): Pointer | null => {
   }
 };
 
-/** Null when BUNMASKA_ENABLE_LINUX_POWER_BLOCKER is off or there is no bus. Cached. */
+/** The shared session bus, null without one; probed once. */
 export const getSessionBus = (): Pointer | null => {
   if (sessionCache.sessionBus !== undefined) {
     return sessionCache.sessionBus;
   }
-  const conn = liveBlockerEnabled() ? probeSessionBusUnchecked() : null;
+  const conn = probeSessionBusUnchecked();
   sessionCache.sessionBus = conn;
   return conn;
 };
@@ -183,53 +191,96 @@ export const resetSessionBusCacheForTesting = (): void => {
   sessionCache.sessionBus = undefined;
 };
 
-/** Transfer-full; keep it alive for as long as an object is registered with it. */
-export const nodeInfoNewForXml = (xml: string): Pointer | null =>
-  loadGDBusFFI().symbols.g_dbus_node_info_new_for_xml(cstr(xml), null);
+const DBUS = 'org.freedesktop.DBus';
 
-/** BORROWED from `node`. */
-export const nodeInfoLookupInterface = (node: Pointer, name: string): Pointer | null =>
-  loadGDBusFFI().symbols.g_dbus_node_info_lookup_interface(node, cstr(name));
-
-/**
- * Returns the registration id (0 on failure). GDBus copies the vtable, but the copy holds the
- * JSCallbacks' raw function pointers: the caller must retain those callbacks forever.
- */
-export const registerObject = (
-  conn: Pointer,
-  objectPath: string,
-  interfaceInfo: Pointer,
-  vtablePtr: Pointer,
-): number =>
-  loadGDBusFFI().symbols.g_dbus_connection_register_object(
-    conn,
-    cstr(objectPath),
-    interfaceInfo,
-    vtablePtr,
-    null,
-    null,
-    null,
-  );
-
-export const unregisterObject = (conn: Pointer, registrationId: number): void => {
-  loadGDBusFFI().symbols.g_dbus_connection_unregister_object(conn, registrationId);
+/** A call reply's first child when it has `type` (see readChild), else null; unrefs `reply`. */
+export const replyChild = <T>(
+  reply: Pointer | null,
+  type: string,
+  read: (child: Pointer) => T,
+): T | null => {
+  if (reply === null) {
+    return null;
+  }
+  try {
+    return readChild(reply, 0, type, read);
+  } finally {
+    loadGlibFFI().symbols.g_variant_unref(reply);
+  }
 };
 
-/** Broadcast. `parameters` (floating, or null for no arguments) is CONSUMED. */
-export const emitSignal = (
+/** Whether `name` is owned now or startable by D-Bus activation: two bounded daemon calls. */
+export const busNameAvailable = (conn: Pointer, name: string): boolean => {
+  const glib = loadGlibFFI().symbols;
+  const call = (method: string, parameters: Pointer | null): Pointer | null =>
+    callMethodSync(conn, DBUS, '/org/freedesktop/DBus', DBUS, method, parameters);
+  const args = tuple(glib.g_variant_new_string(cstr(name)));
+  if (args !== null && replyChild(call('NameHasOwner', args), 'b', readBoolean) === true) {
+    return true;
+  }
+  return (
+    replyChild(call('ListActivatableNames', null), 'as', (list) =>
+      readArray(list, 's', readString).includes(name),
+    ) === true
+  );
+};
+
+/**
+ * A private bus connection to `address` (default: the session bus), or null without one. Unlike
+ * g_bus_get_sync's shared connection, closing it makes the bus drop every name, object and match
+ * it held, and losing the bus does not exit the process.
+ */
+export const openBusConnection = (address?: string): Pointer | null => {
+  const gdbus = loadGDBusFFI().symbols;
+  try {
+    let target = address;
+    if (target === undefined) {
+      const found = gdbus.g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, null, null);
+      if (found === null) {
+        return null;
+      }
+      target = readBorrowedString(found);
+      loadGlibFFI().symbols.g_free(found);
+    }
+    return gdbus.g_dbus_connection_new_for_address_sync(
+      cstr(target),
+      G_DBUS_CONNECTION_FLAGS_BUS_CLIENT,
+      null,
+      null,
+      null,
+    );
+  } catch {
+    return null;
+  }
+};
+
+/** Closes and releases a connection from {@link openBusConnection}. */
+export const closeBusConnection = (conn: Pointer): void => {
+  loadGDBusFFI().symbols.g_dbus_connection_close(conn, null, null, null);
+  loadGObjectFFI().symbols.g_object_unref(conn); // the close keeps its own ref until it is done
+};
+
+/** Sent with NO_REPLY_EXPECTED, so nothing waits. `parameters` (floating, or null) is CONSUMED. */
+export const callNoReply = (
   conn: Pointer,
+  busName: string,
   objectPath: string,
   iface: string,
-  signalName: string,
+  method: string,
   parameters: Pointer | null,
 ): void => {
-  loadGDBusFFI().symbols.g_dbus_connection_emit_signal(
+  loadGDBusFFI().symbols.g_dbus_connection_call(
     conn,
-    null, // no destination
+    cstr(busName),
     cstr(objectPath),
     cstr(iface),
-    cstr(signalName),
+    cstr(method),
     parameters,
+    null,
+    G_DBUS_CALL_FLAGS_NONE,
+    DBUS_CALL_TIMEOUT_MS,
+    null,
+    null,
     null,
   );
 };

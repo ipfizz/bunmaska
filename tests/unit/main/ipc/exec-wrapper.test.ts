@@ -1,85 +1,128 @@
-import { describe, expect, test } from 'bun:test';
-import { buildExecWrapper } from '../../../../src/main/ipc/exec-wrapper';
+import { afterEach, describe, expect, test } from 'bun:test';
+import {
+  buildExecFunctionBody,
+  buildExecWrapper,
+  decodeExecOutcome,
+  isScriptExpression,
+  runExec,
+} from '../../../../src/main/ipc/exec-wrapper';
+import { settled } from '../../../helpers/settled';
 
-/**
- * The wrapper-source generator is pure string-building, so it is unit-testable
- * on any platform. It must embed the exec id, the user code, and reference the
- * page-world return-channel handler name so the outcome posts back.
- */
+/** The engine's native call: the body runs as an async function with `this` the page's window. */
+const callAsync = async (body: string): Promise<string> => {
+  const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor;
+  return (await new AsyncFunction(body).call(globalThis)) as string;
+};
 
-type Outcome = { execId: number; ok: boolean; result?: unknown; error?: string };
+const exec = (code: string): Promise<unknown> => runExec(code, callAsync);
 
-/**
- * Run a generated wrapper string in this runtime by faking the page-world
- * `window.webkit.messageHandlers.<name>.postMessage` channel and awaiting the
- * posted JSON. Lets the test observe the outcome WITHOUT reimplementing the
- * generator.
- */
-const runWrapper = (source: string): Promise<Outcome> =>
-  new Promise<Outcome>((resolve) => {
-    const fakeWindow = {
-      webkit: {
-        messageHandlers: {
-          bunmaskaExec: {
-            postMessage: (json: string): void => resolve(JSON.parse(json) as Outcome),
-          },
-        },
-      },
-    };
-    new Function('window', source)(fakeWindow);
+// The page's global eval, swapped through its descriptor: a CSP refuses it before the code runs.
+const pageEval = Object.getOwnPropertyDescriptor(globalThis, 'eval');
+/** A page whose Content-Security-Policy has no 'unsafe-eval'. */
+const refuseEval = (): void => {
+  Object.defineProperty(globalThis, 'eval', {
+    ...pageEval,
+    value: () => {
+      throw new EvalError('Refused to evaluate a string as JavaScript');
+    },
   });
+};
 
-describe('buildExecWrapper', () => {
-  test('embeds the exec id, handler name, and user code', () => {
-    const source = buildExecWrapper(7, 'bunmaskaExec', '1 + 1');
-    expect(source).toContain('7');
-    expect(source).toContain('bunmaskaExec');
-    // The user code is JSON-encoded into the wrapper so it round-trips safely.
-    expect(source).toContain(JSON.stringify('1 + 1'));
-    expect(source).toContain('postMessage');
-  });
+afterEach(() => {
+  if (pageEval !== undefined) {
+    Object.defineProperty(globalThis, 'eval', pageEval);
+  }
+});
 
-  test('safely embeds code containing quotes and newlines', () => {
-    const code = 'const s = "a\nb\'c"; s';
-    const source = buildExecWrapper(1, 'bunmaskaExec', code);
-    expect(source).toContain(JSON.stringify(code));
-  });
-
-  test('returns the completion value of an expression', async () => {
-    expect(await runWrapper(buildExecWrapper(42, 'bunmaskaExec', '1 + 1'))).toMatchObject({
-      execId: 42,
-      ok: true,
-      result: 2,
-    });
-  });
-
-  test('resolves a Promise result to its fulfilled value', async () => {
-    expect(
-      await runWrapper(buildExecWrapper(5, 'bunmaskaExec', 'Promise.resolve("hi")')),
-    ).toMatchObject({ execId: 5, ok: true, result: 'hi' });
-  });
-
-  test('reports a result JSON cannot encode instead of posting nothing', async () => {
-    for (const code of ['10n', '(() => { const o = {}; o.self = o; return o; })()']) {
-      const outcome = await runWrapper(buildExecWrapper(3, 'bunmaskaExec', code));
-      expect(outcome).toMatchObject({ execId: 3, ok: false });
-      expect(outcome.error).toContain('not JSON-serializable');
+describe('isScriptExpression', () => {
+  test('is true for one expression, a trailing semicolon allowed', () => {
+    for (const code of ['1 + 1', 'document.title;', '(async () => 1)()', 'new Promise(() => {})']) {
+      expect(isScriptExpression(code)).toBe(true);
     }
   });
 
-  test('reports a rejection with a non-printable reason', async () => {
-    const outcome = await runWrapper(
-      buildExecWrapper(4, 'bunmaskaExec', 'Promise.reject(Object.create(null))'),
-    );
-    expect(outcome).toMatchObject({ execId: 4, ok: false });
+  test('is false for statements, and for blocks and declarations an expression would misread', () => {
+    for (const code of [
+      'const a = 1; a',
+      'if (x) y()',
+      '{ a: 1 }',
+      'function f() {}',
+      '/* lead */ class A {}',
+      'async function g() {}',
+      'return 1',
+      '',
+    ]) {
+      expect(isScriptExpression(code)).toBe(false);
+    }
   });
 
-  test('reports a thrown error as an unsuccessful outcome', async () => {
-    const outcome = await runWrapper(
-      buildExecWrapper(9, 'bunmaskaExec', 'throw new Error("boom")'),
+  test('is false for code that would close the wrapper and run outside it', () => {
+    expect(isScriptExpression('1); globalThis.escaped = true; (2')).toBe(false);
+  });
+});
+
+describe('runExec', () => {
+  test('resolves an expression to its value, awaiting a Promise, with eval refused', async () => {
+    refuseEval();
+    expect(await exec('1 + 1')).toBe(2);
+    expect(await exec('Promise.resolve({ a: [1, "x"] })')).toEqual({ a: [1, 'x'] });
+    expect(await exec('undefined')).toBeUndefined();
+  });
+
+  test('resolves a statement list to its completion value through eval', async () => {
+    expect(await exec('const n = 41; n + 1')).toBe(42);
+    expect(await exec('var p = Promise.resolve("later"); p')).toBe('later');
+  });
+
+  test('rejects with the message of a throw or a rejection', async () => {
+    expect(await settled(exec('(() => { throw new TypeError("bad thing"); })()'))).toThrow(
+      'bad thing',
     );
-    expect(outcome.ok).toBe(false);
-    expect(outcome.execId).toBe(9);
-    expect(outcome.error).toContain('boom');
+    expect(await settled(exec('throw new Error("boom")'))).toThrow('boom');
+    expect(await settled(exec('Promise.reject(Object.create(null))'))).toThrow();
+  });
+
+  test('rejects a result JSON cannot encode instead of hanging', async () => {
+    expect(await settled(exec('10n'))).toThrow('not JSON-serializable');
+  });
+
+  test("runs a statement list natively when the page's CSP refuses eval", async () => {
+    refuseEval();
+    const programs: string[] = [];
+    const evaluateProgram = async (program: string): Promise<unknown> => {
+      programs.push(program);
+      return 'ran natively';
+    };
+    expect(await runExec('const a = 1; a', callAsync, evaluateProgram)).toBe('ran natively');
+    expect(programs).toEqual(['const a = 1; a']);
+  });
+
+  test('without a native program path a refused statement list rejects, naming the CSP', async () => {
+    refuseEval();
+    expect(await settled(exec('const a = 1; a'))).toThrow('unsafe-eval');
+  });
+});
+
+describe('decodeExecOutcome', () => {
+  test('reads a value, an error and a refusal', () => {
+    expect(decodeExecOutcome('{"v":3}')).toEqual({ kind: 'value', value: 3 });
+    expect(decodeExecOutcome('{}')).toEqual({ kind: 'value', value: undefined });
+    expect(decodeExecOutcome('{"e":"boom"}')).toEqual({ kind: 'error', message: 'boom' });
+    expect(decodeExecOutcome('{"refused":true}')).toEqual({ kind: 'refused' });
+  });
+});
+
+describe('buildExecWrapper', () => {
+  test("posts the body's outcome under the exec id to the page-world handler", async () => {
+    const posted = await new Promise<string>((resolve) => {
+      const fakeWindow = {
+        webkit: { messageHandlers: { bunmaskaExec: { postMessage: resolve } } },
+        JSON,
+        Promise,
+      };
+      const wrapper = buildExecWrapper(7, 'bunmaskaExec', buildExecFunctionBody('6 * 7'));
+      new Function('window', wrapper)(fakeWindow);
+    });
+    expect(JSON.parse(posted)).toEqual({ execId: 7, outcome: '{"v":42}' });
   });
 });

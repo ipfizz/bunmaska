@@ -5,25 +5,12 @@ import { loadWebKit } from '../../../src/main/platform/macos/cocoa-webkit';
 
 if (currentPlatform() === 'macos') {
   describe('loadWebKit', () => {
-    test('makes WKWebView resolvable via objc_getClass', () => {
-      loadWebKit();
-      expect(cocoa().classes.get('WKWebView')).not.toBe(0n);
-    });
-
-    test('makes WKWebViewConfiguration resolvable', () => {
-      loadWebKit();
-      expect(cocoa().classes.get('WKWebViewConfiguration')).not.toBe(0n);
-    });
-
-    test('makes WKUserContentController resolvable', () => {
-      loadWebKit();
-      expect(cocoa().classes.get('WKUserContentController')).not.toBe(0n);
-    });
-
-    test('is idempotent - repeated calls are safe', () => {
+    test('makes the WebKit classes resolvable, and repeating it is safe', () => {
       loadWebKit();
       loadWebKit();
-      expect(cocoa().classes.get('WKWebView')).not.toBe(0n);
+      for (const name of ['WKWebView', 'WKWebViewConfiguration', 'WKUserContentController']) {
+        expect(cocoa().classes.get(name)).not.toBe(0n);
+      }
     });
   });
 }

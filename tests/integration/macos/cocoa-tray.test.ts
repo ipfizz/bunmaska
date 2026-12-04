@@ -7,15 +7,13 @@ import { nativeApp, setNativeAppForTesting } from '../../../src/main/native-app'
 import { clickRegistrySize, realizeMenu } from '../../../src/main/platform/macos/cocoa-menu';
 import { macosTrayBackend } from '../../../src/main/platform/macos/cocoa-tray';
 
-/** A Menu whose realize() yields a pre-built NSMenu, so the test can watch that handle. */
-const menuRealizingTo = (handle: bigint): Menu => ({ realize: () => handle }) as unknown as Menu;
+/** A context menu whose realize() yields a pre-built NSMenu, so the test can watch that handle. */
+const menuRealizingTo = (handle: bigint): { realize(): bigint } => ({ realize: () => handle });
 
 const nextTick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const realizeClickableMenu = (): bigint =>
-  realizeMenu([
-    { label: 'A', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-  ]);
+  realizeMenu([{ label: 'A', type: 'normal', enabled: true, onClick: () => undefined }]);
 
 /**
  * Real NSStatusItem lifecycle on a macOS host. A status-bar click cannot be
@@ -104,6 +102,25 @@ if (currentPlatform() === 'macos') {
       tray.destroy();
       await nextTick();
       expect(clickRegistrySize()).toBe(registered);
+    });
+
+    test('getBounds places the status item in the menu bar, top-left based', async () => {
+      const tray = new Tray('/tmp/icon.png');
+      try {
+        tray.setTitle('Bunmaska');
+        // AppKit places a new status item a few run-loop turns later.
+        const deadline = Date.now() + 3000;
+        while (tray.getBounds().y !== 0 && Date.now() < deadline) {
+          await Bun.sleep(20);
+        }
+        const bounds = tray.getBounds();
+        expect(bounds.y).toBe(0);
+        expect(bounds.x).toBeGreaterThan(0);
+        expect(bounds.width).toBeGreaterThan(0);
+        expect(bounds.height).toBeGreaterThan(0);
+      } finally {
+        tray.destroy();
+      }
     });
 
     test('destroy is idempotent on the real backend', () => {

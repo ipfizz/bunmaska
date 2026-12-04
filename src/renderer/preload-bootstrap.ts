@@ -1,3 +1,6 @@
+import { IPC_CODEC_SOURCE } from '../common/ipc-codec';
+import { IPC_HANDLER_NAME } from '../common/wire-names';
+
 /**
  * `globalThis.__bunmaska`, the document-start bridge `ipcRenderer` and `contextBridge` build on.
  * Plain-JS text, never a stringified TS function, so no transpiler rewrites what is injected.
@@ -5,35 +8,19 @@
 
 const BOOTSTRAP_SOURCE = `(function () {
   var g = globalThis;
-  var channel =
-    g.webkit && g.webkit.messageHandlers && g.webkit.messageHandlers.bunmaska
-      ? g.webkit.messageHandlers.bunmaska
-      : null;
+  var handlers = g.webkit && g.webkit.messageHandlers;
+  var channel = (handlers && handlers[${JSON.stringify(IPC_HANDLER_NAME)}]) || null;
+  var codec = ${IPC_CODEC_SOURCE};
 
-  // Throw on what JSON would silently drop or garble (Electron throws on functions too).
-  function unsendable(key, value) {
-    var type = typeof value;
-    if (type === 'object' && value !== null) {
-      type = Object.prototype.toString.call(value).slice(8, -1);
-    }
-    if (
-      type === 'function' ||
-      type === 'symbol' ||
-      type === 'bigint' ||
-      type === 'Map' ||
-      type === 'Set' ||
-      type === 'ArrayBuffer' ||
-      ArrayBuffer.isView(value)
-    ) {
-      throw new TypeError('IPC arguments are JSON-serialized; cannot send a ' + type);
-    }
-    return value;
-  }
-
+  // Read as it sends, in this world: main's senderFrame, which the page cannot forge.
   function post(envelope) {
-    var json = JSON.stringify(envelope, unsendable);
+    var at = g.location;
+    if (at) {
+      envelope.frame = { url: String(at.href), origin: String(at.origin) };
+    }
+    var text = codec.encode(envelope);
     if (channel) {
-      channel.postMessage(json);
+      channel.postMessage(text);
     }
   }
 
@@ -41,8 +28,16 @@ const BOOTSTRAP_SOURCE = `(function () {
   var pending = new Map();
   var listeners = new Map();
 
+  // Main drops an envelope without a string channel, so an invoke would never settle.
+  function requireChannel(ch) {
+    if (typeof ch !== 'string') {
+      throw new TypeError('IPC channel must be a string, got ' + typeof ch);
+    }
+  }
+
   var bunmaska = {
     send: function (ch) {
+      requireChannel(ch);
       var args = Array.prototype.slice.call(arguments, 1);
       post({ kind: 'send', channel: ch, args: args });
     },
@@ -51,8 +46,9 @@ const BOOTSTRAP_SOURCE = `(function () {
       var id = nextId;
       nextId += 1;
       return new Promise(function (resolve, reject) {
+        requireChannel(ch);
         post({ kind: 'invoke', id: id, channel: ch, args: args });
-        pending.set(id, { resolve: resolve, reject: reject });
+        pending.set(id, { channel: ch, resolve: resolve, reject: reject });
       });
     },
     on: function (ch, listener) {
@@ -85,7 +81,7 @@ const BOOTSTRAP_SOURCE = `(function () {
       }
     },
     _dispatch: function (raw) {
-      var env = JSON.parse(raw);
+      var env = codec.decode(raw);
       if (env.kind === 'reply' && typeof env.id === 'number') {
         var slot = pending.get(env.id);
         if (slot) {
@@ -93,7 +89,7 @@ const BOOTSTRAP_SOURCE = `(function () {
           if (env.ok === true) {
             slot.resolve(env.result);
           } else {
-            slot.reject(new Error(env.error || 'IPC invoke failed'));
+            slot.reject(new Error("Error invoking remote method '" + slot.channel + "': " + env.error));
           }
         }
         return;

@@ -8,7 +8,13 @@ order: 21
 
 Process: Main
 
-A divergence to know before you store anything precious: on macOS and Linux the keyring item is **one key shared by every Bunmaska app on the machine** (`dev.bunmaska.safeStorage`), where Electron keeps one per app. Another Bunmaska app running as the same user can use that key (macOS may ask the user first). Windows DPAPI is scoped to the user, so the same holds there. Treat `safeStorage` as protection against other users and at-rest disk theft, not against other apps you install.
+Each app gets its own key, keyed by `app.getName()`. On macOS that is a Keychain account under `dev.bunmaska.safeStorage`; on Linux a libsecret item per name; on Windows a DPAPI-sealed file `safestorage.<name>.key` in `BUNMASKA_HOME` (or `~/.bunmaska`), where a name with characters other than letters, digits, `.`, `_` and `-` is escaped and gets a short hash. Two apps that share a name share a key.
+
+Upgrading from an alpha build keeps your data. Alpha builds kept one key for every Bunmaska app (the Keychain account `master-key`, one libsecret item, `safestorage.key` on Windows). Each app now gets a key of its own, and when that key cannot open a blob, `decryptString` tries the old shared key, so blobs sealed by alpha builds still decrypt. Encrypt them again to move them to the app's own key. Only an app that holds such blobs ever reads the old key; on macOS a packaged app may have to ask the user once before it can. The old item stays where it is for other apps.
+
+If the keyring can't be read - it is locked and the user dismisses the unlock prompt, or the keyring service fails - `encryptString` and `decryptString` throw and no key is replaced. The next call tries again.
+
+A separate key per app is not access control. On Linux and Windows any process running as the same user can read it, and on macOS any app the user lets through the Keychain prompt can (unpackaged apps all run as the same `bun` binary, so they never see one). Electron documents the same limit on Windows. Treat `safeStorage` as protection against other users and a stolen disk, not against other apps you install.
 
 One deliberate divergence from Electron: there is **no `basic_text` fallback**. Electron will, when no OS keyring is present, fall back to an obfuscated near-plaintext key stored alongside the ciphertext. Bunmaska refuses to pretend that is encryption - with no keyring, `isEncryptionAvailable()` returns `false` and the encrypt/decrypt calls throw. The blob format is also Bunmaska's own versioned layout (`[version:1][iv:12][ciphertext:N][tag:16]`); it is **not** interchangeable with Electron's encrypted blobs.
 
@@ -16,7 +22,7 @@ One deliberate divergence from Electron: there is **no `basic_text` fallback**. 
 
 ### `safeStorage.isEncryptionAvailable()`
 
-Returns `boolean` - whether a keyring-backed key is available, so `encryptString` / `decryptString` can run. Never throws. On macOS this is true when the Keychain is reachable; on Linux only when `BUNMASKA_ENABLE_LINUX_KEYRING=1` is set and libsecret is present; on Windows it returns `true` via DPAPI. On any host with no keyring (and no DPAPI) it returns `false`. The result is probed once and memoised for the process.
+Returns `boolean` - whether a keyring-backed key is available, so `encryptString` / `decryptString` can run. Never throws. On macOS this is true when the Keychain is reachable; on Linux when libsecret is present and a Secret Service (such as GNOME Keyring or KWallet) is running or can be started on the session bus (inside a Flatpak or Snap, or with `SECRET_BACKEND` set to something other than `service`, libsecret may keep secrets in a file of its own, so there libsecret being present is enough); on Windows it returns `true` via DPAPI. On any host with no keyring (and no DPAPI) it returns `false`. The result is probed once and memoised for the process.
 
 ```ts
 import { safeStorage } from 'bunmaska';

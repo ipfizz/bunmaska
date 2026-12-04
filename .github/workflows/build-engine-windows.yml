@@ -19,6 +19,9 @@ name: build-engine-windows
 # The release signing key (D042) never enters `build`: hours of third-party inputs
 # (choco, LLVM, vcpkg, WebKit's scripts) run there and could exfiltrate it. `publish`
 # signs the uploaded artifact from a fresh checkout, behind the engine-release environment.
+# What it signs is only as good as those inputs, so `build` pins them: actions by SHA,
+# choco packages by version, the LLVM installer by SHA-256 and the WebKit tag by commit
+# (the pins live in the first step; a new tag or LLVM needs a reviewed entry there).
 #
 # Heavy (~hours, GBs): runs on demand / on the engine branch only.
 on:
@@ -63,16 +66,19 @@ jobs:
       # Windows' 250-char limit when nested under the workspace.
       WEBKIT_OUTPUTDIR: C:\wkb
       LLVM_VER: ${{ github.event.inputs.llvm || '20.1.8' }}
-      LLVM_DIR: C:\llvm\clang+llvm-${{ github.event.inputs.llvm || '20.1.8' }}-x86_64-pc-windows-msvc
+      LLVM_DIR: C:\llvm\LLVM-${{ github.event.inputs.llvm || '20.1.8' }}
     steps:
       - name: Checkout bunmaska
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: bunmaska
           persist-credentials: false
 
-      # Fail in seconds, not after the multi-hour build.
-      - name: Compute and validate the engine id
+      # Fail in seconds, not after the multi-hour build. The pins: a tag can be moved and a
+      # release asset replaced, so each input the signed engine is built from is checked against
+      # a value recorded here (the WebKit commit from `git ls-remote`, the LLVM installer's
+      # SHA-256 from its GitHub release asset digest).
+      - name: Compute and validate the engine id and pinned inputs
         id: id
         run: |
           $ver = "$env:WEBKIT_TAG" -replace '^(wpe|webkit)webkit-?|^webkitgtk-', ''
@@ -82,13 +88,36 @@ jobs:
           if ($env:ENGINE_REV -notmatch '^bunmaska\d+$') {
             Write-Error "rev must look like bunmaska<n>, got $env:ENGINE_REV"; exit 1
           }
+          $webkitCommits = @{
+            'wpewebkit-2.52.5' = '9d11fa1a37e61a75d8167ee4bc1a8e7604aff408'
+            'wpewebkit-2.54.4' = 'eee64692bb843ec1a87d4a2f4b1dd5539a97a054'
+          }
+          $llvmInstallers = @{
+            '20.1.8' = '3197846a2b19063687dd56e93e34cd941e3548d907f23a6131571321bdf9fe7b'
+          }
+          $commit = $webkitCommits[$env:WEBKIT_TAG]
+          if (-not $commit) {
+            Write-Error "no pinned commit for ${env:WEBKIT_TAG} (add the reviewed one from git ls-remote)"; exit 1
+          }
+          $llvmSha = $llvmInstallers[$env:LLVM_VER]
+          if (-not $llvmSha) {
+            Write-Error "no pinned SHA-256 for LLVM ${env:LLVM_VER} (add the release digest of its win64 installer)"; exit 1
+          }
           "engine_id=webkit-2-$ver-$env:ENGINE_REV-windows-x64" >> $env:GITHUB_OUTPUT
+          "webkit_commit=$commit" >> $env:GITHUB_OUTPUT
+          "llvm_sha256=$llvmSha" >> $env:GITHUB_OUTPUT
         shell: pwsh
 
       # Clone WebKit to a SHORT path (C:\WebKit) at the pinned tag; shallow (history
       # is enormous, the build only needs the tree at that revision).
       - name: Checkout WebKit at the pinned tag
-        run: git clone --depth 1 --branch "$env:WEBKIT_TAG" https://github.com/WebKit/WebKit.git C:\WebKit
+        run: |
+          git clone --depth 1 --branch "$env:WEBKIT_TAG" https://github.com/WebKit/WebKit.git C:\WebKit
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $head = git -C C:\WebKit rev-parse HEAD
+          if ($head -ne '${{ steps.id.outputs.webkit_commit }}') {
+            Write-Error "$env:WEBKIT_TAG resolves to $head, not the pinned ${{ steps.id.outputs.webkit_commit }}"; exit 1
+          }
         shell: pwsh
 
       - name: Apply Bunmaska's WinCairo build patch (serializers response file)
@@ -97,10 +126,15 @@ jobs:
 
       # cmake + VS are preinstalled; add ninja, perl, ruby, gperf. gperf comes
       # from chocolatey too: the old sourceforge/ezwinports link now serves a
-      # 2-byte "no" stub, which broke every build at Expand-Archive.
+      # 2-byte "no" stub, which broke every build at Expand-Archive. The versions are
+      # the ones the 2026-12-03 run installed (ninja and perl came with the image).
       - name: Install build tools (ninja, perl, ruby, gperf)
         run: |
-          choco install -y ninja strawberryperl ruby gperf
+          $pins = [ordered]@{ ninja = '1.13.2'; strawberryperl = '5.32.1.1'; ruby = '3.4.13.1'; gperf = '3.1.0' }
+          foreach ($pin in $pins.GetEnumerator()) {
+            choco install -y --no-progress --allow-downgrade $pin.Key --version $pin.Value
+            if ($LASTEXITCODE -ne 0) { Write-Error "choco install $($pin.Key) $($pin.Value) failed"; exit 1 }
+          }
           gperf --version | Select-Object -First 1
         shell: pwsh
 
@@ -108,18 +142,27 @@ jobs:
       # resolves relative to the clang-cl compiler). Version is an input so an
       # older WebKit train can pin the clang it was contemporary with.
       - name: Install LLVM (clang-cl)
+        # The 896 MB .tar.xz downloads in seconds, but extracting it ran out a 30-minute cap
+        # (two earlier runs hung there for 5h40m). The official installer is one silent step.
+        timeout-minutes: 20
         run: |
-          # -f fails on HTTP errors; the timeout caps a stalled connection, which
-          # once hung this step for 5h50m until the job limit killed the run.
           curl.exe -fL --retry 3 --retry-delay 10 --connect-timeout 30 --max-time 900 `
-            -o "$env:TEMP\llvm.tar.xz" `
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VER/clang%2Bllvm-$env:LLVM_VER-x86_64-pc-windows-msvc.tar.xz"
-          New-Item -ItemType Directory -Force -Path C:\llvm | Out-Null
-          tar.exe -xf "$env:TEMP\llvm.tar.xz" -C C:\llvm
+            -o "$env:TEMP\llvm.exe" `
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VER/LLVM-$env:LLVM_VER-win64.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $sha = (Get-FileHash -Algorithm SHA256 "$env:TEMP\llvm.exe").Hash.ToLowerInvariant()
+          if ($sha -ne '${{ steps.id.outputs.llvm_sha256 }}') {
+            Write-Error "LLVM installer SHA-256 $sha is not the pinned ${{ steps.id.outputs.llvm_sha256 }}"; exit 1
+          }
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath "$env:TEMP\llvm.exe" -ArgumentList '/S', "/D=$env:LLVM_DIR" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "LLVM installer exited $($p.ExitCode)"; exit 1 }
+          Write-Host "installed in $([int]$sw.Elapsed.TotalSeconds) s"
+          if (-not (Test-Path "$env:LLVM_DIR\bin\clang-cl.exe")) { Write-Error "clang-cl.exe missing after install"; exit 1 }
         shell: pwsh
 
       - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -168,7 +211,7 @@ jobs:
             -Path "$store\${{ steps.id.outputs.engine_id }}\INSTALLATION_COMPLETE" | Out-Null
         shell: pwsh
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: bunmaska/.bun-version
 
@@ -190,7 +233,7 @@ jobs:
         shell: pwsh
 
       - name: Upload the engine artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.id.outputs.engine_id }}
           path: ${{ runner.temp }}\store\${{ steps.id.outputs.engine_id }}
@@ -217,7 +260,7 @@ jobs:
     # Pinned by SHA and no `bun install`: nothing mutable runs beside the key.
     steps:
       - name: Checkout bunmaska
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: bunmaska
           persist-credentials: false

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { VTABLE_SLOTS } from '../../../../../src/main/platform/linux/gdbus-ffi';
-import { rgbaToArgb32Network } from '../../../../../src/main/platform/linux/sni-tray';
+import { rgbaToArgb32Network } from '../../../../../src/main/platform/linux/sni-variants';
 
 describe('rgbaToArgb32Network', () => {
   test('swaps a single RGBA pixel to A,R,G,B network order', () => {

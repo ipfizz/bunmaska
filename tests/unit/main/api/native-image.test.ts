@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { currentPlatform } from '../../../../src/common/platform';
 import {
   clampCropRect,
+  isTemplateFilename,
   nativeImage,
   resolveResizeDimensions,
   setNativeImageBackendForTesting,
@@ -182,6 +184,26 @@ describe('NativeImage.setTemplateImage / isTemplateImage', () => {
     expect(image.isTemplateImage()).toBe(true);
     image.setTemplateImage(false);
     expect(image.isTemplateImage()).toBe(false);
+  });
+
+  test("Electron's template file names: *Template.ext and *Template@Nx.ext, case-sensitive", () => {
+    expect(
+      ['/a/trayTemplate.png', '/a/trayTemplate@2x.png', '/a/Template.png', '/a/tray@1.5x.png'].map(
+        isTemplateFilename,
+      ),
+    ).toEqual([true, true, true, false]);
+    expect(isTemplateFilename('/a/traytemplate.png')).toBe(false);
+    expect(isTemplateFilename('/Template/tray.png')).toBe(false);
+  });
+
+  test('createFromPath marks a template-named file as a template image on macOS, as Electron', () => {
+    setNativeImageBackendForTesting(
+      makeFakeBackend({ handle: 3n, width: 1, height: 1, empty: false }, new Uint8Array([1])),
+    );
+    expect(nativeImage.createFromPath('/a/trayTemplate.png').isTemplateImage()).toBe(
+      currentPlatform() === 'macos',
+    );
+    expect(nativeImage.createFromPath('/a/tray.png').isTemplateImage()).toBe(false);
   });
 
   test('an empty image still tracks the flag', () => {

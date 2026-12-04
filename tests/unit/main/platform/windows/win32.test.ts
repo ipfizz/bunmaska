@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { type Pointer, ptr, read } from 'bun:ffi';
-import { FFIError, UnsupportedPlatformError } from '../../../../../src/common/errors';
-import { currentPlatform } from '../../../../../src/common/platform';
+import { FFIError } from '../../../../../src/common/errors';
 import {
+  fromWide,
   readRect,
   registerWindowClass,
-  winLibraryAccessor,
+  wideAt,
   wstr,
 } from '../../../../../src/main/platform/windows/win32';
 
@@ -39,6 +39,28 @@ describe('wstr', () => {
   });
 });
 
+describe('fromWide', () => {
+  test('reads a filled buffer up to its first NUL, surrogate pairs included', () => {
+    const buffer = new Uint8Array(64);
+    buffer.set(wstr('C:\\Größe\\\u{1f98a}.txt'));
+    buffer.set(wstr('stale tail'), 40);
+    expect(fromWide(buffer)).toBe('C:\\Größe\\\u{1f98a}.txt');
+  });
+
+  test('reads all of a buffer that holds no NUL', () => {
+    expect(fromWide(Buffer.from('abc', 'utf16le'))).toBe('abc');
+  });
+});
+
+describe('wideAt', () => {
+  test('reads the string at an address up to its NUL, and never past the cap', () => {
+    const text = wstr('ImmersiveColorSet');
+    expect(wideAt(ptr(text), 64)).toBe('ImmersiveColorSet');
+    expect(wideAt(ptr(text), 9)).toBe('Immersive');
+    expect(text.length).toBe(36);
+  });
+});
+
 describe('readRect', () => {
   test('turns a RECT (left, top, right, bottom) at an offset into x/y/width/height', () => {
     const buffer = new Int32Array([7, 7, -30, 110, 220, 330]);
@@ -55,7 +77,7 @@ describe('registerWindowClass', () => {
     return text;
   };
 
-  test('packs WNDCLASSEXW: cbSize, then proc@8, instance@24, cursor@40, name@64', () => {
+  test('packs WNDCLASSEXW: cbSize, proc@8, instance@24, icon@32, cursor@40, brush@48, name@64, small icon@72', () => {
     let packed: unknown[] = [];
     registerWindowClass(
       {
@@ -64,8 +86,11 @@ describe('registerWindowClass', () => {
             read.u32(wc, 0),
             read.u64(wc, 8),
             read.u64(wc, 24),
+            read.u64(wc, 32),
             read.u64(wc, 40),
+            read.u64(wc, 48),
             readWide(read.ptr(wc, 64) as Pointer),
+            read.u64(wc, 72),
           ];
           return 1;
         },
@@ -73,9 +98,18 @@ describe('registerWindowClass', () => {
       'BunmaskaTest',
       0x1111n,
       0x2222n,
-      0x3333n,
+      { cursor: 0x3333n, background: 0x4444n, icon: 0x5555n, smallIcon: 0x6666n },
     );
-    expect(packed).toEqual([80, 0x1111n, 0x2222n, 0x3333n, 'BunmaskaTest']);
+    expect(packed).toEqual([
+      80,
+      0x1111n,
+      0x2222n,
+      0x5555n,
+      0x3333n,
+      0x4444n,
+      'BunmaskaTest',
+      0x6666n,
+    ]);
   });
 
   test('throws FFIError when RegisterClassExW returns 0', () => {
@@ -83,26 +117,4 @@ describe('registerWindowClass', () => {
       FFIError,
     );
   });
-});
-
-describe('winLibraryAccessor', () => {
-  test.skipIf(currentPlatform() !== 'windows')('memoises: open runs at most once', () => {
-    let opens = 0;
-    const get = winLibraryAccessor('test', () => {
-      opens += 1;
-      return { value: opens };
-    });
-    const a = get();
-    const b = get();
-    expect(a).toBe(b);
-    expect(opens).toBe(1);
-  });
-
-  test.skipIf(currentPlatform() === 'windows')(
-    'throws UnsupportedPlatformError off Windows',
-    () => {
-      const get = winLibraryAccessor('test', () => ({}));
-      expect(() => get()).toThrow(UnsupportedPlatformError);
-    },
-  );
 });

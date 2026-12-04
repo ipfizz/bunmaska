@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BunmaskaConfig } from '../../../src/common/config-schema';
-import { runDoctor, runEngine } from '../../../src/cli/engine-command';
-import { installFromDir, linkApp } from '../../../src/common/engine-store';
+import { runEngine } from '../../../src/cli/engine-command';
+import { installFromDir } from '../../../src/common/engine-install';
+import { linkApp } from '../../../src/common/engine-links';
 import { currentArch, currentPlatform } from '../../../src/common/platform';
 
 const HOST = `${currentPlatform()}-${currentArch()}`;
@@ -338,53 +339,5 @@ describe('engine verify', () => {
     expect(await runEngine({ action: 'verify', id: ID }, ok.deps)).toBe(0);
     const bad = capture(root);
     expect(await runEngine({ action: 'verify', id: ID2 }, bad.deps)).toBe(1);
-  });
-});
-
-describe('doctor', () => {
-  test('reports the runtime, store, and a clean system project (exit 0)', async () => {
-    const c = capture(makeTmpDir(), {});
-    expect(await runDoctor(undefined, c.deps)).toBe(0);
-    expect(c.text()).toMatch(/Bunmaska doctor/);
-    expect(c.text()).toMatch(/store:/);
-  });
-
-  test('exits 0 when the project pins an engine built for another machine', async () => {
-    const c = capture(makeTmpDir(), { engine: { webkit: FOREIGN } });
-    expect(await runDoctor('.', c.deps)).toBe(0);
-    expect(c.text()).toMatch(/not used on this machine/);
-  });
-
-  test('a bare version pin says builds bake system (exit 0)', async () => {
-    const c = capture(makeTmpDir(), { engine: { webkit: '2.52.4' } });
-    expect(await runDoctor('.', c.deps)).toBe(0);
-    expect(c.text()).toMatch(/builds bake `system`/);
-  });
-
-  test('names the web engine this OS runs', async () => {
-    const c = capture(makeTmpDir());
-    await runDoctor(undefined, c.deps);
-    const engine = { macos: /WKWebView/, linux: /WebKitGTK/, windows: /WinCairo/ }[
-      currentPlatform()
-    ];
-    expect(c.text()).toMatch(engine);
-  });
-
-  test('exits 1 with a message when the config cannot be read', async () => {
-    const c = capture(makeTmpDir());
-    const deps = {
-      ...c.deps,
-      readConfig: async () => {
-        throw new Error('bunmaska.config is broken');
-      },
-    };
-    expect(await runDoctor('.', deps)).toBe(1);
-    expect(c.err.join('\n')).toMatch(/^bunmaska doctor: bunmaska.config is broken/);
-  });
-
-  test('exits 1 when the project pins an uninstalled engine', async () => {
-    const c = capture(makeTmpDir(), { engine: { webkit: ID } });
-    expect(await runDoctor('.', c.deps)).toBe(1);
-    expect(c.err.join('\n')).toContain(ID);
   });
 });

@@ -3,6 +3,7 @@
 
 import { type EngineRef, parseEngineId } from '../common/engine-id';
 import { BunmaskaError } from '../common/errors';
+import { feedFileUrl } from '../common/feed-fetch';
 import {
   DEFAULT_ENGINE_FEED_URL,
   MAX_ENGINE_TEXT_BYTES,
@@ -27,7 +28,7 @@ type StoredEntry = {
 
 /** The `index.json` URL for a feed base (default: the official feed). */
 export const engineFeedIndexUrl = (feedBase = DEFAULT_ENGINE_FEED_URL): string =>
-  `${feedBase.replace(/\/+$/, '')}/index.json`;
+  feedFileUrl(feedBase, 'index.json');
 
 const err = (message: string): never => {
   throw new BunmaskaError(message, { code: 'ERR_ENGINE_INDEX' });

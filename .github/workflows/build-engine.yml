@@ -1,25 +1,37 @@
 name: build-engine
 
-# Builds a relocatable WebKitGTK engine from the runner's apt WebKitGTK and
-# proves it loads from the store with its dependency closure resolved via the
-# engine's own $ORIGIN rpaths. This is the start of the hosted-engine pipeline;
-# it runs on demand, not on every push.
+# A dev-only experiment, not a release pipeline: it relocates the runner's apt WebKitGTK into
+# the store layout and checks that its libraries resolve each other through $ORIGIN rpaths.
+# Nothing is packed, signed or published, so the feed serves no Linux engine and a Linux pin
+# works only where a developer installed the engine by hand. The `built<n>` rev marks an id no
+# feed carries, and the probe only counts mapped libraries: it renders no page. The copied
+# libexec helpers are not used yet (see the ponytail in src/main/engine/resolve.ts). A release
+# pipeline needs a from-source build with relocatable helpers, a bunmaska<n> rev, a render probe
+# and the Windows workflow's pack, sign and publish jobs.
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: relocate WebKitGTK (ubuntu)
-    runs-on: ubuntu-latest
+    # A fixed image, and the apt versions printed below, so a rerun can be compared.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install WebKitGTK 6.0 + GTK 4 + patchelf
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkitgtk-6.0-4 libgtk-4-1 patchelf
+          dpkg-query -W libwebkitgtk-6.0-4 libgtk-4-1 patchelf
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
 

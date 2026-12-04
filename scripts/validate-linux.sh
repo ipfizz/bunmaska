@@ -20,7 +20,7 @@ exec docker run --rm -t \
   "ubuntu:${UBUNTU:-26.04}" timeout 1800 bash -c '
     set -e
     apt-get update -q
-    apt-get install -y -q curl unzip libgtk-4-1 libwebkitgtk-6.0-4 libnotify4 libsecret-1-0 libxtst6 xvfb ca-certificates > /dev/null
+    apt-get install -y -q curl unzip libgtk-4-1 libwebkitgtk-6.0-4 libnotify4 libsecret-1-0 libxtst6 xvfb ca-certificates binutils > /dev/null
     curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat /repo/.bun-version)" > /dev/null
     export PATH="/tmp/.bun/bin:$PATH"
     mkdir /work

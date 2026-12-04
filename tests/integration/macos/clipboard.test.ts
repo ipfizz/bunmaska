@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { clipboard } from '../../../src/main/api/clipboard';
 import * as macosClipboard from '../../../src/main/platform/macos/cocoa-clipboard';
-import { nsString } from '../../../src/main/platform/macos/cocoa-foundation';
+import {
+  nsDataFromBytes,
+  nsDataToBytes,
+  nsString,
+} from '../../../src/main/platform/macos/cocoa-foundation';
 import {
   msgSendI64Ptr,
   msgSendPtrPtr,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
-import {
-  cocoaNativeImageBackend,
-  nsDataFromBytes,
-  nsDataToBytes,
-} from '../../../src/main/platform/macos/cocoa-native-image';
+import { cocoaNativeImageBackend } from '../../../src/main/platform/macos/cocoa-native-image';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 import { currentPlatform } from '../../../src/common/platform';
 import { makeTinyPng, TINY_PNG_WIDTH } from '../../fixtures/tiny-png';
@@ -78,6 +78,13 @@ if (currentPlatform() === 'macos') {
       clipboard.writeText('promise-check');
       const result = clipboard.readText();
       expect(result).toBeInstanceOf(Promise);
+    });
+
+    test('write keeps every format, so a plain-text paste still gets the text', async () => {
+      clipboard.write({ text: '*bold*', html: '<b>bold</b>' });
+      expect(await clipboard.readText()).toBe('*bold*');
+      expect(await clipboard.readHTML()).toBe('<b>bold</b>');
+      expect(clipboard.has('text/plain') && clipboard.has('text/html')).toBe(true);
     });
 
     test('writeHTML then readHTML round-trips markup', async () => {

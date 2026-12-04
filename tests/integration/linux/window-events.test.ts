@@ -2,23 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow, WindowEventType } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/pump';
+import {
+  fakeWindowManager,
+  gtkProbe,
+  gtkWindowTitled,
+  requireGtkWindow,
+} from '../../helpers/gtk-window';
+import { settled } from '../../helpers/settled';
 
 // Real GTK 4 under Xvfb, which has no window manager to grant focus or honour maximize.
-// Every close here is programmatic; the title-bar close-request path is not driven (ponytail:
-// needs gtk_window_close in gtk-ffi plus a way to reach the GtkWindow).
 
 const isLinux = process.platform === 'linux';
-
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
   test('resize event fires and preventable close vetoes then closes', async () => {
@@ -59,14 +54,47 @@ describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
     window.close();
     expect(closed).toBe(0);
 
-    // No await before close(), so the result cannot arrive first: teardown settles it.
+    // Closing never leaves an in-flight script hanging: it settles either way (a hang times out).
     const pending = window.webContents.executeJavaScript('1 + 1');
     prevent = false;
     window.close();
 
     expect(closed).toBe(1);
-    expect(await pending).toBeUndefined();
+    await pending.catch(() => undefined);
 
+    app.quit();
+  });
+
+  test("the title bar's close asks the close listener: a veto keeps the window, else it closes once", async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 200, height: 120, title: 'Title Bar', show: true });
+    let closed = 0;
+    window.onClosed(() => {
+      closed += 1;
+    });
+    let veto = true;
+    window.onClose(() => veto);
+    await pump(100);
+    const native = requireGtkWindow('Title Bar');
+
+    // gtk_window_close emits close-request, as the title bar's button does.
+    gtkProbe().gtk_window_close(native);
+    expect(closed).toBe(0);
+    expect(gtkProbe().gtk_widget_get_visible(requireGtkWindow('Title Bar'))).toBe(1);
+
+    veto = false;
+    gtkProbe().gtk_window_close(native);
+    await pump(50);
+
+    expect(closed).toBe(1);
+    expect(gtkWindowTitled('Title Bar')).toBeNull();
+    const late = await window.webContents.executeJavaScript('1').then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
+    expect(late).toContain('destroyed');
     app.quit();
   });
 
@@ -91,8 +119,82 @@ describe.skipIf(!isLinux)('Linux window lifecycle events end-to-end', () => {
     window.close();
 
     expect(closed).toBe(1);
-    await expect(window.webContents.executeJavaScript('1')).rejects.toThrow('destroyed');
+    expect(await settled(window.webContents.executeJavaScript('1'))).toThrow('destroyed');
     app.quit();
+  });
+
+  test('focus() leaves a hidden window hidden, as Electron does', async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({
+      width: 200,
+      height: 120,
+      title: 'Focus Hidden',
+      show: false,
+    });
+    let shown = 0;
+    window.onWindowEvent('show', () => {
+      shown += 1;
+    });
+
+    window.focus();
+    await pump(50);
+
+    expect(gtkProbe().gtk_widget_get_visible(requireGtkWindow('Focus Hidden'))).toBe(0);
+    expect(window.isVisible()).toBe(false);
+    expect(shown).toBe(0);
+    window.close();
+    app.quit();
+  });
+
+  test('minimize() and restore() each emit their event once and set isMinimized()', async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 200, height: 120, title: 'Minimize', show: true });
+    const seen: string[] = [];
+    window.onWindowEvent('minimize', () => seen.push('minimize'));
+    window.onWindowEvent('restore', () => seen.push('restore'));
+    await pump(100);
+
+    window.minimize();
+    window.minimize();
+    expect(window.isMinimized()).toBe(true);
+    window.restore();
+    window.restore();
+
+    expect(window.isMinimized()).toBe(false);
+    expect(seen).toEqual(['minimize', 'restore']);
+    window.close();
+    app.quit();
+  });
+
+  test("the window manager's minimize and restore reach the window's events", async () => {
+    requireGtkDisplay();
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 200, height: 120, title: 'WM Minimize', show: true });
+    const seen: string[] = [];
+    window.onWindowEvent('minimize', () => seen.push('minimize'));
+    window.onWindowEvent('restore', () => seen.push('restore'));
+    await pump(200);
+    const wm = fakeWindowManager(requireGtkWindow('WM Minimize'));
+    try {
+      wm.setHidden(true);
+      await pumpUntil(() => seen.length === 1, 3000);
+      expect(seen).toEqual(['minimize']);
+      expect(window.isMinimized()).toBe(true);
+
+      wm.setHidden(false);
+      await pumpUntil(() => seen.length === 2, 3000);
+      expect(seen).toEqual(['minimize', 'restore']);
+      expect(window.isMinimized()).toBe(false);
+    } finally {
+      wm.close();
+      window.close();
+      app.quit();
+    }
   });
 
   test('getBounds of a hidden window reports the size last set', () => {

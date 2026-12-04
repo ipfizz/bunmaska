@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import {
   Notification,
   setNotificationBackendForTesting,
@@ -13,8 +13,8 @@ import type {
 
 let presented: NotificationSpec[];
 let closedCalls: number;
-let supportedResult: boolean;
 let closedListeners: Array<() => void>;
+let clickListeners: Array<() => void>;
 
 const makeHandle = (): NotificationHandle => ({
   close: () => {
@@ -23,15 +23,18 @@ const makeHandle = (): NotificationHandle => ({
   onClosed: (cb) => {
     closedListeners.push(cb);
   },
+  onClick: (cb) => {
+    clickListeners.push(cb);
+  },
 });
 
 beforeEach(() => {
   presented = [];
   closedCalls = 0;
-  supportedResult = true;
   closedListeners = [];
+  clickListeners = [];
   const fake: NotificationBackend = {
-    isSupported: () => supportedResult,
+    isSupported: () => true,
     present: (spec) => {
       presented.push(spec);
       return makeHandle();
@@ -45,7 +48,7 @@ test("show tells the backend the app's name", () => {
   try {
     new Notification({ title: 't' }).show();
   } finally {
-    app.resetForTesting();
+    resetAppForTesting(app);
   }
   expect(presented[0]?.appName).toBe('Notes Test');
 });
@@ -100,6 +103,23 @@ describe('Notification.show', () => {
     });
     n.show();
     expect(fired).toBe(1);
+  });
+
+  test('reports failed, never show, where notifications cannot appear', () => {
+    setNotificationBackendForTesting({
+      isSupported: () => false,
+      present: (spec) => {
+        presented.push(spec);
+        return makeHandle();
+      },
+    });
+    const n = new Notification({ title: 'T' });
+    const events: string[] = [];
+    n.on('show', () => events.push('show'));
+    n.on('failed', (_event, error: string) => events.push(`failed: ${error}`));
+    n.show();
+    expect(events).toEqual([expect.stringMatching(/^failed: /)]);
+    expect(presented).toEqual([]);
   });
 
   test('reflects mutated fields at show time', () => {
@@ -157,14 +177,33 @@ describe('Notification close event wiring', () => {
   });
 });
 
-describe('Notification.isSupported', () => {
-  test('delegates to the backend (true)', () => {
-    supportedResult = true;
-    expect(Notification.isSupported()).toBe(true);
+describe('Notification click event wiring', () => {
+  test('emits click when the backend handle reports an activation', () => {
+    const n = new Notification({ title: 'T' });
+    let fired = 0;
+    n.on('click', () => {
+      fired += 1;
+    });
+    n.show();
+    expect(clickListeners.length).toBe(1);
+    clickListeners[0]?.();
+    expect(fired).toBe(1);
   });
+});
 
-  test('delegates to the backend (false)', () => {
-    supportedResult = false;
-    expect(Notification.isSupported()).toBe(false);
+describe('Notification failed', () => {
+  test("emits Electron's failed with the reason instead of show when the OS refuses it", () => {
+    setNotificationBackendForTesting({
+      isSupported: () => true,
+      present: () => {
+        throw new Error('no notification area');
+      },
+    });
+    const n = new Notification({ title: 't' });
+    const events: unknown[][] = [];
+    n.on('show', () => events.push(['show']));
+    n.on('failed', (_event: unknown, error: unknown) => events.push(['failed', error]));
+    expect(() => n.show()).not.toThrow();
+    expect(events).toEqual([['failed', 'no notification area']]);
   });
 });

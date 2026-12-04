@@ -1,9 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import { ptr } from 'bun:ffi';
-import type { KeyringBackend } from '../services';
-import { nsString } from './cocoa-foundation';
+import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
+import { nsDataFromBytes, nsDataToBytes, nsString } from './cocoa-foundation';
 import { msgSendPtrPtr } from './cocoa-msgsend-variants';
-import { nsDataFromBytes, nsDataToBytes } from './cocoa-native-image';
 import { cocoa } from './cocoa-runtime';
 import type { Handle } from './objc';
 import { loadSecurityFFI, secConstants } from './security-ffi';
@@ -30,77 +28,63 @@ const identityQuery = (service: string, account: string): Handle => {
   return dict;
 };
 
-/** Build a macOS Keychain backend bound to a specific service + account. */
-export const makeMacosKeychainBackend = (service: string, account: string): KeyringBackend => {
-  const baseQuery = (): Handle => identityQuery(service, account);
+/** The stored key, or null when no item exists; any other status (denied, cancelled) throws. */
+const lookupKey = (service: string, account: string): Buffer | null => {
+  const sec = loadSecurityFFI();
+  const k = secConstants();
+  const query = identityQuery(service, account);
+  dictSet(query, k.kCFBooleanTrue, k.kSecReturnData);
+  dictSet(query, k.kSecMatchLimitOne, k.kSecMatchLimit);
+  const out = new BigUint64Array(1);
+  const status = sec.symbols.SecItemCopyMatching(query, ptr(out));
+  if (status === ERR_SEC_ITEM_NOT_FOUND) {
+    return null;
+  }
+  if (status !== ERR_SEC_SUCCESS) {
+    throw new Error(`safeStorage: SecItemCopyMatching failed (OSStatus ${status})`);
+  }
+  const cfData = out[0] ?? 0n;
+  const copy = Buffer.from(nsDataToBytes(cfData));
+  sec.symbols.CFRelease(cfData); // Copy ownership rule: the caller releases.
+  return copy;
+};
 
-  /** Read the stored key, or null if the item does not exist. Throws on real errors. */
-  const lookupKey = (): Buffer | null => {
-    const sec = loadSecurityFFI();
-    const k = secConstants();
-    const query = baseQuery();
-    dictSet(query, k.kCFBooleanTrue, k.kSecReturnData);
-    dictSet(query, k.kSecMatchLimitOne, k.kSecMatchLimit);
-    const out = new BigUint64Array(1);
-    const status = sec.symbols.SecItemCopyMatching(query, ptr(out));
-    if (status === ERR_SEC_ITEM_NOT_FOUND) {
-      return null;
-    }
-    if (status !== ERR_SEC_SUCCESS) {
-      throw new Error(`safeStorage: SecItemCopyMatching failed (OSStatus ${status})`);
-    }
-    const cfData = out[0] ?? 0n;
-    const copy = Buffer.from(nsDataToBytes(cfData));
-    sec.symbols.CFRelease(cfData); // Copy ownership rule: the caller releases.
-    return copy;
-  };
-
-  /** Persist a freshly generated 32-byte key. Returns false if we lost an add race. */
-  const addKey = (key: Buffer): boolean => {
-    const sec = loadSecurityFFI();
-    const k = secConstants();
-    const query = baseQuery();
-    const data = nsDataFromBytes(key);
-    dictSet(query, data, k.kSecValueData);
-    cocoa().msgSend(data, cocoa().selectors.get('release')); // the dictionary retains it
-    // The file-based login keychain ignores this (it stores no pdmn), but it never syncs to iCloud.
-    dictSet(query, k.kSecAttrAccessibleWhenUnlockedThisDeviceOnly, k.kSecAttrAccessible);
-    const status = sec.symbols.SecItemAdd(query, null);
-    if (status === ERR_SEC_SUCCESS) {
-      return true;
-    }
-    if (status === ERR_SEC_DUPLICATE_ITEM) {
-      return false; // another caller added it first; re-read.
-    }
+/** A duplicate item is kept, never replaced: a concurrent first run may have added its key. */
+const addKey = (service: string, account: string, key: Buffer): void => {
+  const sec = loadSecurityFFI();
+  const k = secConstants();
+  const query = identityQuery(service, account);
+  const data = nsDataFromBytes(key);
+  dictSet(query, data, k.kSecValueData);
+  cocoa().msgSend(data, cocoa().selectors.get('release')); // the dictionary retains it
+  // The file-based login keychain ignores this (it stores no pdmn), but it never syncs to iCloud.
+  dictSet(query, k.kSecAttrAccessibleWhenUnlockedThisDeviceOnly, k.kSecAttrAccessible);
+  const status = sec.symbols.SecItemAdd(query, null);
+  if (status !== ERR_SEC_SUCCESS && status !== ERR_SEC_DUPLICATE_ITEM) {
     throw new Error(`safeStorage: SecItemAdd failed (OSStatus ${status})`);
-  };
+  }
+};
 
+/** One account per app name under `service`, plus the alpha builds' shared `legacyAccount`. */
+export const makeMacosKeychainBackend = (
+  service: string,
+  legacyAccount: string,
+): KeyringBackend => {
+  const account = (identity: KeyIdentity): string =>
+    identity === LEGACY_SHARED_KEY ? legacyAccount : identity;
   return {
     // Never request the secret here: reading data can raise a blocking Keychain ACL prompt.
     isAvailable: () => {
       try {
-        const status = loadSecurityFFI().symbols.SecItemCopyMatching(baseQuery(), null);
+        const query = identityQuery(service, legacyAccount);
+        const status = loadSecurityFFI().symbols.SecItemCopyMatching(query, null);
         return status === ERR_SEC_SUCCESS || status === ERR_SEC_ITEM_NOT_FOUND;
       } catch {
         return false;
       }
     },
-    getOrCreateKey: () => {
-      const existing = lookupKey();
-      if (existing !== null) {
-        return existing;
-      }
-      const fresh = randomBytes(32);
-      if (addKey(fresh)) {
-        return fresh;
-      }
-      // Lost the add race: adopt the winner's key.
-      const winner = lookupKey();
-      if (winner === null) {
-        throw new Error('safeStorage: key vanished after a duplicate-item race');
-      }
-      return winner;
-    },
+    readKey: (identity) => lookupKey(service, account(identity)),
+    writeKey: (appName, key) => addKey(service, appName, key),
   };
 };
 
@@ -109,7 +93,6 @@ export const deleteMacosKeychainItem = (service: string, account: string): void 
   loadSecurityFFI().symbols.SecItemDelete(identityQuery(service, account));
 };
 
-// ponytail: one Keychain item for every Bunmaska app on the machine; key it by app name via api/safe-storage.ts.
 export const macosKeychainBackend = makeMacosKeychainBackend(
   'dev.bunmaska.safeStorage',
   'master-key',

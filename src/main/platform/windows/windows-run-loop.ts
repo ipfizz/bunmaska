@@ -1,4 +1,3 @@
-import { ptr, read } from 'bun:ffi';
 import { loadUser32 } from './win32-ffi';
 
 // Never GetMessage or any blocking wait on the Bun thread (D019/D020/D043). The
@@ -16,30 +15,17 @@ const MSG_SIZE = 48;
 /** Bounds one tick under a message flood so Bun's own loop is never starved. */
 const DRAIN_BUDGET = 256;
 
-/** Sees each posted message before dispatch; `true` means handled, so the drain skips it. */
-export type MessageInspector = (hwnd: bigint, message: number, wParam: bigint) => boolean;
-
 /** Build the per-tick drain for every window on this thread; the `MSG` buffer is reused. */
-export const createWindowsDrain = (inspect?: MessageInspector): (() => void) => {
+export const createWindowsDrain = (): (() => void) => {
   const user32 = loadUser32();
   const msg = new Uint8Array(MSG_SIZE);
-  const msgPtr = ptr(msg);
+  // Passed as the array, never a ptr() number: the closure must keep msg alive (S09-01).
   return () => {
     let budget = DRAIN_BUDGET;
-    while (budget > 0 && user32.symbols.PeekMessageW(msgPtr, 0n, 0, 0, PM_REMOVE) !== 0) {
+    while (budget > 0 && user32.symbols.PeekMessageW(msg, 0n, 0, 0, PM_REMOVE) !== 0) {
       budget -= 1;
-      if (inspect !== undefined) {
-        // Never touch msg.buffer after ptr(msg): JSC moves the storage and msgPtr dangles.
-        // MSG layout: hwnd@0 (u64), message@8 (u32), wParam@16 (u64).
-        const hwnd = read.u64(msgPtr, 0);
-        const message = read.u32(msgPtr, 8);
-        const wParam = read.u64(msgPtr, 16);
-        if (inspect(hwnd, message, wParam)) {
-          continue;
-        }
-      }
-      user32.symbols.TranslateMessage(msgPtr);
-      user32.symbols.DispatchMessageW(msgPtr);
+      user32.symbols.TranslateMessage(msg);
+      user32.symbols.DispatchMessageW(msg);
     }
   };
 };

@@ -1,45 +1,24 @@
 import { EventEmitter } from 'node:events';
-import { isAbsolute, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from '../../common/errors';
-import { createLogger } from '../../common/logger';
-import { decodeEnvelope, encodeEnvelope, type ReplyEnvelope } from '../ipc/ipc-protocol';
-import type {
-  KeyboardInputEvent,
-  MouseInputEvent,
-  NativeInputEvent,
-  NativeWebContents,
-} from '../platform/native';
-import { ipcMain } from './ipc-main';
+import { markHandled } from '../../common/report-error';
+import { encodeEnvelope } from '../ipc/ipc-protocol';
+import { warnInert } from '../member-shims';
+import type { NativeInputEvent, NativeWebContents } from '../platform/native';
+import { app } from './app';
 import { type NativeImage, nativeImage } from './native-image';
+import { protocol } from './protocol';
+import { decidePermissionRequest, notePermissionsUnasked, type Session, session } from './session';
+import { buildInsertCssScript, buildRemoveCssScript } from './web-contents-css';
+import { assertValidInputEvent } from './web-contents-input';
+import { allowNavigation, emitNavigationEvent } from './web-contents-events';
+import { routeRendererEnvelope } from './web-contents-ipc';
+import { fileUrlFor, type LoadFileOptions, LoadTracker } from './web-contents-load';
+import { type WindowOpenHandler, windowOpenCallback } from './window-open';
 
-const log = createLogger('web-contents');
-
-export type LoadFileOptions = {
-  /** Appended after `#`, without the `#`. */
-  readonly hash?: string;
-  readonly query?: Record<string, string>;
-  /** Raw query string; takes precedence over `query`. */
-  readonly search?: string;
-};
+export type { LoadFileOptions } from './web-contents-load';
 
 /** Electron's error for a call on a destroyed window or web contents. */
 export const objectDestroyedError = (): TypeError => new TypeError('Object has been destroyed');
-
-/** An unserializable result rejects the renderer's invoke instead of leaving it pending. */
-const encodeReply = (reply: ReplyEnvelope): string => {
-  try {
-    return encodeEnvelope(reply);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    return encodeEnvelope({
-      kind: 'reply',
-      id: reply.id,
-      ok: false,
-      error: `reply could not be serialized: ${reason}`,
-    });
-  }
-};
 
 let nextId = 1;
 
@@ -48,66 +27,64 @@ export const resetWebContentsIdsForTesting = (): void => {
   nextId = 1;
 };
 
-const buildInsertCssScript = (key: string, css: string): string =>
-  `(() => {
-    const style = document.createElement('style');
-    style.setAttribute('data-bunmaska-css-key', ${JSON.stringify(key)});
-    style.textContent = ${JSON.stringify(css)};
-    (document.head || document.documentElement).appendChild(style);
-  })()`;
+// Filled by WebContents' static block, so the window's teardown signal is no public member.
+let markDestroyed: (contents: WebContents) => void;
 
-const buildRemoveCssScript = (key: string): string =>
-  `(() => {
-    for (const el of document.querySelectorAll('style[data-bunmaska-css-key]')) {
-      if (el.getAttribute('data-bunmaska-css-key') === ${JSON.stringify(key)}) {
-        el.remove();
-      }
-    }
-  })()`;
+/** Called when the owning window closes. @internal */
+export const markWebContentsDestroyed = (contents: WebContents): void => markDestroyed(contents);
 
-/** Electron's `webContents`; construction wires its view to {@link ipcMain} (D025). */
+/** Electron's `webContents`; construction wires its view to `ipcMain` (D025). */
 export class WebContents extends EventEmitter {
   /** Process-unique and never reused within a run. */
   readonly id: number;
   readonly #view: NativeWebContents;
   #cssCounter = 0;
   #zoomFactor = 1;
-  #userAgent = '';
-  #isLoading = false;
+  #userAgent: string | undefined;
+  readonly #loads = new LoadTracker();
+  readonly #devTools: boolean;
   #devToolsOpen = false;
   #destroyed = false;
+  #windowOpenHandler: WindowOpenHandler | undefined;
 
-  constructor(native: NativeWebContents) {
+  static {
+    markDestroyed = (contents) => {
+      contents.#destroyed = true;
+      contents.#loads.destroy();
+    };
+  }
+
+  /** `devTools` is the window's `webPreferences.devTools`. */
+  constructor(native: NativeWebContents, options: { readonly devTools?: boolean } = {}) {
     super();
     this.id = nextId;
     nextId += 1;
     this.#view = native;
-    native.onRendererEnvelope((json) => {
-      this.#handleRendererEnvelope(json).catch((error: unknown) => {
-        log.error('renderer envelope dispatch failed', error);
-      });
-    });
+    this.#devTools = options.devTools !== false;
+    native.onRendererEnvelope((json) =>
+      routeRendererEnvelope(this, json, (reply) => this.#view.sendEnvelopeToRenderer(reply)),
+    );
+    if (native.onPermissionRequest === undefined) {
+      notePermissionsUnasked(this.session);
+    } else {
+      native.onPermissionRequest((request, decide) =>
+        decidePermissionRequest(this, request, decide),
+      );
+    }
     native.onNavigation((event) => {
       if (this.#destroyed) {
         return;
       }
-      if (event.type === 'did-start-loading') {
-        this.#isLoading = true;
-      } else if (
-        event.type === 'did-stop-loading' ||
-        event.type === 'did-finish-load' ||
-        event.type === 'did-fail-load'
-      ) {
-        this.#isLoading = false;
-      }
-      if (event.type === 'did-navigate') {
-        this.emit('did-navigate', {}, this.getURL());
-      } else if (event.type === 'did-fail-load') {
-        this.emit('did-fail-load', {}, event.errorCode, event.errorDescription, this.getURL());
-      } else {
-        this.emit(event.type);
-      }
+      this.#loads.observe(event);
+      emitNavigationEvent(this, event);
     });
+    native.onWillNavigate((url) => this.#destroyed || allowNavigation(this, url));
+    native.onWindowOpen(windowOpenCallback(this, () => this.#windowOpenHandler));
+  }
+
+  /** Always `session.defaultSession`: there is one session. */
+  get session(): Session {
+    return session.defaultSession;
   }
 
   get #native(): NativeWebContents {
@@ -117,29 +94,19 @@ export class WebContents extends EventEmitter {
     return this.#view;
   }
 
-  loadURL(url: string): void {
-    this.#native.loadURL(url);
+  /** Settles on the main frame's load, rejecting with Electron's `errno`/`code`/`url`; safe to ignore. */
+  loadURL(url: string): Promise<void> {
+    const native = this.#native;
+    const loaded = this.#loads.begin(url, native.getURL(), protocol.getRegisteredSchemes());
+    if (URL.canParse(url)) {
+      native.loadURL(url);
+    }
+    return loaded;
   }
 
-  /** `filePath` is percent-encoded, so a fragment goes in `options.hash`, never in the path. */
-  loadFile(filePath: string, options?: LoadFileOptions): void {
-    const absolute = isAbsolute(filePath) ? filePath : resolve(filePath);
-    if (absolute.startsWith('\\\\')) {
-      log.warn(
-        `loadFile: UNC paths (${absolute}) are not resolved by the WebKit file loader; ` +
-          'copy the files locally or serve them over http',
-      );
-    }
-    const url = pathToFileURL(absolute);
-    if (options?.search !== undefined) {
-      url.search = options.search;
-    } else if (options?.query !== undefined) {
-      url.search = new URLSearchParams(options.query).toString();
-    }
-    if (options?.hash !== undefined) {
-      url.hash = options.hash;
-    }
-    this.#native.loadURL(url.href);
+  /** Relative to `app.getAppPath()`; percent-encoded, so a fragment goes in `options.hash`. */
+  loadFile(filePath: string, options?: LoadFileOptions): Promise<void> {
+    return this.loadURL(fileUrlFor(filePath, app.getAppPath(), options));
   }
 
   /** `''` before the first navigation. */
@@ -151,28 +118,42 @@ export class WebContents extends EventEmitter {
     return this.#native.getTitle();
   }
 
+  /** True from a `loadURL` or `loadFile` call until that load stops, as in Electron. */
   isLoading(): boolean {
-    return this.#isLoading;
+    return this.#loads.loading;
   }
 
   reload(): void {
-    this.#native.reload();
+    const native = this.#native;
+    this.#loads.supersede(native.getURL());
+    native.reload();
   }
 
   reloadIgnoringCache(): void {
-    this.#native.reloadIgnoringCache();
+    const native = this.#native;
+    this.#loads.supersede(native.getURL());
+    native.reloadIgnoringCache();
   }
 
   stop(): void {
     this.#native.stop();
+    this.#loads.stop();
   }
 
   goBack(): void {
-    this.#native.goBack();
+    const native = this.#native;
+    if (native.canGoBack()) {
+      this.#loads.supersede(native.getURL());
+    }
+    native.goBack();
   }
 
   goForward(): void {
-    this.#native.goForward();
+    const native = this.#native;
+    if (native.canGoForward()) {
+      this.#loads.supersede(native.getURL());
+    }
+    native.goForward();
   }
 
   canGoBack(): boolean {
@@ -184,14 +165,25 @@ export class WebContents extends EventEmitter {
   }
 
   /**
-   * Resolves to the script's COMPLETION value, a returned Promise awaited; a result JSON cannot
-   * encode rejects. Runs through page-world `eval`, so a CSP without 'unsafe-eval' rejects it.
+   * Resolves to the script's COMPLETION value, a returned Promise awaited, copied as JSON copies
+   * it (a Map arrives as `{}`). Waits for the current load to stop first, as Electron; rejects if
+   * the page navigates away or the window closes before the result arrives. Ignoring it is safe.
    */
-  async executeJavaScript(code: string): Promise<unknown> {
-    return this.#native.executeJavaScript(code);
+  executeJavaScript(code: string): Promise<unknown> {
+    return markHandled(this.#execute(code));
   }
 
-  /** macOS only; WebKitGTK and WinCairo have no page-to-PDF call, so Linux and Windows reject. */
+  async #execute(code: string): Promise<unknown> {
+    const native = this.#native;
+    // Only a load in flight is waited for: a page that never loaded (a refused popup) runs in its
+    // blank document at once, as Electron's main frame does, instead of waiting forever.
+    if (this.#loads.loading) {
+      await this.#loads.idle();
+    }
+    return this.#loads.track(native.executeJavaScript(code));
+  }
+
+  /** macOS and Linux; Windows rejects (WinCairo has no page-to-PDF call). */
   async printToPDF(): Promise<Buffer> {
     return Buffer.from(await this.#native.printToPDF());
   }
@@ -201,16 +193,20 @@ export class WebContents extends EventEmitter {
     return nativeImage.createFromBuffer(await this.#native.capturePage());
   }
 
-  /** Resolves to the key {@link removeInsertedCSS} needs to remove the block. */
-  async insertCSS(css: string): Promise<string> {
+  /** Resolves to the key {@link removeInsertedCSS} needs to remove the sheet; ignoring it is safe. */
+  insertCSS(css: string): Promise<string> {
     this.#cssCounter += 1;
     const key = `bunmaska-inserted-css-${this.id}-${this.#cssCounter}`;
-    await this.#native.executeJavaScript(buildInsertCssScript(key, css));
-    return key;
+    return markHandled(this.#cssScript(buildInsertCssScript(key, css)).then(() => key));
   }
 
-  async removeInsertedCSS(key: string): Promise<void> {
-    await this.#native.executeJavaScript(buildRemoveCssScript(key));
+  removeInsertedCSS(key: string): Promise<void> {
+    return markHandled(this.#cssScript(buildRemoveCssScript(key)));
+  }
+
+  /** At once, as Electron's: unlike executeJavaScript, no wait for the load. */
+  async #cssScript(script: string): Promise<void> {
+    await this.#loads.track(this.#native.executeJavaScript(script));
   }
 
   /** `1` is 100%. */
@@ -224,6 +220,12 @@ export class WebContents extends EventEmitter {
 
   getZoomFactor(): number {
     return this.#zoomFactor;
+  }
+
+  /** Inert, warned once: pinch zoom follows WebKit's own default. */
+  setVisualZoomLevelLimits(_minimumLevel: number, _maximumLevel: number): Promise<void> {
+    warnInert('webContents.setVisualZoomLevelLimits');
+    return Promise.resolve();
   }
 
   /** `0` is 100%; Electron's `zoomFactor = 1.2 ** zoomLevel`. */
@@ -241,49 +243,29 @@ export class WebContents extends EventEmitter {
     this.#native.setUserAgent(userAgent);
   }
 
-  /** `''` when none is set, meaning the platform default. */
+  /** The session's until set. */
   getUserAgent(): string {
-    return this.#userAgent;
+    return this.#userAgent ?? this.session.getUserAgent();
   }
 
-  /** Delivers an `isTrusted` event through the engine; Windows only, macOS and Linux throw. */
+  /** An `isTrusted` event via the engine: Windows and Blink; WebKit on macOS and Linux throws. */
   sendInputEvent(event: NativeInputEvent): void {
-    // Validate at the boundary (Electron throws on a bad event): an unknown type
-    // must not silently no-op, and non-finite coordinates must not coerce to a
-    // TRUSTED click at (0, 0) on whatever element sits there.
-    const type = (event as { type?: unknown }).type;
-    if (type === 'mouseDown' || type === 'mouseUp' || type === 'mouseMove') {
-      const { x, y } = event as MouseInputEvent;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        throw new TypeError(`sendInputEvent: ${type} requires finite numeric x and y`);
-      }
-    } else if (type === 'keyDown' || type === 'keyUp' || type === 'char') {
-      const { keyCode } = event as KeyboardInputEvent;
-      if (typeof keyCode !== 'string' || keyCode.length === 0) {
-        throw new TypeError(`sendInputEvent: ${type} requires a non-empty string keyCode`);
-      }
-    } else {
-      throw new TypeError(`sendInputEvent: invalid event type ${JSON.stringify(type)}`);
-    }
+    assertValidInputEvent(event);
     this.#native.sendInputEvent(event);
   }
 
-  /**
-   * The popup is always blocked, `allow` included (no child windows), so apps typically
-   * `shell.openExternal(url)` and return `deny`. Windows never calls the handler.
-   */
-  setWindowOpenHandler(handler: (details: { url: string }) => { action: 'allow' | 'deny' }): void {
-    this.#native.setWindowOpenHandler((url) => {
-      if (handler({ url }).action === 'allow') {
-        log.warn('setWindowOpenHandler { action: "allow" } is not yet supported; window blocked');
-      }
-    });
+  /** Decides each window the page opens; with none set every one opens, as in Electron. */
+  setWindowOpenHandler(handler: WindowOpenHandler): void {
+    this.#windowOpenHandler = handler;
   }
 
-  /** Best-effort. */
+  /** Best-effort; does nothing when the window's `webPreferences.devTools` is `false`. */
   openDevTools(): void {
-    this.#native.openDevTools();
-    this.#devToolsOpen = true;
+    const native = this.#native;
+    if (this.#devTools) {
+      native.openDevTools();
+      this.#devToolsOpen = true;
+    }
   }
 
   /** Best-effort. */
@@ -309,33 +291,8 @@ export class WebContents extends EventEmitter {
     return this.#destroyed;
   }
 
-  /** @internal Called when the owning window closes. */
-  markDestroyed(): void {
-    this.#destroyed = true;
-  }
-
   /** Received by `ipcRenderer.on` in the renderer. */
   send(channel: string, ...args: readonly unknown[]): void {
     this.#native.sendEnvelopeToRenderer(encodeEnvelope({ kind: 'send', channel, args }));
-  }
-
-  async #handleRendererEnvelope(json: string): Promise<void> {
-    let envelope: ReturnType<typeof decodeEnvelope>;
-    try {
-      envelope = decodeEnvelope(json);
-    } catch (error) {
-      log.warn('dropping malformed renderer envelope', error);
-      return;
-    }
-    if ((envelope.kind !== 'send' && envelope.kind !== 'invoke') || this.#destroyed) {
-      return;
-    }
-    const reply = await ipcMain.dispatch(envelope, {
-      sender: this,
-      reply: (channel, ...args) => this.send(channel, ...args),
-    });
-    if (reply !== undefined && !this.#destroyed) {
-      this.#view.sendEnvelopeToRenderer(encodeReply(reply));
-    }
   }
 }

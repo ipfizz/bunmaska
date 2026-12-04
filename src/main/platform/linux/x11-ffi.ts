@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBX11_PATH = 'libX11.so.6';
@@ -16,6 +15,11 @@ export const X11_FFI_SYMBOLS = {
   XKeysymToKeycode: { args: [FFIType.pointer, FFIType.u64], returns: FFIType.u8 },
   // (const char *string) -> KeySym (unsigned long)
   XStringToKeysym: { args: [FFIType.cstring], returns: FFIType.u64 },
+  // (Display*, KeyCode, int group, int level) -> KeySym; level 1 is the Shift level.
+  XkbKeycodeToKeysym: {
+    args: [FFIType.pointer, FFIType.u8, FFIType.i32, FFIType.i32],
+    returns: FFIType.u64,
+  },
   // (Display*, int keycode, unsigned int modifiers, Window grab_window,
   //  Bool owner_events, int pointer_mode, int keyboard_mode) -> int
   XGrabKey: {
@@ -50,21 +54,6 @@ export const X11_FFI_SYMBOLS = {
   XSetErrorHandler: { args: [FFIType.pointer], returns: FFIType.pointer },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof X11_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadX11FFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadX11FFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBX11_PATH, X11_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadX11FFI = libraryAccessor('linux', 'loadX11FFI()', () =>
+  dlopenLinux(LIBX11_PATH, X11_FFI_SYMBOLS),
+);

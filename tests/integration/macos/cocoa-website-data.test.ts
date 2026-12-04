@@ -20,7 +20,10 @@ const outcome = await Promise.race([
 console.log(outcome);
 app.quit();
 process.exit(0);`;
-      const proc = Bun.spawnSync(['bun', '-e', script], { stdout: 'pipe', stderr: 'pipe' });
+      const proc = Bun.spawnSync([process.execPath, '-e', script], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
       expect(proc.stderr.toString()).toBe('');
       expect(proc.stdout.toString().trim()).toBe('settled');
     });

@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 /** Needs GTK >= 4.10 (GtkAlertDialog/GtkFileDialog): Bun fails the whole table on older GTK. */
@@ -29,6 +28,14 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.pointer],
     returns: FFIType.void,
   },
+  gtk_alert_dialog_set_default_button: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
+  gtk_alert_dialog_set_cancel_button: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
   // (self, parent /*GtkWindow* | null*/, cancellable /*null*/, cb, user_data)
   gtk_alert_dialog_choose: {
     args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
@@ -44,6 +51,11 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
     returns: FFIType.pointer,
   },
   gtk_file_dialog_set_title: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
+  // (self, accept_label) -> void; the confirm button's label.
+  gtk_file_dialog_set_accept_label: {
     args: [FFIType.pointer, FFIType.cstring],
     returns: FFIType.void,
   },
@@ -124,25 +136,6 @@ export const GTK_DIALOG_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: {
-  gtk: ReturnType<typeof dlopenLinux<typeof GTK_DIALOG_FFI_SYMBOLS>> | undefined;
-} = { gtk: undefined };
-
-const requireLinux = (fn: string): void => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `${fn}() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-};
-
-export const loadGtkDialogFFI = () => {
-  requireLinux('loadGtkDialogFFI');
-  if (cache.gtk) {
-    return cache.gtk;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GTK_DIALOG_FFI_SYMBOLS);
-  cache.gtk = ffi;
-  return ffi;
-};
+export const loadGtkDialogFFI = libraryAccessor('linux', 'loadGtkDialogFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GTK_DIALOG_FFI_SYMBOLS),
+);

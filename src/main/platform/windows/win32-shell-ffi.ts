@@ -1,6 +1,7 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor, wstr } from './win32';
+import { libraryAccessor } from '../library-accessor';
+import { wstr } from './win32';
 
 const SHELL32_SYMBOLS = {
   // (HWND, LPCWSTR verb, LPCWSTR file, LPCWSTR params, LPCWSTR dir, INT show)
@@ -13,8 +14,21 @@ const SHELL32_SYMBOLS = {
   Shell_NotifyIconW: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
   // (LPBROWSEINFOW) -> PIDLIST_ABSOLUTE: the legacy folder picker, free of COM vtables
   SHBrowseForFolderW: { args: [FFIType.ptr], returns: FFIType.u64 },
-  // (PCIDLIST_ABSOLUTE pidl, LPWSTR path) -> BOOL
-  SHGetPathFromIDListW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+  // (PCIDLIST_ABSOLUTE pidl, PWSTR path, DWORD pathWchars, GPFIDL_FLAGS) -> BOOL; past MAX_PATH
+  SHGetPathFromIDListEx: {
+    args: [FFIType.u64, FFIType.ptr, FFIType.u32, FFIType.u32],
+    returns: FFIType.i32,
+  },
+  // (const NOTIFYICONIDENTIFIER*, RECT* out) -> HRESULT; the icon's rect in screen pixels
+  Shell_NotifyIconGetRect: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+  // (PCWSTR appId) -> HRESULT; E_INVALIDARG past 128 characters or with spaces
+  SetCurrentProcessExplicitAppUserModelID: { args: [FFIType.ptr], returns: FFIType.i32 },
+  // (LPCWSTR file, int index, HICON* large, HICON* small, UINT count) -> UINT icons extracted;
+  // the icons are the caller's to DestroyIcon.
+  ExtractIconExW: {
+    args: [FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.u32],
+    returns: FFIType.u32,
+  },
 } as const;
 
 export const NIM_ADD = 0;
@@ -79,10 +93,20 @@ export const notifyIconData = (fields: NotifyIconFields): Uint8Array => {
   return nid;
 };
 
+/** `NOTIFYICONIDENTIFIER` for icon `uid` of `hwnd`: hWnd sits at 8, not 4 (8-byte alignment). */
+export const notifyIconIdentifier = (hwnd: bigint, uid: number): Uint8Array => {
+  const id = new Uint8Array(40);
+  const view = new DataView(id.buffer);
+  view.setUint32(0, id.length, true); // cbSize
+  view.setBigUint64(8, hwnd, true);
+  view.setUint32(16, uid, true); // guidItem (20..35) stays zero: the icon is found by hWnd + uID
+  return id;
+};
+
 export const SW_SHOWNORMAL = 1;
 export const SHELL_EXECUTE_SUCCESS_THRESHOLD = 32n;
 
 /** Open shell32.dll and return its symbol table. Memoised; Windows-only. */
-export const loadShell32 = winLibraryAccessor('shell32', () =>
+export const loadShell32 = libraryAccessor('windows', 'shell32', () =>
   dlopen('shell32.dll', SHELL32_SYMBOLS),
 );

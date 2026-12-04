@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { app } from '../../../../src/main/api/app';
-import { Menu } from '../../../../src/main/api/menu';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
+import { Menu, setMenuRealizerForTesting } from '../../../../src/main/api/menu';
+import { setScreenBackendForTesting } from '../../../../src/main/api/screen';
 import { setTrayBackendForTesting, Tray, type TrayImage } from '../../../../src/main/api/tray';
 import type {
   TrayBackend,
@@ -14,6 +15,7 @@ type FakeInstance = TrayInstance & {
   toolTips: string[];
   titles: string[];
   images: string[];
+  imageOptions: (TrayImageOptions | undefined)[];
   menus: unknown[];
   destroyed: boolean;
   click: (() => void) | undefined;
@@ -27,6 +29,7 @@ const makeInstance = (image: string): FakeInstance => {
     toolTips: [],
     titles: [],
     images: [],
+    imageOptions: [],
     menus: [],
     destroyed: false,
     click: undefined,
@@ -36,8 +39,9 @@ const makeInstance = (image: string): FakeInstance => {
     setTitle: (title) => {
       instance.titles.push(title);
     },
-    setImage: (img) => {
+    setImage: (img, options) => {
       instance.images.push(img);
+      instance.imageOptions.push(options);
     },
     setContextMenu: (menu) => {
       instance.menus.push(menu);
@@ -70,10 +74,15 @@ beforeEach(() => {
     },
   };
   setTrayBackendForTesting(fake);
+  setScreenBackendForTesting({
+    getDisplays: () => [],
+    getCursorScreenPoint: () => ({ x: 910, y: 12 }),
+  });
 });
 
 afterEach(() => {
   setTrayBackendForTesting(undefined);
+  setScreenBackendForTesting(undefined);
 });
 
 describe('Tray construction', () => {
@@ -92,7 +101,7 @@ describe('Tray construction', () => {
     try {
       new Tray('/tmp/icon.png');
     } finally {
-      app.resetForTesting();
+      resetAppForTesting(app);
     }
     expect(createAppNames).toEqual(['Notes Test']);
   });
@@ -130,32 +139,61 @@ describe('Tray construction', () => {
     const fakeImage = { toPNG: () => png, isTemplateImage: () => true } as unknown as TrayImage;
     new Tray(fakeImage).destroy();
     expect(createOptions[0]).toEqual({ template: true });
-    new Tray('/tmp/icon.png');
-    expect(createOptions[1]).toEqual({});
+  });
+
+  test("a path named like Electron's iconTemplate.png is a macOS template image", () => {
+    new Tray('/icons/trayTemplate.png');
+    new Tray('/icons/trayTemplate@2x.png');
+    new Tray('/icons/tray.png').setImage('/icons/busyTemplate.png');
+    expect(createOptions.map((options) => options?.template)).toEqual([true, true, false]);
+    expect(created[2]?.imageOptions).toEqual([{ template: true }]);
+  });
+
+  test("a NativeImage icon's temp folder is removed at exit, even without destroy()", async () => {
+    const { existsSync } = await import('node:fs');
+    const fakeImage = {
+      toPNG: () => Buffer.from([0x89]),
+      isTemplateImage: () => false,
+    } as unknown as TrayImage;
+    const before = process.listeners('exit');
+    new Tray(fakeImage);
+    const added = process.listeners('exit').filter((listener) => !before.includes(listener));
+    expect(added).toHaveLength(1);
+    added[0]?.(0);
+    process.removeListener('exit', added[0] as () => void);
+    expect(existsSync(created[0]?.image ?? '')).toBe(false);
+  });
+
+  test('destroy() drops the exit hook along with the temp folder', () => {
+    const fakeImage = {
+      toPNG: () => Buffer.from([0x89]),
+      isTemplateImage: () => false,
+    } as unknown as TrayImage;
+    const before = process.listeners('exit').length;
+    new Tray(fakeImage).destroy();
+    expect(process.listeners('exit')).toHaveLength(before);
   });
 });
 
 describe('Tray forwarding', () => {
-  test('setToolTip forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setToolTip('Hello');
-    expect(created[0]?.toolTips).toEqual(['Hello']);
-  });
-
-  test('setTitle forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setTitle('Status');
-    expect(created[0]?.titles).toEqual(['Status']);
-  });
-
-  test('setImage forwards to the backend instance', () => {
-    new Tray('/tmp/icon.png').setImage('/tmp/other.png');
-    expect(created[0]?.images).toEqual(['/tmp/other.png']);
-  });
-
-  test('setContextMenu forwards a Menu to the backend instance', () => {
-    const tray = new Tray('/tmp/icon.png');
-    const menu = Menu.buildFromTemplate([{ label: 'Quit' }]);
-    tray.setContextMenu(menu);
-    expect(created[0]?.menus).toEqual([menu]);
+  test('setContextMenu hands the backend a menu that realizes to the given items', () => {
+    const realized: string[][] = [];
+    setMenuRealizerForTesting({
+      realize: (items) => {
+        realized.push(items.map((item) => item.label));
+        return 7n;
+      },
+      setApplicationMenu: () => undefined,
+    });
+    try {
+      const tray = new Tray('/tmp/icon.png');
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Quit' }]));
+      const handed = created[0]?.menus[0] as { realize(): bigint };
+      expect(handed.realize()).toBe(7n);
+      expect(realized).toEqual([['Quit']]);
+    } finally {
+      setMenuRealizerForTesting(undefined);
+    }
   });
 
   test('setContextMenu forwards null to clear the menu', () => {
@@ -174,6 +212,33 @@ describe('Tray click event', () => {
     });
     created[0]?.click?.();
     expect(fired).toBe(1);
+  });
+
+  test("click carries an event, the icon's bounds and the click's position, as Electron's does", () => {
+    const tray = new Tray('/tmp/icon.png');
+    const instance = created[0] as FakeInstance;
+    instance.getBounds = () => ({ x: 900, y: 0, width: 22, height: 24 });
+    const seen: unknown[][] = [];
+    tray.on('click', (...args: unknown[]) => seen.push(args));
+    instance.click?.();
+    expect(seen).toEqual([[{}, { x: 900, y: 0, width: 22, height: 24 }, { x: 910, y: 12 }]]);
+  });
+});
+
+describe('Tray.getBounds', () => {
+  test("reads the backend's bounds while the icon lives", () => {
+    const tray = new Tray('/tmp/icon.png');
+    (created[0] as FakeInstance).getBounds = () => ({ x: 4, y: 5, width: 6, height: 7 });
+    expect(tray.getBounds()).toEqual({ x: 4, y: 5, width: 6, height: 7 });
+  });
+
+  test('is all zeros where the platform cannot tell (Linux) and after destroy', () => {
+    const linux = new Tray('/tmp/icon.png');
+    expect(linux.getBounds()).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    const gone = new Tray('/tmp/icon.png');
+    (created[1] as FakeInstance).getBounds = () => ({ x: 4, y: 5, width: 6, height: 7 });
+    gone.destroy();
+    expect(gone.getBounds()).toEqual({ x: 0, y: 0, width: 0, height: 0 });
   });
 });
 

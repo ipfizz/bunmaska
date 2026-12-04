@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <strong>Same APIs. 23MB downloads. Zero native builds.</strong><br>
-  <sub>No bundled Chromium. Native modules that are just <code>.ts</code> files. It's alpha, and it says so.</sub>
+  <strong>Same APIs. A third of Electron's size. Zero native builds.</strong><br>
+  <sub>No bundled Chromium. Native modules that are just <code>.ts</code> files. It's pre-1.0, and it says so.</sub>
 </p>
 
 <p align="center">
@@ -28,17 +28,23 @@
 
 ---
 
-**Bunmaska** is a **drop-in Electron replacement** powered by [Bun](https://bun.sh) and WebKit - an **Electron alternative without bundled Chromium**. You keep writing against the APIs you already know - `app`, `BrowserWindow`, `ipcMain`, `ipcRenderer`, `Menu`, `dialog`, `clipboard`, `webContents` - and we swap the heavy parts underneath: the runtime becomes Bun instead of Node, and the renderer becomes WebKit. All of it is pure `bun:ffi` with **zero compiled native code** in the framework.
+**Bunmaska** is a **drop-in Electron replacement** powered by [Bun](https://bun.sh) and WebKit - an **Electron alternative without bundled Chromium**. You keep writing against the APIs you already know - `app`, `BrowserWindow`, `ipcMain`, `ipcRenderer`, `Menu`, `dialog`, `clipboard`, `webContents` - and we swap the heavy parts underneath: the runtime becomes Bun instead of Node, and the renderer becomes WebKit. All of it is pure `bun:ffi`, with **no native build step**: nothing to compile when you install it.
 
 ## Before / after
 
-Change your imports. Keep your app.
+Alias the package. Keep your app.
+
+```json
+{
+  "dependencies": {
+    "electron": "npm:bunmaska"
+  }
+}
+```
+
+Your `import { app, BrowserWindow } from 'electron'` and `require('electron')` now get Bunmaska, preloads included, and `bunmaska .` starts the app. Or change the imports yourself:
 
 ```ts
-// Before - Electron
-import { app, BrowserWindow } from 'electron';
-
-// After - bunmaska
 import { app, BrowserWindow } from 'bunmaska';
 
 app.whenReady().then(() => {
@@ -47,33 +53,36 @@ app.whenReady().then(() => {
 });
 ```
 
-That's the whole migration for most apps. The difference is what you *don't* ship: no second copy of Chromium baked into every build, so your app is a fraction of the size, your users stop getting browser CVEs that have nothing to do with your code, and your update is your code - not a browser. The smaller, faster apps are a side effect, not the pitch. [We measured it, though](https://bunmaska.org/docs/why-bunmaska) - we're allergic to lying in README files.
+For an app that follows Electron's security defaults (sandboxed preloads, context isolation), that's most of the migration; the [migration guide](https://bunmaska.org/docs/migrating-from-electron) covers the rest. The difference is what you *don't* ship: no second copy of Chromium baked into every build, so your app is a fraction of the size, your users stop getting browser CVEs that have nothing to do with your code, and your update is your code - not a browser. The smaller, faster apps are a side effect, not the pitch. [We measured it, though](https://bunmaska.org/docs/why-bunmaska) - we're allergic to lying in README files.
 
 ## How it works
 
 Most "lighter Electron" projects are just better at gzipping. Anyone can gzip a binary. Bunmaska does something structurally different:
 
-1. **The runtime is Bun**, not Node - millisecond startup, TypeScript runs natively, no transpile step.
+1. **The runtime is Bun**, not Node - TypeScript runs natively, no transpile step.
 2. **The renderer is the system's WebKit** - `WKWebView` on macOS, WebKitGTK on Linux - not a second browser bundled into every app.
-3. **The bridge is pure `bun:ffi`** - zero compiled native code, zero runtime dependencies, no postinstall build. Dozens of system libraries wired without a single `cc` call.
-4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly changing an import.
-5. **The engine is a choice, not a tax** - system WebKit by default, or [pin an exact build](https://bunmaska.org/docs/concepts/engine) when you need byte-for-byte consistency. Never Chromium.
+3. **The bridge is pure `bun:ffi`** - no native build step, no prebuilt binaries, zero runtime dependencies, no postinstall. Dozens of system libraries wired from TypeScript, with no compiler to install.
+4. **The API is Electron-shaped** - same module names and shapes, so migrating is mostly aliasing one package.
+5. **The engine is a choice, not a tax** - system WebKit by default, or [pin an exact build](https://bunmaska.org/docs/concepts/engine) when you need byte-for-byte consistency. No Chromium ships with your app.
 
 ## Install
 
 Requires [Bun](https://bun.sh) - that's the entire point.
 
 ```sh
-npm i bunmaska     # or: bun add bunmaska
+bun add bunmaska   # or: npm i bunmaska
 ```
 
 Then scaffold, run, and package with the CLI:
 
 ```sh
-bunmaska init my-app     # a runnable starter: main + preload + renderer + config
-bunmaska dev             # run with file-watch + live reload
-bunmaska build           # a standalone .app / .deb / .exe your users double-click
+bunx bunmaska init my-app   # a runnable starter: main + preload + renderer + config
+cd my-app && bun install
+bun run dev                 # run with file-watch + live reload
+bun run build               # a standalone .app / .deb / .exe your users double-click
 ```
+
+In a project the CLI lives in `node_modules`, so run it as `bunx bunmaska <command>` or from a package script; `bun add -g bunmaska` puts it on your `PATH`.
 
 The CLI is *your* dev tool - it never ships inside your app. macOS and Linux run on the system WebKit with nothing to install; Windows (x64) is in beta on a from-source WinCairo build (never WebView2 - that's Chromium). The honest, per-platform status lives on the [platform support page](https://bunmaska.org/docs/platforms).
 
@@ -109,15 +118,15 @@ Two things that aren't "Electron but smaller" - they're structurally different.
 
 ## FAQ
 
-**Is this production-ready?** No. It says alpha for a reason. If you're already running this in production, we admire your courage and decline all responsibility. If you're a large company doing an evaluation, please read the word "alpha" three more times before proceeding.
+**Is this production-ready?** No. It's pre-1.0 for a reason. If you're already running this in production, we admire your courage and decline all responsibility. If you're a large company doing an evaluation, please read the version number three more times before proceeding.
 
 **Why not just Electron?** No bundled Chromium - so your apps are small, and the OS patches the browser engine for you while you sleep. Plus native modules with no build step. If you need the last slice of the API or battle-tested stability *today*, use Electron and check back.
 
-**Does it really have no Chromium?** Correct. Everything renders on WebKit - the system framework on macOS and Linux, a from-source WinCairo build on Windows. Never WebView2/Chromium.
+**Does it really have no Chromium?** Your app ships none. Everything renders on WebKit - the system framework on macOS and Linux, a from-source WinCairo build on Windows, never WebView2. The one Chromium in the project is opt-in: an experimental [Blink engine](https://bunmaska.org/docs/concepts/engine) on macOS, for development, which lives in the engine store and never ships inside an app.
 
-**What breaks?** It's alpha, so: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure at 2 a.m.), and a few APIs differ per platform. We publish exactly which on the [parity matrix](https://bunmaska.org/docs/migrating/parity) - no fantasy, no vapor.
+**What breaks?** It's pre-1.0, so: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure at 2 a.m.), and a few APIs differ per platform. We publish exactly which on the [parity matrix](https://bunmaska.org/docs/migrating/parity) - no fantasy, no vapor.
 
-**Is it single-process?** Yes - one cooperatively-pumped Bun process, no per-window crash isolation. That's the architectural price of the lightness, and we're upfront about it on the [trade-offs page](https://bunmaska.org/docs/compare/bunmaska-vs-electron).
+**Is it single-process?** Partly. Your main process and the native UI share one cooperatively-pumped Bun process, and WebKit runs your pages in its own web process, so a crashing page doesn't take the app down. There's no Chromium-style process model to tune, and we're upfront about what that costs on the [trade-offs page](https://bunmaska.org/docs/compare/bunmaska-vs-electron).
 
 ## Contributing
 
@@ -133,7 +142,7 @@ The docs site lives in [`website/`](./website); the framework is this repo's roo
 
 ## Status
 
-**Alpha** - `0.1.0-alpha.9`. It genuinely works on macOS, Linux, and Windows (x64), it's on npm, and everything deeper lives at **[bunmaska.org](https://bunmaska.org)**. If it's still 2027 and this file still opens with "alpha," feel free to open an issue titled *"are you OK."*
+**Beta** - `0.2.0-beta.1`. Real Electron apps run on it after a dependency swap, on macOS, Linux, and Windows (x64), and everything deeper lives at **[bunmaska.org](https://bunmaska.org)**. If it's still 2027 and this file still opens with "beta," feel free to open an issue titled *"are you OK."*
 
 ## License
 

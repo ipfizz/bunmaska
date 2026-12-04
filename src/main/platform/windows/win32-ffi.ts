@@ -1,6 +1,6 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { winLibraryAccessor } from './win32';
+import { libraryAccessor } from '../library-accessor';
 
 // Handles are u64 bigints, never ptr (the rule lives in win32.ts).
 
@@ -70,8 +70,7 @@ const USER32_SYMBOLS = {
     args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.i64],
     returns: FFIType.i32,
   },
-  // () -> BOOL - release mouse capture, so a custom-titlebar drag can hand off to
-  // the system move loop via WM_NCLBUTTONDOWN/HTCAPTION.
+  // () -> BOOL - release mouse capture before a drag hands off to the system move loop.
   ReleaseCapture: { args: [], returns: FFIType.i32 },
   // (HWND, HWND insertAfter, int x, int y, int cx, int cy, UINT flags) -> BOOL
   SetWindowPos: {
@@ -96,8 +95,14 @@ const USER32_SYMBOLS = {
   GetWindowPlacement: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   // (HWND) -> BOOL - bring the window to the foreground and focus it.
   SetForegroundWindow: { args: [FFIType.u64], returns: FFIType.i32 },
+  // () -> HWND - this thread's active window (0 if none), a dialog's owner when none is given.
+  GetActiveWindow: { args: [], returns: FFIType.u64 },
   // () -> HWND - the window the user is currently working with.
   GetForegroundWindow: { args: [], returns: FFIType.u64 },
+  // (HWND) -> HWND previous - give a window of this thread the keyboard focus.
+  SetFocus: { args: [FFIType.u64], returns: FFIType.u64 },
+  // () -> HWND - this thread's keyboard focus window (0 if none).
+  GetFocus: { args: [], returns: FFIType.u64 },
   // (HWND, int nIndex) -> LONG_PTR - read a window style word (GWL_STYLE/EXSTYLE).
   GetWindowLongPtrW: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i64 },
   // (HWND, int nIndex, LONG_PTR) -> LONG_PTR - write a window style word.
@@ -107,8 +112,6 @@ const USER32_SYMBOLS = {
     args: [FFIType.u64, FFIType.u32, FFIType.u8, FFIType.u32],
     returns: FFIType.i32,
   },
-  // (int nIndex) -> int - a system metric (e.g. primary screen width/height).
-  GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
 
   // ── Clipboard (used by the clipboard backend) ────────────────────────────
   // (HWND) -> BOOL - open the clipboard for the current task.
@@ -127,8 +130,7 @@ const USER32_SYMBOLS = {
   RegisterClipboardFormatW: { args: [FFIType.ptr], returns: FFIType.u32 },
 
   // ── Global hot keys (used by the globalShortcut backend) ─────────────────
-  // (HWND, int id, UINT fsModifiers, UINT vk) -> BOOL - claim a system-wide hot
-  // key; HWND NULL posts WM_HOTKEY to the calling thread's queue (the pump sees it).
+  // (HWND, int id, UINT fsModifiers, UINT vk) -> BOOL - claim a system-wide hot key for HWND.
   RegisterHotKey: {
     args: [FFIType.u64, FFIType.i32, FFIType.u32, FFIType.u32],
     returns: FFIType.i32,
@@ -149,6 +151,8 @@ const USER32_SYMBOLS = {
   GetMonitorInfoW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   // (LPPOINT) -> BOOL - the cursor position in screen coordinates.
   GetCursorPos: { args: [FFIType.ptr], returns: FFIType.i32 },
+  // (PLASTINPUTINFO) -> BOOL - tick of the last HID input. cbSize must be set first.
+  GetLastInputInfo: { args: [FFIType.ptr], returns: FFIType.i32 },
   // (UINT uType) -> BOOL - play a system sound (shell.beep). 0xFFFFFFFF = a simple beep.
   MessageBeep: { args: [FFIType.u32], returns: FFIType.i32 },
 
@@ -175,6 +179,8 @@ const USER32_SYMBOLS = {
   },
   // (HMENU) -> BOOL - destroy a menu and its submenus.
   DestroyMenu: { args: [FFIType.u64], returns: FFIType.i32 },
+  // (HMENU, UINT id, UINT MF_BYCOMMAND | MF_CHECKED/UNCHECKED) -> DWORD; finds id in submenus too.
+  CheckMenuItem: { args: [FFIType.u64, FFIType.u32, FFIType.u32], returns: FFIType.u32 },
   // (HMENU) -> int - number of items (for tests).
   GetMenuItemCount: { args: [FFIType.u64], returns: FFIType.i32 },
   // (HWND) -> HMENU - the window's current menu bar (0 if none).
@@ -199,8 +205,7 @@ const USER32_SYMBOLS = {
   EndMenu: { args: [], returns: FFIType.i32 },
   // (HWND, LPPOINT) -> BOOL - convert client coordinates to screen coordinates.
   ClientToScreen: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-  // () -> HMENU - a new, empty menu BAR (the container SetMenu attaches to a window;
-  // distinct from CreatePopupMenu, which makes a vertical submenu/context menu).
+  // () -> HMENU - a new, empty menu BAR for SetMenu (CreatePopupMenu makes a submenu).
   CreateMenu: { args: [], returns: FFIType.u64 },
   // (HWND, HMENU) -> BOOL - attach (or detach with NULL) a menu bar to a window.
   SetMenu: { args: [FFIType.u64, FFIType.u64], returns: FFIType.i32 },
@@ -239,6 +244,10 @@ const KERNEL32_SYMBOLS = {
   // (HLOCAL) -> HLOCAL - free a block the system allocated for us (e.g. a DPAPI
   // CryptProtectData output blob), NULL on success.
   LocalFree: { args: [FFIType.u64], returns: FFIType.u64 },
+  // () -> DWORD - milliseconds since boot (wraps ~49 days). Used with GetLastInputInfo.
+  GetTickCount: { args: [], returns: FFIType.u32 },
+  // (LPSYSTEM_POWER_STATUS) -> BOOL - AC line and battery.
+  GetSystemPowerStatus: { args: [FFIType.ptr], returns: FFIType.i32 },
 } as const;
 
 /** ole32.dll - COM/OLE, which WebKit's Windows port requires initialised per-thread. */
@@ -253,13 +262,39 @@ const OLE32_SYMBOLS = {
   GetHGlobalFromStream: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
 } as const;
 
+/** `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, `(DPI_AWARENESS_CONTEXT)-4`. */
+const PER_MONITOR_AWARE_V2 = 0xfffffffffffffffcn;
+
+/** user32's per-monitor DPI calls (Windows 10 1703), bound apart: a system without them stays unaware. */
+export const loadUser32Dpi = libraryAccessor('windows', 'user32 (DPI)', () => {
+  try {
+    const { symbols } = dlopen('user32.dll', {
+      // (DPI_AWARENESS_CONTEXT) -> BOOL; FALSE once a manifest or an earlier call set it.
+      SetProcessDpiAwarenessContext: { args: [FFIType.u64], returns: FFIType.i32 },
+      // (HWND) -> UINT, the DPI the window is scaled for (96 while it is unaware).
+      GetDpiForWindow: { args: [FFIType.u64], returns: FFIType.u32 },
+    });
+    return { symbols };
+  } catch {
+    return { symbols: undefined };
+  }
+});
+
 /** Open user32.dll and return its window + message-pump symbol table. Memoised. */
-export const loadUser32 = winLibraryAccessor('user32', () => dlopen('user32.dll', USER32_SYMBOLS));
+export const loadUser32 = libraryAccessor('windows', 'user32', () => {
+  const library = dlopen('user32.dll', USER32_SYMBOLS);
+  // Before this process's first window, which keeps the awareness it is created with: an unaware
+  // window is bitmap-stretched, blurry, on any display above 100% (S09-05).
+  loadUser32Dpi().symbols?.SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+  return library;
+});
 
 /** Open kernel32.dll and return its symbol table. Memoised. */
-export const loadKernel32 = winLibraryAccessor('kernel32', () =>
+export const loadKernel32 = libraryAccessor('windows', 'kernel32', () =>
   dlopen('kernel32.dll', KERNEL32_SYMBOLS),
 );
 
 /** Open ole32.dll and return its symbol table. Memoised. */
-export const loadOle32 = winLibraryAccessor('ole32', () => dlopen('ole32.dll', OLE32_SYMBOLS));
+export const loadOle32 = libraryAccessor('windows', 'ole32', () =>
+  dlopen('ole32.dll', OLE32_SYMBOLS),
+);

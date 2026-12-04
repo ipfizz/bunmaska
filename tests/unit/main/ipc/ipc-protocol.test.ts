@@ -35,15 +35,10 @@ describe('encodeEnvelope', () => {
     ).toThrow(InvalidArgumentError);
   });
 
-  test.each([
-    ['Map', new Map([['a', 1]])],
-    ['Set', new Set([1])],
-    ['ArrayBuffer', new ArrayBuffer(2)],
-    ['typed array', new Float64Array(2)],
-  ])('rejects a %s, which JSON would silently garble', (_label, value) => {
-    expect(() => encodeEnvelope({ kind: 'send', channel: 'x', args: [{ value }] })).toThrow(
-      InvalidArgumentError,
-    );
+  test('carries the structured-clone values JSON would drop or garble', () => {
+    const args = [undefined, new Map([['a', new Uint8Array([1])]]), new Date(0), new Error('boom')];
+    const decoded = decodeEnvelope(encodeEnvelope({ kind: 'send', channel: 'x', args }));
+    expect(decoded).toEqual({ kind: 'send', channel: 'x', args });
   });
 });
 
@@ -72,5 +67,21 @@ describe('decodeEnvelope validation', () => {
     expect(() =>
       decodeEnvelope(JSON.stringify({ kind: 'send', channel: 'x', args: 'nope' })),
     ).toThrow(InvalidArgumentError);
+  });
+
+  test("keeps the sender's frame only when it names a string url and origin", () => {
+    const frame = { url: 'https://app.test/', origin: 'https://app.test' };
+    const send = (extra: object) =>
+      JSON.stringify({ kind: 'send', channel: 'x', args: [], ...extra });
+    expect(decodeEnvelope(send({ frame }))).toEqual({
+      kind: 'send',
+      channel: 'x',
+      args: [],
+      frame,
+    });
+    expect(decodeEnvelope(send({}))).toEqual({ kind: 'send', channel: 'x', args: [] });
+    expect(() => decodeEnvelope(send({ frame: { url: 1, origin: 'x' } }))).toThrow(
+      InvalidArgumentError,
+    );
   });
 });

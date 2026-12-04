@@ -1,34 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
-import { protocol } from '../../../src/main/api/protocol';
+import { dispatchProtocolRequest, protocol } from '../../../src/main/api/protocol';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/pump';
 
-/**
- * End-to-end proof that a custom `app://` scheme serves content on real
- * WebKitGTK (the Linux mirror of the macOS protocol round-trip).
- *
- * `protocol.handle('app', ...)` is registered BEFORE the window is created; the
- * URI scheme is wired onto the view's WebKitWebContext at view creation. The
- * view loads `app://host/index.html`; the URI-scheme callback reads the URI,
- * dispatches it through the protocol registry, and serves the bytes via
- * GBytes → GMemoryInputStream → webkit_uri_scheme_request_finish. We pump until
- * did-finish-load, then read the served DOM back with `executeJavaScript`.
- *
- * Runs only in CI ubuntu under `xvfb-run -a` with software GL. Inert on macOS
- * via `describe.skipIf`.
- */
+// Real WebKitGTK loads app:// pages from protocol.handle (CI: xvfb-run, software GL).
 
 const isLinux = process.platform === 'linux';
-
-const pump = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 const SERVED_HTML = '<html><body><h1 id=x>HELLO</h1></body></html>';
 
@@ -36,11 +15,16 @@ describe.skipIf(!isLinux)('custom app:// scheme over real WebKitGTK', () => {
   test('loads app://host/index.html and reads the served DOM back', async () => {
     requireGtkDisplay();
 
-    protocol.handle('app', (request) => {
-      if (request.url === 'app://host/index.html') {
-        return { data: SERVED_HTML, mimeType: 'text/html' };
+    // Electron's handler shape: async, answering with a web Response.
+    protocol.handle('app', async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/index.html') {
+        return new Response(SERVED_HTML, { headers: { 'content-type': 'text/html' } });
       }
-      return undefined;
+      if (pathname === '/legacy.txt') {
+        return { data: 'LEGACY', mimeType: 'text/plain' };
+      }
+      return new Response('nope', { status: 404 });
     });
 
     const app: NativeApplication = createLinuxApplication();
@@ -50,7 +34,7 @@ describe.skipIf(!isLinux)('custom app:// scheme over real WebKitGTK', () => {
       height: 300,
       title: 'linux-protocol',
       show: true,
-      protocol: { schemes: ['app'], dispatch: protocol.dispatch },
+      protocol: { schemes: ['app'], dispatch: dispatchProtocolRequest },
     });
     const contents: NativeWebContents = window.webContents;
 
@@ -73,6 +57,16 @@ describe.skipIf(!isLinux)('custom app:// scheme over real WebKitGTK', () => {
     });
     await pumpUntil(() => done, 10000);
     expect(await promise).toBe('HELLO');
+
+    const fetched = contents.executeJavaScript(
+      "Promise.all([fetch('app://host/missing').then((r) => r.status), fetch('app://host/legacy.txt').then((r) => r.text())])",
+    );
+    let fetchDone = false;
+    void fetched.finally(() => {
+      fetchDone = true;
+    });
+    await pumpUntil(() => fetchDone, 10000);
+    expect(await fetched).toEqual([404, 'LEGACY']);
 
     window.close();
     await pump(100);

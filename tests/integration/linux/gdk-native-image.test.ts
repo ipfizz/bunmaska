@@ -3,7 +3,6 @@ import { dlopen, FFIType, type Pointer, read } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
 import { nativeImage, setNativeImageBackendForTesting } from '../../../src/main/api/native-image';
 import { gdkNativeImageBackend } from '../../../src/main/platform/linux/gdk-native-image';
-import { loadGdkPixbufFFI } from '../../../src/main/platform/linux/gdk-pixbuf-ffi';
 import { loadGObjectFFI } from '../../../src/main/platform/linux/gobject-ffi';
 import {
   removeTinyPngFile,
@@ -26,19 +25,6 @@ import {
  */
 if (currentPlatform() === 'linux') {
   describe('gdk-native-image on Linux', () => {
-    test('gdk-pixbuf-ffi resolves the load/query/encode symbols', () => {
-      const pixbuf = loadGdkPixbufFFI();
-      for (const name of [
-        'gdk_pixbuf_new_from_file',
-        'gdk_pixbuf_new_from_stream',
-        'gdk_pixbuf_get_width',
-        'gdk_pixbuf_get_height',
-        'gdk_pixbuf_save_to_bufferv',
-      ] as const) {
-        expect(typeof pixbuf.symbols[name]).toBe('function');
-      }
-    });
-
     test('createFromPath getSize returns the EXACT known fixture dimensions via the scalar path', () => {
       setNativeImageBackendForTesting(undefined);
       const fixture = writeTinyPngFile();
@@ -102,17 +88,6 @@ if (currentPlatform() === 'linux') {
       expect(image.isEmpty()).toBe(true);
       expect(image.getSize()).toEqual({ width: 0, height: 0 });
       expect(image.toPNG().length).toBe(0);
-    });
-
-    test('gdk-pixbuf-ffi resolves the resize/crop symbols', () => {
-      const pixbuf = loadGdkPixbufFFI();
-      for (const name of [
-        'gdk_pixbuf_scale_simple',
-        'gdk_pixbuf_new_subpixbuf',
-        'gdk_pixbuf_copy',
-      ] as const) {
-        expect(typeof pixbuf.symbols[name]).toBe('function');
-      }
     });
 
     test('resize scales a decoded pixbuf to the requested dimensions and round-trips', () => {

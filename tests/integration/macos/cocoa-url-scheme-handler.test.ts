@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { nsString, nsStringToString } from '../../../src/main/platform/macos/cocoa-foundation';
+import {
+  nsDataFromBytes,
+  nsString,
+  nsStringToString,
+} from '../../../src/main/platform/macos/cocoa-foundation';
 import {
   msgSendPtr,
+  msgSendPtrPtr,
   msgSendReturnsI64,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
@@ -10,9 +15,13 @@ import { defineObjcClass } from '../../../src/main/platform/macos/cocoa-runtime-
 import {
   createUrlSchemeHandler,
   handleStartTask,
+  handleStopTask,
 } from '../../../src/main/platform/macos/cocoa-url-scheme-handler';
 import type { Handle } from '../../../src/main/platform/macos/objc';
-import type { BuiltProtocolResponse } from '../../../src/main/platform/native';
+import type {
+  BuiltProtocolResponse,
+  NativeProtocolRequest,
+} from '../../../src/main/platform/native';
 
 type TaskLog = {
   request: Handle;
@@ -86,12 +95,31 @@ const fakeTask = (url: string): Handle => {
   return rt.msgSend(rt.msgSend(taskClass, rt.selectors.get('alloc')), rt.selectors.get('init'));
 };
 
-const serve = (built: BuiltProtocolResponse | undefined): string[] => {
-  const seen: string[] = [];
-  handleStartTask(fakeTask('app://host/index.html'), (url) => {
-    seen.push(url);
+/** The answer a backend gets for `bytes` served as `contentType`. */
+const answer = (
+  bytes: Uint8Array,
+  contentType: string,
+  extra: Partial<BuiltProtocolResponse> = {},
+): BuiltProtocolResponse => ({
+  status: 200,
+  headers: { 'content-type': contentType },
+  bytes,
+  mimeType: contentType,
+  ...extra,
+});
+
+/** Bun.sleep(0) resolves before a pending setTimeout(0); this lets the answer settle. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+const serve = async (
+  built: BuiltProtocolResponse | undefined,
+): Promise<NativeProtocolRequest[]> => {
+  const seen: NativeProtocolRequest[] = [];
+  handleStartTask(fakeTask('app://host/index.html'), async (request) => {
+    seen.push(request);
     return built;
   });
+  await settled();
   return seen;
 };
 
@@ -100,10 +128,10 @@ const responseString = (selector: string): string =>
 
 if (currentPlatform() === 'macos') {
   describe('BunmaskaURLSchemeHandler task serving', () => {
-    test('serves the dispatched body with its MIME type and length, then finishes', () => {
+    test('serves the dispatched body with its MIME type and length, then finishes', async () => {
       const bytes = new TextEncoder().encode('<h1>hi</h1>');
-      const seen = serve({ bytes, mimeType: 'text/html' });
-      expect(seen).toEqual(['app://host/index.html']);
+      const seen = await serve(answer(bytes, 'text/html'));
+      expect(seen).toEqual([{ url: 'app://host/index.html', method: 'GET', headers: {} }]);
       expect(responseString('MIMEType')).toBe('text/html');
       const responseUrl = cocoa().msgSend(log.response, cocoa().selectors.get('URL'));
       expect(
@@ -116,27 +144,90 @@ if (currentPlatform() === 'macos') {
       expect([log.finished, log.failed]).toEqual([1, 0]);
     });
 
-    test('a charset parameter becomes the text encoding, not part of the MIME type', () => {
-      serve({ bytes: new Uint8Array([65]), mimeType: 'text/html; charset="Shift_JIS"' });
-      expect(responseString('MIMEType')).toBe('text/html');
-      expect(responseString('textEncodingName')).toBe('Shift_JIS');
+    test("an Electron Response's status code and headers reach WebKit", async () => {
+      await serve(
+        answer(new TextEncoder().encode('gone'), 'text/plain', {
+          status: 404,
+          headers: { 'content-type': 'text/plain', 'access-control-allow-origin': '*' },
+        }),
+      );
+      const rt = cocoa();
+      expect(msgSendReturnsI64(log.response, rt.selectors.get('statusCode'))).toBe(404n);
+      expect(responseString('MIMEType')).toBe('text/plain');
+      const cors = msgSendPtr(
+        log.response,
+        rt.selectors.get('valueForHTTPHeaderField:'),
+        nsString('Access-Control-Allow-Origin'),
+      );
+      expect(nsStringToString(cors)).toBe('*');
     });
 
-    test('the handler does not keep its own reference to the response', () => {
-      serve({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'application/octet-stream' });
+    test('a charset parameter becomes the text encoding, not part of the MIME type', async () => {
+      await serve(answer(new Uint8Array([65]), 'text/html; charset=Shift_JIS'));
+      expect(responseString('MIMEType')).toBe('text/html');
+      expect(responseString('textEncodingName').toLowerCase()).toBe('shift_jis');
+    });
+
+    test('the handler does not keep its own reference to the response', async () => {
+      await serve(answer(new Uint8Array([1, 2, 3]), 'application/octet-stream'));
       // Only the fake task's retain is left; a leaked +1 from alloc/init would make this 2.
       expect(msgSendReturnsI64(log.response, cocoa().selectors.get('retainCount'))).toBe(1n);
     });
 
-    test('a declined request fails the task', () => {
-      serve(undefined);
+    test('a declined request fails the task', async () => {
+      await serve(undefined);
       expect([log.finished, log.failed]).toEqual([0, 1]);
+    });
+
+    test("the handler sees the request's method, headers and body", async () => {
+      const rt = cocoa();
+      const task = fakeTask('app://host/api');
+      const request = msgSendPtr(
+        rt.classes.get('NSMutableURLRequest'),
+        rt.selectors.get('requestWithURL:'),
+        msgSendPtr(
+          rt.classes.get('NSURL'),
+          rt.selectors.get('URLWithString:'),
+          nsString('app://host/api'),
+        ),
+      );
+      msgSendPtr(request, rt.selectors.get('setHTTPMethod:'), nsString('POST'));
+      msgSendPtrPtr(
+        request,
+        rt.selectors.get('setValue:forHTTPHeaderField:'),
+        nsString('t1'),
+        nsString('X-Token'),
+      );
+      msgSendPtr(
+        request,
+        rt.selectors.get('setHTTPBody:'),
+        nsDataFromBytes(new Uint8Array([7, 8])),
+      );
+      log.request = rt.msgSend(request, rt.selectors.get('retain'));
+      const seen: NativeProtocolRequest[] = [];
+      handleStartTask(task, async (sent) => {
+        seen.push(sent);
+        return undefined;
+      });
+      await settled();
+      expect(seen[0]).toMatchObject({ method: 'POST', headers: { 'X-Token': 't1' } });
+      expect(Array.from(seen[0]?.body ?? [])).toEqual([7, 8]);
+    });
+
+    test('a task WebKit stopped before the answer arrived is never answered', async () => {
+      const task = fakeTask('app://host/slow');
+      let answerNow: (built: BuiltProtocolResponse | undefined) => void = () => undefined;
+      handleStartTask(task, () => new Promise((resolve) => (answerNow = resolve)));
+      handleStopTask(task);
+      answerNow(answer(new Uint8Array([1]), 'text/plain'));
+      await settled();
+      expect([log.finished, log.failed]).toEqual([0, 0]);
     });
   });
 
   describe('createUrlSchemeHandler', () => {
     test('every window shares one handler instance instead of leaking one each', () => {
-      const decline = () => undefined;
+      const decline = async () => undefined;
       expect(createUrlSchemeHandler(decline).handle).toBe(createUrlSchemeHandler(decline).handle);
     });
   });

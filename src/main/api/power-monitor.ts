@@ -1,14 +1,40 @@
 import { EventEmitter } from 'node:events';
 import { service } from '../platform/index';
-import type { PowerEventHandlers } from '../platform/services';
+import type { PowerEventHandlers, SystemIdleState } from '../platform/services';
 
-const { get: getObserver } = service('powerMonitor');
+export type { SystemIdleState };
+
+const { get: getBackend, setForTesting } = service('powerMonitor');
+
+/** @internal */
+export const setPowerMonitorBackendForTesting = setForTesting;
 
 /**
- * Emits `suspend`, `resume`, `lock-screen` and `unlock-screen`. Linux listens only with
- * `BUNMASKA_ENABLE_LINUX_POWER=1` and a system bus (D037).
+ * Emits `suspend`, `resume`, `lock-screen`, `unlock-screen`, `on-ac` and `on-battery`. Linux
+ * polls sysfs for `on-ac`/`on-battery` while one has a listener; the others need logind on the
+ * system bus (D037).
  */
-export class PowerMonitorImpl extends EventEmitter {}
+export class PowerMonitorImpl extends EventEmitter {
+  getSystemIdleTime(): number {
+    return getBackend().getSystemIdleTime();
+  }
+
+  getSystemIdleState(idleThreshold: number): SystemIdleState {
+    const threshold = Number(idleThreshold);
+    if (!Number.isFinite(threshold) || threshold < 0) {
+      return 'unknown';
+    }
+    return getBackend().getSystemIdleState(Math.floor(threshold));
+  }
+
+  isOnBatteryPower(): boolean {
+    return getBackend().isOnBatteryPower();
+  }
+
+  get onBatteryPower(): boolean {
+    return this.isOnBatteryPower();
+  }
+}
 
 export const powerMonitor = new PowerMonitorImpl();
 export type PowerMonitor = PowerMonitorImpl;
@@ -17,7 +43,7 @@ let observing = false;
 
 /** Called once from bootstrap `onReady` (D034); later calls are no-ops. @internal */
 export const startPowerMonitorObserving = (
-  observe: (handlers: PowerEventHandlers) => void = (handlers) => getObserver()(handlers),
+  observe: (handlers: PowerEventHandlers) => void = (handlers) => getBackend().observe(handlers),
 ): void => {
   if (observing) {
     return;
@@ -36,6 +62,14 @@ export const startPowerMonitorObserving = (
     onUnlockScreen: () => {
       powerMonitor.emit('unlock-screen');
     },
+    onAc: () => {
+      powerMonitor.emit('on-ac');
+    },
+    onBattery: () => {
+      powerMonitor.emit('on-battery');
+    },
+    wantsPowerSource: () =>
+      powerMonitor.listenerCount('on-ac') + powerMonitor.listenerCount('on-battery') > 0,
   });
 };
 

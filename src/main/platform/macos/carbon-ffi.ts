@@ -1,6 +1,6 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
-import { macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
 
 /**
  * Carbon hot keys behind macOS `globalShortcut`: unlike an NSEvent monitor they need
@@ -54,6 +54,6 @@ export const CARBON_FFI_SYMBOLS = {
   },
 } as const;
 
-export const loadCarbonFFI = macOSLibraryAccessor('Carbon global shortcut', () =>
+export const loadCarbonFFI = libraryAccessor('macos', 'Carbon global shortcut', () =>
   dlopen(CARBON_PATH, CARBON_FFI_SYMBOLS),
 );

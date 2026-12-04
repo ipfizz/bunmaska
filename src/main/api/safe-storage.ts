@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { BunmaskaError, InvalidArgumentError } from '../../common/errors';
 import { service } from '../platform/index';
-import type { KeyringBackend } from '../platform/services';
+import { type KeyringBackend, LEGACY_SHARED_KEY } from '../platform/services';
+import { app } from './app';
 
 /**
  * AES-256-GCM under a keyring-held key (a DPAPI-sealed file on Windows), with no plaintext
@@ -53,6 +54,7 @@ const decryptWithKey = (key: Buffer, blob: Buffer): string => {
 };
 
 let cachedKey: Buffer | undefined;
+let cachedLegacyKey: Buffer | null | undefined;
 let cachedAvailable: boolean | undefined;
 const { get: getBackend, setForTesting } = service('safeStorage');
 
@@ -64,24 +66,71 @@ const isAvailable = (): boolean => {
   return cachedAvailable;
 };
 
-/** Read the keyring once per process: on Linux it is the one blocking D-Bus call. */
+const checkedKey = (key: Buffer): Buffer => {
+  if (key.length !== KEY_LENGTH) {
+    throw new BunmaskaError(
+      `safeStorage: keyring returned a ${key.length}-byte key, expected ${KEY_LENGTH}`,
+    );
+  }
+  return key;
+};
+
+/**
+ * The app's own key, else a new one. A failed read throws: minting instead would replace a key
+ * the keyring could not show us and orphan every blob sealed under it.
+ */
+const loadKey = (keyring: KeyringBackend, appName: string): Buffer => {
+  const own = keyring.readKey(appName);
+  if (own !== null) {
+    return checkedKey(own);
+  }
+  keyring.writeKey(appName, randomBytes(KEY_LENGTH));
+  // Use what the keyring kept: a concurrent first run may have stored its key first (D036).
+  const stored = keyring.readKey(appName);
+  if (stored === null) {
+    throw new BunmaskaError('safeStorage: the keyring did not keep the key it was given');
+  }
+  return checkedKey(stored);
+};
+
+/** Read the keyring once per process: on Linux every read is a blocking D-Bus round trip. */
 const getKey = (): Buffer => {
   if (cachedKey === undefined) {
-    const key = getBackend().getOrCreateKey();
-    if (key.length !== KEY_LENGTH) {
-      throw new BunmaskaError(
-        `safeStorage: keyring returned a ${key.length}-byte key, expected ${KEY_LENGTH}`,
-      );
-    }
-    cachedKey = key;
+    cachedKey = loadKey(getBackend(), app.getName());
   }
   return cachedKey;
 };
 
-/** Also clears the cached key and availability. @internal */
+/**
+ * The one key alpha builds shared across apps, read only when the app's own key cannot open a
+ * blob: on macOS reading another binary's item can prompt, so apps with no alpha blobs never ask.
+ */
+const legacyKey = (): Buffer | null => {
+  if (cachedLegacyKey === undefined) {
+    const legacy = getBackend().readKey(LEGACY_SHARED_KEY);
+    cachedLegacyKey = legacy === null ? null : checkedKey(legacy);
+  }
+  return cachedLegacyKey;
+};
+
+const decrypt = (blob: Buffer): string => {
+  try {
+    return decryptWithKey(getKey(), blob);
+  } catch (error) {
+    // A malformed blob is not an alpha blob; only a failed authentication is worth a second key.
+    const legacy = error instanceof InvalidArgumentError ? null : legacyKey();
+    if (legacy === null) {
+      throw error;
+    }
+    return decryptWithKey(legacy, blob);
+  }
+};
+
+/** Also clears the cached keys and availability. @internal */
 export const setSafeStorageBackendForTesting = (fake: KeyringBackend | undefined): void => {
   setForTesting(fake);
   cachedKey = undefined;
+  cachedLegacyKey = undefined;
   cachedAvailable = undefined;
 };
 
@@ -99,6 +148,6 @@ export const safeStorage: SafeStorage = {
     if (!isAvailable()) {
       throw new BunmaskaError('safeStorage: encryption is not available (no OS keyring)');
     }
-    return decryptWithKey(getKey(), encrypted);
+    return decrypt(encrypted);
   },
 };

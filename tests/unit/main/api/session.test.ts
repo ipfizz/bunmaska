@@ -1,8 +1,16 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { InvalidArgumentError, UnsupportedPlatformError } from '../../../../src/common/errors';
 import type { Cookie, CookieFilter } from '../../../../src/common/cookie-util';
-import { Session, session, setSessionBackendForTesting } from '../../../../src/main/api/session';
+import {
+  resetSessionForTesting,
+  Session,
+  session,
+  setSessionBackendForTesting,
+} from '../../../../src/main/api/session';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
+import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type { SessionBackend } from '../../../../src/main/platform/services';
+import { settled } from '../../../helpers/settled';
 
 /** A fake backend recording calls; every method resolves unless overridden. */
 const fakeBackend = (overrides: Partial<SessionBackend> = {}) => {
@@ -32,7 +40,7 @@ const fakeBackend = (overrides: Partial<SessionBackend> = {}) => {
 };
 
 afterEach(() => {
-  session.defaultSession.resetForTesting();
+  resetSessionForTesting(session.defaultSession);
   setSessionBackendForTesting(undefined);
 });
 
@@ -41,19 +49,43 @@ describe('session.defaultSession', () => {
     expect(session.defaultSession).toBeInstanceOf(Session);
   });
 
-  test('getUserAgent defaults to an empty override', () => {
-    expect(session.defaultSession.getUserAgent()).toBe('');
-  });
+  describe('user agent', () => {
+    const ENGINE_UA = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko)';
 
-  test('setUserAgent stores the override and getUserAgent returns it', () => {
-    session.defaultSession.setUserAgent('Bunmaska/1.0');
-    expect(session.defaultSession.getUserAgent()).toBe('Bunmaska/1.0');
-  });
+    beforeEach(() => {
+      setNativeAppForTesting({
+        start: () => undefined,
+        onReady: () => undefined,
+        quit: () => undefined,
+        createWindow: () => {
+          throw new Error('createWindow unused');
+        },
+        defaultUserAgent: () => ENGINE_UA,
+      });
+    });
 
-  test('resetForTesting clears the override', () => {
-    session.defaultSession.setUserAgent('Bunmaska/1.0');
-    session.defaultSession.resetForTesting();
-    expect(session.defaultSession.getUserAgent()).toBe('');
+    afterEach(() => {
+      setNativeAppForTesting(undefined);
+      resetAppForTesting(app);
+    });
+
+    test("is the engine's own until set, so Electron's append idiom keeps its tokens", () => {
+      const ses = session.defaultSession;
+      expect(ses.getUserAgent()).toBe(ENGINE_UA);
+      ses.setUserAgent(`${ses.getUserAgent()} MyApp/1.2`);
+      expect(ses.getUserAgent()).toBe(`${ENGINE_UA} MyApp/1.2`);
+    });
+
+    test('falls back to app.userAgentFallback, as in Electron', () => {
+      app.userAgentFallback = 'Fallback/1.0';
+      expect(session.defaultSession.getUserAgent()).toBe('Fallback/1.0');
+    });
+
+    test('the test reset clears the override', () => {
+      session.defaultSession.setUserAgent('Bunmaska/1.0');
+      resetSessionForTesting(session.defaultSession);
+      expect(session.defaultSession.getUserAgent()).toBe(ENGINE_UA);
+    });
   });
 
   test('clearStorageData delegates to the native backend', async () => {
@@ -76,12 +108,12 @@ describe('session.defaultSession', () => {
         return Promise.resolve();
       },
     });
-    await expect(
-      session.defaultSession.clearStorageData({ storages: ['cookies'] }),
-    ).rejects.toBeInstanceOf(UnsupportedPlatformError);
-    await expect(
-      session.defaultSession.clearStorageData({ origin: 'https://example.com' }),
-    ).rejects.toBeInstanceOf(UnsupportedPlatformError);
+    expect(
+      await settled(session.defaultSession.clearStorageData({ storages: ['cookies'] })),
+    ).toThrow(UnsupportedPlatformError);
+    expect(
+      await settled(session.defaultSession.clearStorageData({ origin: 'https://example.com' })),
+    ).toThrow(UnsupportedPlatformError);
     expect(called).toBe(0);
   });
 });
@@ -114,7 +146,7 @@ describe('session.defaultSession.cookies', () => {
   test('set without a url rejects with InvalidArgumentError, backend untouched', async () => {
     const calls = fakeBackend();
     const malformed = {} as unknown as Parameters<typeof session.defaultSession.cookies.set>[0];
-    await expect(session.defaultSession.cookies.set(malformed)).rejects.toThrow(
+    expect(await settled(session.defaultSession.cookies.set(malformed))).toThrow(
       'cookies.set requires a url',
     );
     expect(calls.setCookie).toEqual([]);
@@ -122,9 +154,9 @@ describe('session.defaultSession.cookies', () => {
 
   test('set with an unparsable url rejects with InvalidArgumentError', async () => {
     fakeBackend();
-    await expect(
-      session.defaultSession.cookies.set({ url: 'not a url', name: 'a' }),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
+    expect(
+      await settled(session.defaultSession.cookies.set({ url: 'not a url', name: 'a' })),
+    ).toThrow(InvalidArgumentError);
   });
 
   test('remove passes url and name through to the backend', async () => {
@@ -135,12 +167,12 @@ describe('session.defaultSession.cookies', () => {
 
   test('remove without url or name rejects with InvalidArgumentError', async () => {
     const calls = fakeBackend();
-    await expect(session.defaultSession.cookies.remove('', 'sid')).rejects.toBeInstanceOf(
+    expect(await settled(session.defaultSession.cookies.remove('', 'sid'))).toThrow(
       InvalidArgumentError,
     );
-    await expect(
-      session.defaultSession.cookies.remove('https://example.com/', ''),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
+    expect(
+      await settled(session.defaultSession.cookies.remove('https://example.com/', '')),
+    ).toThrow(InvalidArgumentError);
     expect(calls.removeCookie).toEqual([]);
   });
 
@@ -148,8 +180,35 @@ describe('session.defaultSession.cookies', () => {
     fakeBackend({
       getCookies: () => Promise.reject(new UnsupportedPlatformError('nope')),
     });
-    await expect(session.defaultSession.cookies.get()).rejects.toBeInstanceOf(
-      UnsupportedPlatformError,
+    expect(await settled(session.defaultSession.cookies.get())).toThrow(UnsupportedPlatformError);
+  });
+});
+
+describe('session preload scripts', () => {
+  test("registers frame preloads by id, as Electron's registerPreloadScript does", () => {
+    const ses = new Session();
+    const id = ses.registerPreloadScript({ type: 'frame', filePath: '/app/log-preload.js' });
+    expect(ses.registerPreloadScript({ type: 'frame', id: 'mine', filePath: '/app/b.js' })).toBe(
+      'mine',
     );
+    expect(ses.getPreloadScripts()).toEqual([
+      { type: 'frame', id, filePath: '/app/log-preload.js' },
+      { type: 'frame', id: 'mine', filePath: '/app/b.js' },
+    ]);
+    expect(() =>
+      ses.registerPreloadScript({ type: 'frame', id: 'mine', filePath: '/x.js' }),
+    ).toThrow(InvalidArgumentError);
+    expect(() => ses.registerPreloadScript({ type: 'frame', filePath: 'relative.js' })).toThrow(
+      InvalidArgumentError,
+    );
+    ses.unregisterPreloadScript(id);
+    expect(ses.getPreloadScripts().map((script) => script.id)).toEqual(['mine']);
+  });
+
+  test('keeps the older setPreloads list that libraries still call', () => {
+    const ses = new Session();
+    ses.setPreloads(['/app/a.js']);
+    ses.setPreloads([...ses.getPreloads(), '/app/b.js']);
+    expect(ses.getPreloads()).toEqual(['/app/a.js', '/app/b.js']);
   });
 });

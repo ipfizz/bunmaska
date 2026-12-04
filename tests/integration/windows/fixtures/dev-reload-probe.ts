@@ -1,5 +1,5 @@
 /**
- * Subprocess fixture: with BUNMASKA_DEV=1 the BrowserWindow constructor installs
+ * Subprocess fixture: with BUNMASKA_DEV naming its parent the BrowserWindow constructor installs
  * the stdin reload listener. The probe loads a page, prints DEV_RELOAD_READY, and
  * when the test writes `reload` on stdin the page reloads (did-finish-load fires
  * again) and it prints DEV_RELOAD_OK — proving the live-reload chain end to end.

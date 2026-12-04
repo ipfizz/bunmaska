@@ -1,13 +1,9 @@
-import { type Pointer, ptr, read } from 'bun:ffi';
+import { type Pointer, read } from 'bun:ffi';
 import { describe, expect, test } from 'bun:test';
 import {
   buildButtonsArray,
-  cancelIdForButtons,
-  extensionPattern,
   mapChooseResult,
-  openDialogMethod,
   settleChoose,
-  settleFilePath,
 } from '../../../../../src/main/platform/linux/gtk-dialog';
 
 describe('buildButtonsArray', () => {
@@ -42,11 +38,6 @@ describe('buildButtonsArray', () => {
     expect(built.array[0]).toBe(0n);
     expect(built.buffers.length).toBe(0);
   });
-
-  test('exposes a non-null pointer to the underlying array for passing to GTK', () => {
-    const built = buildButtonsArray(['A']);
-    expect(ptr(built.array.buffer)).not.toBe(0);
-  });
 });
 
 describe('mapChooseResult', () => {
@@ -61,25 +52,6 @@ describe('mapChooseResult', () => {
 
   test('falls back to the cancelId on any negative (error) index', () => {
     expect(mapChooseResult(-5, 7)).toBe(7);
-  });
-});
-
-describe('cancelIdForButtons', () => {
-  test('picks the first button labelled cancel or no, case-insensitively (Electron default)', () => {
-    expect(cancelIdForButtons(['Yes', 'No'])).toBe(1);
-    expect(cancelIdForButtons(['Save', 'CANCEL', 'No'])).toBe(1);
-  });
-
-  test('falls back to 0 when no button is a cancel label', () => {
-    expect(cancelIdForButtons(['OK', 'Retry'])).toBe(0);
-  });
-});
-
-describe('extensionPattern', () => {
-  test('matches an extension in any letter case (GTK globs are case-sensitive on Linux)', () => {
-    expect(extensionPattern('jpg')).toBe('*.[jJ][pP][gG]');
-    expect(extensionPattern('Tar.gz')).toBe('*.[tT][aA][rR].[gG][zZ]');
-    expect(extensionPattern('mp4')).toBe('*.[mM][pP]4');
   });
 });
 
@@ -115,56 +87,5 @@ describe('settleChoose (injected finish-fn, no real dialog)', () => {
       },
     });
     expect(value).toBe(9);
-  });
-});
-
-describe('settleFilePath (injected finish + reader, no real dialog)', () => {
-  test('returns the read path when the injected finish-fn yields a non-null GFile*', () => {
-    const fakeFile = 42 as unknown as Pointer;
-    const path = settleFilePath({
-      result: 0 as unknown as Pointer,
-      finish: () => fakeFile,
-      readPath: (file) => {
-        expect(file).toBe(fakeFile);
-        return '/home/user/notes.md';
-      },
-    });
-    expect(path).toBe('/home/user/notes.md');
-  });
-
-  test('returns empty string when the injected finish-fn yields null (cancel)', () => {
-    const path = settleFilePath({
-      result: 0 as unknown as Pointer,
-      finish: () => null,
-      readPath: () => {
-        throw new Error('readPath must not be called on cancel');
-      },
-    });
-    expect(path).toBe('');
-  });
-
-  test('returns empty string when finish throws (GError / dismissal)', () => {
-    const path = settleFilePath({
-      result: 0 as unknown as Pointer,
-      finish: () => {
-        throw new Error('dismissed');
-      },
-      readPath: () => '/should/not/return',
-    });
-    expect(path).toBe('');
-  });
-});
-
-describe('openDialogMethod', () => {
-  test('maps openDirectory and multiSelections to the GtkFileDialog entry point', () => {
-    const spec = (canChooseDirectories: boolean, allowsMultipleSelection: boolean) => ({
-      canChooseFiles: true,
-      canChooseDirectories,
-      allowsMultipleSelection,
-    });
-    expect(openDialogMethod(spec(false, false))).toBe('open');
-    expect(openDialogMethod(spec(false, true))).toBe('open_multiple');
-    expect(openDialogMethod(spec(true, false))).toBe('select_folder');
-    expect(openDialogMethod(spec(true, true))).toBe('select_multiple_folders');
   });
 });

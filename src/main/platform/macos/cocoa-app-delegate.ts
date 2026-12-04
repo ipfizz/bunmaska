@@ -47,7 +47,7 @@ const ensureDelegateClass = (): Handle => {
       // -terminate: would exit without before-quit/will-quit or window vetoes; the JS quit runs them.
       impl: () => {
         current?.quitRequested();
-        return NS_TERMINATE_CANCEL as unknown as undefined;
+        return NS_TERMINATE_CANCEL;
       },
     },
     {

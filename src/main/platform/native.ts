@@ -1,6 +1,19 @@
 // The backend seam (D024): plain TS values and callbacks; a native handle crosses only as an
 // opaque bigint (popupMenu). This JSDoc is the contract every backend implements.
 
+import type { NativeInputEvent, NativePermissionRequest, NativeProtocol } from './native-page';
+
+export type {
+  BuiltProtocolResponse,
+  KeyboardInputEvent,
+  MouseButton,
+  MouseInputEvent,
+  NativeInputEvent,
+  NativePermissionRequest,
+  NativeProtocol,
+  NativeProtocolRequest,
+} from './native-page';
+
 /** Screen or content coordinates. */
 export type Rect = {
   readonly x: number;
@@ -9,21 +22,12 @@ export type Rect = {
   readonly height: number;
 };
 
-export type BuiltProtocolResponse = {
-  readonly bytes: Uint8Array;
-  readonly mimeType: string;
-};
-
-/** The `protocol.handle` schemes at window creation, served through `dispatch`. */
-export type NativeProtocol = {
-  readonly schemes: readonly string[];
-  /** `undefined` fails the request with a network error. */
-  readonly dispatch: (url: string) => BuiltProtocolResponse | undefined;
-};
-
 export type NativeWindowOptions = {
+  /** The window's outer (frame) size, as Electron's, unless {@link useContentSize}. */
   readonly width: number;
   readonly height: number;
+  /** `width` and `height` size the web page instead; default `false`. macOS only. */
+  readonly useContentSize?: boolean;
   readonly title: string;
   readonly show: boolean;
   /** Default `true`. */
@@ -39,10 +43,17 @@ export type NativeWindowOptions = {
   readonly preloadScript?: string;
   /** Read once: a scheme handled after the window exists is not served by it (Electron's rule too). */
   readonly protocol?: NativeProtocol;
+  /**
+   * Electron's `webPreferences.sandbox`; default `true`. `false` lets an engine with no renderer
+   * sandbox (Blink, D048) load remote http(s) content, which it otherwise refuses.
+   */
+  readonly sandbox?: boolean;
 };
 
-/** Maps 1:1 to the Electron `webContents` event; only `did-fail-load` carries detail. */
+/** Maps 1:1 to the Electron `webContents` event of the main frame. */
 export type NativeNavigationEvent =
+  /** A main-frame navigation starts, to `url`; right before its `did-start-loading`. */
+  | { readonly type: 'did-start-navigation'; readonly url: string }
   | { readonly type: 'did-start-loading' }
   | { readonly type: 'did-stop-loading' }
   | { readonly type: 'dom-ready' }
@@ -50,33 +61,43 @@ export type NativeNavigationEvent =
   | { readonly type: 'did-finish-load' }
   | {
       readonly type: 'did-fail-load';
+      /** A Chromium net error where webkit-net-errors.ts maps the engine's (`-3` for a cancel). */
       readonly errorCode: number;
       readonly errorDescription: string;
-    };
+      /** The URL that failed to load; `''` when the engine does not say. */
+      readonly url: string;
+    }
+  /** The page's `<title>` or `document.title` changed; `''` when it has none. */
+  | { readonly type: 'page-title-updated'; readonly title: string }
+  /** The engine's web content process died (a crash, out of memory); the page stays blank until a load. */
+  | { readonly type: 'render-process-gone' };
 
-export type MouseButton = 'left' | 'middle' | 'right';
+/** Electron's `disposition`: how the page asked for a new window. */
+export type WindowOpenDisposition =
+  | 'default'
+  | 'foreground-tab'
+  | 'background-tab'
+  | 'new-window'
+  | 'other';
 
-/** Electron's `MouseInputEvent` subset; logical pixels from the web view's top-left. */
-export type MouseInputEvent = {
-  readonly type: 'mouseDown' | 'mouseUp' | 'mouseMove';
-  readonly x: number;
-  readonly y: number;
-  /** Default `left`; ignored for `mouseMove`. */
-  readonly button?: MouseButton;
+/** A page's `window.open`, `target=_blank` link or form, asked before anything opens. */
+export type NativeWindowOpenRequest = {
+  readonly url: string;
+  /** Rebuilt from the engine's parse: `left`, `top`, `width` and `height` only. */
+  readonly features?: string;
+  readonly disposition?: WindowOpenDisposition;
+  /**
+   * Builds the popup's window from the engine's own configuration, at most once and only while
+   * the callback runs: the engine then loads `url` there itself and the page's WindowProxy and
+   * `window.opener` work. Not called, the page's request is refused. Absent where the engine
+   * cannot host a popup, which refuses every one.
+   */
+  readonly createWindow?: (options: NativeWindowOptions) => NativeWindow;
 };
-
-/** Electron's `KeyboardInputEvent` subset; `keyCode` is an accelerator key (`'a'`, `'Enter'`). */
-export type KeyboardInputEvent = {
-  readonly type: 'keyDown' | 'keyUp' | 'char';
-  readonly keyCode: string;
-};
-
-export type NativeInputEvent = MouseInputEvent | KeyboardInputEvent;
 
 /**
- * The web view in a window. The api layer registers each `on*` callback once per view; a
- * backend that also listens internally must keep both (append, never replace), or its own
- * hook silently disappears (Linux derives `ready-to-show` from `onNavigation`).
+ * The web view in a window. Every `on*` registration appends, never replaces: the api layer
+ * registers several per view (browser-window derives `ready-to-show` from `onNavigation`).
  */
 export interface NativeWebContents {
   /** Any URL WebKit loads, registered custom schemes included. */
@@ -95,11 +116,11 @@ export interface NativeWebContents {
   canGoBack(): boolean;
   canGoForward(): boolean;
   /**
-   * Runs in the page world and resolves to the completion value. Only JSON-serializable
-   * results survive (anything else rejects); a throw or a rejected Promise rejects.
+   * Runs in the page world and resolves to the completion value, copied as JSON copies it (a Map
+   * arrives as `{}`, NaN as `null`); a throw, a rejected Promise or a cyclic result rejects.
    */
   executeJavaScript(code: string): Promise<unknown>;
-  /** PDF bytes; rejects on Linux and Windows (no page-to-PDF API). */
+  /** PDF bytes; rejects on Windows (WinCairo has no page-to-PDF call). */
   printToPDF(): Promise<Uint8Array>;
   /** PNG bytes; rejects on Windows (WinCairo has no UI-process snapshot). */
   capturePage(): Promise<Uint8Array>;
@@ -113,15 +134,35 @@ export interface NativeWebContents {
   setUserAgent(userAgent: string): void;
   /**
    * Delivered through the engine's input path, so the page sees `isTrusted === true`, which a
-   * script-dispatched event cannot fake. Windows only; macOS and Linux throw.
+   * script-dispatched event cannot fake. Windows and Blink; WebKit on macOS and Linux throws.
    */
   sendInputEvent(event: NativeInputEvent): void;
-  /** Delivers a raw JSON envelope to the renderer's bridge. */
+  /** Delivers a raw JSON envelope to the renderer's bridge, held until it runs (seam-state.ts). */
   sendEnvelopeToRenderer(envelopeJson: string): void;
   onRendererEnvelope(callback: (envelopeJson: string) => void): void;
   onNavigation(callback: (event: NativeNavigationEvent) => void): void;
-  /** Gets the URL of a `window.open`; the popup is always blocked. Windows never calls it. */
-  setWindowOpenHandler(callback: (url: string) => void): void;
+  /**
+   * Electron's will-navigate: asked about a main-frame navigation the page or the user starts (a
+   * link, a form, `location`), never about the app's own loads and reloads, redirects or iframes;
+   * `false` cancels it. One registration. macOS and Blink ask before the request; Linux and
+   * Windows as the load starts (the engine names no frame before), stopping it before it
+   * commits, so they also ask about history steps, the app's goBack and goForward included.
+   */
+  onWillNavigate(callback: (url: string) => boolean): void;
+  /** Asked about every window the page asks for, synchronously; one registration. */
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void;
+  /**
+   * The engine asks before granting a page a permission; `decide` runs once, and `undefined`
+   * keeps the engine's own answer. Optional: macOS asks for the camera and microphone only; Blink
+   * asks for every permission and, having no prompt of its own, grants on `undefined` (Electron's
+   * default).
+   */
+  onPermissionRequest?(
+    callback: (
+      request: NativePermissionRequest,
+      decide: (granted: boolean | undefined) => void,
+    ) => void,
+  ): void;
 }
 
 /**
@@ -138,8 +179,7 @@ export type WindowEventType =
   | 'maximize'
   | 'unmaximize'
   | 'minimize'
-  | 'restore'
-  | 'ready-to-show';
+  | 'restore';
 
 export interface NativeWindow {
   readonly webContents: NativeWebContents;
@@ -154,7 +194,7 @@ export interface NativeWindow {
   setResizable(resizable: boolean): void;
   /** `[0, 1]`; `1` is fully opaque. */
   setOpacity(opacity: number): void;
-  /** Constrains the CONTENT size. */
+  /** Constrains the frame size; Linux the content size. */
   setMinimumSize(width: number, height: number): void;
   /** No-op on Linux. */
   center(): void;
@@ -174,7 +214,10 @@ export interface NativeWindow {
   isFullScreen(): boolean;
   /** No-op on Linux (GTK4 dropped keep-above). */
   setAlwaysOnTop(flag: boolean): void;
-  /** A close REQUEST: consults {@link onClose}, so it can be vetoed. Idempotent. */
+  /**
+   * A close REQUEST: consults {@link onClose}, so it can be vetoed. Idempotent. The page's
+   * `window.close()` arrives here too, a tick later (Windows unverified).
+   */
   close(): void;
   /** Closes without consulting {@link onClose}. */
   destroy(): void;
@@ -196,11 +239,19 @@ export interface NativeWindow {
   popupMenu(menuHandle: bigint, x: number, y: number): void;
   /** Best-effort; idempotent. */
   closePopupMenu(): void;
+  /** The OS window (an `NSWindow` on macOS, an `HWND` on Windows) a dialog attaches to. */
+  nativeHandle?(): bigint;
+  /**
+   * Linux and Windows: show or hide this window's copy of the application menu bar; a bar set
+   * later keeps the state. macOS has one app-wide bar and omits it.
+   */
+  setMenuBarVisible?(visible: boolean): void;
 }
 
 /** AppKit-only application operations; other backends omit {@link NativeApplication.appKit}. */
 export interface NativeAppKit {
   setActivationPolicy(policy: 'regular' | 'accessory' | 'prohibited'): void;
+  activationPolicy(): 'regular' | 'accessory' | 'prohibited';
   hide(): void;
   show(): void;
   isHidden(): boolean;
@@ -228,6 +279,12 @@ export interface NativeApplication {
   /** The OS asked the app to quit (macOS Cmd+Q, Dock Quit, logout); register before {@link start}. */
   onQuitRequest?(callback: () => void): void;
   readonly appKit?: NativeAppKit;
-  /** macOS and Linux. */
-  showAboutPanel?(): void;
+  /** macOS (from the bundle's Info.plist) and Linux (from `about`). */
+  showAboutPanel?(about: { readonly name: string; readonly version: string }): void;
+  /** Where the engine keeps the app's web data (`app.getPath('userData')`); set before {@link start}. */
+  setUserDataPath?(path: string): void;
+  /** Windows: the process's taskbar and notification identity (AppUserModelID). */
+  setAppUserModelId?(id: string): void;
+  /** The engine's own User-Agent, what a page sees with no override. */
+  defaultUserAgent?(): string;
 }

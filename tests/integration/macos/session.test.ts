@@ -9,7 +9,7 @@ import {
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
 import { cocoa } from '../../../src/main/platform/macos/cocoa-runtime';
 
-/** The WebContent pid behind the window titled `title` (its content view is the WKWebView). */
+/** The WebContent pid behind the window titled `title` (its content view holds the WKWebView). */
 const webProcessPid = (title: string): number => {
   const rt = cocoa();
   const app = rt.msgSend(rt.classes.get('NSApplication'), rt.selectors.get('sharedApplication'));
@@ -18,7 +18,11 @@ const webProcessPid = (title: string): number => {
   for (let i = 0; i < count; i += 1) {
     const win = msgSendI64(windows, rt.selectors.get('objectAtIndex:'), BigInt(i));
     if (nsStringToString(rt.msgSend(win, rt.selectors.get('title'))) === title) {
-      const view = rt.msgSend(win, rt.selectors.get('contentView'));
+      const content = rt.msgSend(win, rt.selectors.get('contentView'));
+      const view = rt.msgSend(
+        rt.msgSend(content, rt.selectors.get('subviews')),
+        rt.selectors.get('firstObject'),
+      );
       return Number(
         BigInt.asIntN(32, msgSendReturnsI64(view, rt.selectors.get('_webProcessIdentifier'))),
       );

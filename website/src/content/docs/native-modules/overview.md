@@ -23,7 +23,7 @@ const { symbols } = dlopen(libc, {
 export const pid = () => symbols.getpid();
 ```
 
-It's not aspirational - it's how Bunmaska itself is built. About thirty system libraries (AppKit, IOKit, Carbon, CoreGraphics, GTK4, WebKitGTK, libsecret, …) are wired exactly this way, with zero compiled native code in the tree.
+It's not aspirational - it's how Bunmaska itself is built. About thirty system libraries (AppKit, IOKit, Carbon, CoreGraphics, GTK4, WebKitGTK, libsecret, …) are wired exactly this way, with no build step. The only C in the tree is a small shim the opt-in Blink engine compiles when it starts, with the TinyCC built into Bun.
 
 ## The three rules you must internalize
 

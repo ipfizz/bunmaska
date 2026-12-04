@@ -22,9 +22,10 @@ import { MenuItem } from 'bunmaska';
 - `type` string - one of `'normal'`, `'separator'`, `'submenu'`, `'checkbox'`, `'radio'`. Defaults to `'submenu'` when a `submenu` is given, otherwise `'normal'`.
 - `id` string - a stable id used by [`Menu.getMenuItemById`](/docs/api/menu#menugetmenuitembyidid).
 - `enabled` boolean - defaults to `true`. A disabled item is greyed out and unclickable.
+- `visible` boolean - defaults to `true`. `false` hides the item. On macOS its `accelerator` keeps working, as with Electron's default `acceleratorWorksWhenHidden`, so a hidden item can be a second shortcut (a hidden `zoomIn` on `CmdOrCtrl+=` is the usual one); Linux and Windows leave it out.
 - `checked` boolean - defaults to `false`. Only meaningful for `'checkbox'` / `'radio'` items.
 - `accelerator` string - a keyboard accelerator like `'CmdOrCtrl+Q'` (see the limitations note below).
-- `role` [`MenuRole | MenuMacroRole`](#roles) - a predefined action. When set, the role supplies a default label and accelerator and provides the native behavior; if both a `role` and a `click` are given, the role wins and the `click` is ignored. Role names match case-insensitively; an unsupported role gives a plain item labelled with the role name.
+- `role` [`MenuRole | MenuMacroRole`](#roles) - a predefined action. When set, the role supplies Electron's default label and accelerator and provides the native behavior; if both a `role` and a `click` are given, the role wins and the `click` runs only when the role has nothing to act on, as in Electron. Role names match case-insensitively; an unknown role gives a plain item with an empty label, as in Electron.
 - `click` `(menuItem, window, event) => void` - called when the item is activated, with Electron's arguments: the item itself, then `window` (the focused `BrowserWindow`, or `undefined` when none is focused) and an empty `event` object. For a checkbox or radio item, `checked` has already been updated when it runs.
 - `submenu` [`Menu`](/docs/api/menu) `| MenuItemOptions[]` - a child menu. A plain array is auto-converted via `Menu.buildFromTemplate`.
 
@@ -63,6 +64,10 @@ A `string | undefined` - the item's id, if one was given.
 
 A `boolean` - whether the item is enabled.
 
+### `menuItem.visible`
+
+A `boolean` - whether the item shows (`true` unless you passed `visible: false`).
+
 ### `menuItem.checked`
 
 A `boolean` - whether a `'checkbox'` / `'radio'` item renders a checkmark. Writable, and a click keeps it current the way Electron does: a checkbox flips, a radio item checks itself and unchecks the other radio items in its group (the run between separators). A value you assign yourself shows up the next time the menu is realized (`setApplicationMenu` or `popup`).
@@ -73,11 +78,11 @@ A `string | undefined` - the item's accelerator. When a role is set and no expli
 
 ### `menuItem.role`
 
-A [`MenuRole`](#roles) `| undefined` - the item's role. Note: for a **macro role** (`editMenu` / `windowMenu`) this is `undefined`, because the macro is expanded into a real `'submenu'` item at construction time.
+A [`MenuRole | MenuMacroRole`](#roles) `| undefined` - the item's role, in Electron's spelling whatever case you passed. A **macro role** (`editMenu`, `appMenu`, ...) keeps its role and is expanded into a real `'submenu'` item at construction time.
 
 ### `menuItem.click`
 
-A `((menuItem, window, event) => void) | undefined` - the click handler, if one was given and not overridden by a role.
+A `((menuItem, window, event) => void) | undefined` - the `click` you passed, if any. With a role, the role's action runs instead, and this only when the role has nothing to act on.
 
 ### `menuItem.submenu`
 
@@ -96,48 +101,60 @@ console.log(toggle.label); // 'Word Wrap'
 
 ## Roles
 
-Bunmaska supports two kinds of role. A role gives an item a default label, accelerator, and native behavior with no explicit `click`.
+Bunmaska takes every role Electron documents. A role gives an item Electron's default label (for example `Toggle Developer Tools`, `Actual Size`, `Quit MyApp`), accelerator, and behavior with no explicit `click`.
 
-**Item-level roles** (`MenuRole`) - each maps to a native action:
+**Item-level roles** (`MenuRole`):
 
-`undo`, `redo`, `cut`, `copy`, `paste`, `pasteAndMatchStyle`, `delete`, `selectAll`, `minimize`, `close`, `zoom`, `quit`, `togglefullscreen`, `about`, `hide`, `hideOthers`, `unhide`.
+- Editing: `undo`, `redo`, `cut`, `copy`, `paste`, `pasteAndMatchStyle`, `delete`, `selectAll`.
+- View: `reload`, `forceReload`, `toggleDevTools`, `resetZoom`, `zoomIn`, `zoomOut` - these act on the focused window's page, as in Electron.
+- Window: `minimize`, `close`, `zoom`, `togglefullscreen`, `front`, `window`.
+- App: `about`, `hide`, `hideOthers`, `unhide`, `services`, `quit`, `help`.
+- macOS text and speech: `showSubstitutions`, `toggleSmartQuotes`, `toggleSmartDashes`, `toggleTextReplacement`, `toggleSpellChecker`, `startSpeaking`, `stopSpeaking`.
+- macOS tabs and documents: `toggleTabBar`, `selectNextTab`, `selectPreviousTab`, `showAllTabs`, `mergeAllWindows`, `moveTabToNewWindow`, `recentDocuments`, `clearRecentDocuments`.
 
-**Macro roles** (`MenuMacroRole`) - expand into a whole standard submenu:
+**Macro roles** (`MenuMacroRole`) - expand into Electron's standard submenu for the OS:
 
-- `editMenu` - an "Edit" submenu (undo/redo/cut/copy/paste/paste-and-match-style/delete/select-all).
-- `windowMenu` - a "Window" submenu (minimize/zoom/close).
+- `appMenu` - the app menu: About, Services, Hide, Hide Others, Show All, Quit.
+- `fileMenu` - Close Window on macOS, Quit elsewhere.
+- `editMenu` - undo/redo/cut/copy/paste/delete/select-all; on macOS also Paste and Match Style and the Substitutions and Speech submenus.
+- `viewMenu` - Reload, Force Reload, Toggle Developer Tools, Actual Size, Zoom In, Zoom Out, Toggle Full Screen.
+- `windowMenu` - Minimize and Zoom, then Bring All to Front on macOS or Close elsewhere.
+- `shareMenu` - an empty "Share" submenu.
 
 As in Electron, a `submenu` you pass alongside a macro role replaces the standard one, and a `label` renames it.
 
 ```ts
 import { Menu } from 'bunmaska';
 
-// A macro role builds an entire labelled submenu for you.
+// Electron's own default template.
 const menu = Menu.buildFromTemplate([
+  { role: 'appMenu' },
+  { role: 'fileMenu' },
   { role: 'editMenu' },
+  { role: 'viewMenu' },
   { role: 'windowMenu' },
+  { role: 'help', submenu: [{ label: 'Learn More', click: () => {} }] },
 ]);
 Menu.setApplicationMenu(menu);
 ```
 
 ### Platform behavior of roles
 
-- _macOS_ - **all** item-level roles are wired. Each maps to a standard first-responder selector (e.g. `undo:`, `terminate:`, `toggleFullScreen:`) routed up the responder chain, so they behave exactly like the native shortcut. `quit` runs the full [`app.quit()`](/docs/api/app#appquitexitcode) sequence.
-- _Linux_ - the editing roles (`undo`, `redo`, `cut`, `copy`, `paste`, `pasteAndMatchStyle`, `delete`, `selectAll`), the window roles (`minimize`, `close`, `zoom`, `togglefullscreen`) and `quit` have menu-**click** wiring. `about`, `hide`, `hideOthers` and `unhide` render as labels with no click action. No role gets a keyboard shortcut: accelerators are not bound on Linux.
-- _Windows_ - the window roles (`minimize`, `close`, `zoom`, `togglefullscreen`) act on the clicked window's frame and `quit` runs `app.quit()`; the editing roles are inert labels, and no accelerator table is installed.
+- _macOS_ - every role works, as in Electron, except that `recentDocuments` and `shareMenu` stay empty (see below). Most map to AppKit's standard first-responder selector (e.g. `undo:`, `terminate:`, `arrangeInFront:`), routed up the responder chain so they behave like the native shortcut; the view roles run in JS. A `window`/`windowMenu` submenu lists the open windows, `help` gets AppKit's search field and `services` the Services items. `toggleSpellChecker` toggles WebKit's continuous spell checking. `quit` runs the full [`app.quit()`](/docs/api/app#appquitexitcode) sequence.
+- _Linux_ - the editing roles, the window roles (`minimize`, `close`, `zoom`, `togglefullscreen`), the view roles, `about` (the about panel) and `quit` work from a menu **click**. The macOS-only roles (`hide`, `services`, `front`, the text, speech and tab roles, ...) are plain items that run their `click` if you gave one. No role gets a keyboard shortcut: accelerators are not bound on Linux.
+- _Windows_ - the window roles act on the clicked window's frame, and the view roles and `quit` run as on Linux; `about` shows a message box with the app's name and version, as Electron does (Windows has no about panel), and never runs a `click`; the editing roles have no native command (they run their `click` if you gave one), and no accelerator table is installed.
 
 ## Not in Bunmaska (yet)
 
 Bunmaska's `MenuItem` is a deliberately small, immutable subset of Electron's. Notable gaps versus Electron's reference:
 
-- **Dynamic mutation** - every property is read-only. Electron's "This property can be dynamically changed" for `label`, `enabled`, `checked`, `visible`, `icon`, etc. does not apply; to change an item you rebuild the menu.
-- **`visible`** - not implemented. There is no way to hide an individual item (`enabled: false` greys it out instead).
-- **`icon`** - no per-item icons (`NativeImage` / file path).
-- **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are exposed.
+- **Dynamic mutation** - every property except `checked` is read-only. Electron's "This property can be dynamically changed" for `label`, `enabled`, `checked`, `visible`, `icon`, etc. does not apply; to change an item you rebuild the menu.
+- **`icon`** - no per-item icons (`NativeImage` / file path). The option is accepted and ignored.
+- **`sublabel`, `toolTip`, `accessibilityLabel`** _macOS_ - none of the macOS text adornments are shown; `sublabel` and `toolTip` are accepted and ignored.
 - **`commandId`, `menu`, `userAccelerator`** - no back-references from an item to its sequential id, owning menu, or user-assigned accelerator.
-- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported.
+- **`registerAccelerator`, `acceleratorWorksWhenHidden`, `sharingItem`** - not supported; the first two are accepted and ignored (a hidden item's accelerator always works on macOS, Electron's default).
 - **Click event details** - the signature matches Electron, but `event` is empty (no modifier keys, no `triggeredByAccelerator`).
 - **`type: 'header'` / `'palette'`** (macOS 14+) - not in the supported `type` set.
-- **Many roles** - only the roles listed above exist. Electron's `reload`, `forceReload`, `toggleDevTools`, `resetZoom`, `zoomIn`, `zoomOut`, `services`, `front`, `appMenu`, `viewMenu`, `fileMenu`, `shareMenu`, the spell-checker/substitutions/speech roles, the tab roles, and `recentDocuments` are **not** implemented. (`appMenu` and `viewMenu` macro roles are explicitly deferred - `appMenu` needs the app name and `viewMenu` needs reload/zoom/devtools roles that don't exist yet.)
-- **Item placement options** - `before`, `after`, `beforeGroupContaining`, `afterGroupContaining` are not supported; ordering is purely the order items are appended.
+- **`recentDocuments` and `shareMenu` contents** - `recentDocuments` is a plain "Open Recent" item that does nothing unless you give it a `submenu` (macOS does not fill it with your recent files), and `shareMenu` stays empty (there is no `sharingItem`).
+- **Item placement options** - `before`, `after`, `beforeGroupContaining`, `afterGroupContaining` are accepted and ignored; ordering is purely the order items are appended.
 - **Accelerators off macOS** - Linux and Windows neither bind an item's accelerator nor show it in the label. On macOS one key plus modifiers works, named keys (`F1`-`F24`, `Plus`, `Space`, the arrows, ...) included; key sequences are not parsed.

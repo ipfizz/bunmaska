@@ -1,16 +1,14 @@
-import { ptr, toArrayBuffer } from 'bun:ffi';
 import type { DecodedImage, NativeImageBackend, NativeImageHandle } from '../services';
-import { nsString } from './cocoa-foundation';
+import { nsDataFromBytes, nsDataToBytes, nsString } from './cocoa-foundation';
 import {
   msgSendF64,
   msgSendI64Ptr,
   msgSendPtr,
-  msgSendPtrI64,
   msgSendPtrPtr,
   msgSendReturnsI64,
 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { KCG_ALPHA_PREMULTIPLIED_LAST, loadCoreGraphicsImageFFI } from './core-graphics-image-ffi';
+import { KCG_ALPHA_PREMULTIPLIED_LAST, loadCoreGraphicsFFI } from './core-graphics-ffi';
 import { type Handle, ptrIn } from './objc';
 
 // Decode straight to an NSBitmapImageRep, never NSImage: NSImage.size is an NSSize struct that
@@ -21,37 +19,6 @@ const NS_BITMAP_IMAGE_FILE_TYPE_PNG = 4n;
 const NS_BITMAP_IMAGE_FILE_TYPE_JPEG = 3n;
 
 const EMPTY: DecodedImage = { handle: 0n, width: 0, height: 0, empty: true };
-
-/** Copy an `NSData`'s bytes out into an owned `Uint8Array` (empty when nil/empty). */
-export const nsDataToBytes = (data: Handle): Uint8Array => {
-  if (data === 0n) {
-    return new Uint8Array(0);
-  }
-  const rt = cocoa();
-  const length = Number(msgSendReturnsI64(data, rt.selectors.get('length')));
-  if (length <= 0) {
-    return new Uint8Array(0);
-  }
-  const bytesPtr = rt.msgSend(data, rt.selectors.get('bytes'));
-  if (bytesPtr === 0n) {
-    return new Uint8Array(0);
-  }
-  // Copy: the bytes belong to the NSData, which the caller may free right after.
-  return new Uint8Array(toArrayBuffer(ptrIn(bytesPtr), 0, length).slice(0));
-};
-
-/** `[[NSData alloc] initWithBytes:length:]` (+1): it copies, so `bytes` need only outlive the call. */
-export const nsDataFromBytes = (bytes: Uint8Array): Handle => {
-  const rt = cocoa();
-  const alloc = rt.msgSend(rt.classes.get('NSData'), rt.selectors.get('alloc'));
-  const dataPtr = bytes.length === 0 ? 0n : BigInt(ptr(bytes));
-  return msgSendPtrI64(
-    alloc,
-    rt.selectors.get('initWithBytes:length:'),
-    dataPtr,
-    BigInt(bytes.length),
-  );
-};
 
 /** `[[NSBitmapImageRep alloc] initWithData:]` (+1); nil on undecodable data. */
 const bitmapRepFromData = (data: Handle): Handle => {
@@ -111,7 +78,7 @@ const redraw = (
     return EMPTY;
   }
   const rt = cocoa();
-  const cg = loadCoreGraphicsImageFFI().symbols;
+  const cg = loadCoreGraphicsFFI().symbols;
   const srcImage = rt.msgSend(handle, rt.selectors.get('CGImage')); // borrowed
   if (srcImage === 0n) {
     return EMPTY;
@@ -187,6 +154,17 @@ const encode = (handle: NativeImageHandle, type: bigint, properties: Handle): Ui
   const redrawn = represent(rgba.handle);
   rt.msgSend(rgba.handle, rt.selectors.get('release'));
   return redrawn;
+};
+
+/** PNG bytes of an `NSImage` (empty on failure), through {@link encode}'s RGBA fallback. */
+export const nsImageToPng = (image: Handle): Uint8Array => {
+  const rt = cocoa();
+  const tiff = rt.msgSend(image, rt.selectors.get('TIFFRepresentation'));
+  const rep =
+    tiff === 0n
+      ? 0n
+      : msgSendPtr(rt.classes.get('NSBitmapImageRep'), rt.selectors.get('imageRepWithData:'), tiff);
+  return encode(rep, NS_BITMAP_IMAGE_FILE_TYPE_PNG, 0n);
 };
 
 export const cocoaNativeImageBackend: NativeImageBackend = {

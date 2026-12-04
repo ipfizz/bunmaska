@@ -48,7 +48,9 @@ jobs:
           gh label create engine-update --repo "$GITHUB_REPOSITORY" \
             --description "a newer upstream WebKit is available for the engine feed" \
             --color D93F0B 2>/dev/null || true
-          body=$(printf 'The weekly upstream watch found a newer stable WPE WebKit release.\n\n- Upstream: `%s`\n- Live feed serves: `%s` (https://engines.bunmaska.org/index.json)\n\nTo ship it: dispatch `build-engine-windows.yml` with `webkit_tag=%s`, then approve its `publish` job (pack, sign, upload and the index refresh). Release policy notes live in the engine hosting runbook (.admin).' "$latest_tag" "${served:-none}" "$latest_tag")
+          # build-engine-windows.yml builds only a tag whose commit it pins, so hand the reviewer it.
+          commit=$(git ls-remote https://github.com/WebKit/WebKit.git "refs/tags/${latest_tag}^{}" | cut -f1)
+          body=$(printf 'The weekly upstream watch found a newer stable WPE WebKit release.\n\n- Upstream: `%s` at commit `%s`\n- Live feed serves: `%s` (https://engines.bunmaska.org/index.json)\n\nTo ship it: review the tag, add `%s` with that commit to the pinned WebKit commits in `build-engine-windows.yml`, dispatch it with `webkit_tag=%s`, then approve its `publish` job (pack, sign, upload and the index refresh). Release policy notes live in the engine hosting runbook (.admin).' "$latest_tag" "${commit:-unknown}" "${served:-none}" "$latest_tag" "$latest_tag")
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "engine: upstream WebKit $latest available (feed serves ${served:-none})" \
             --label engine-update --body "$body"

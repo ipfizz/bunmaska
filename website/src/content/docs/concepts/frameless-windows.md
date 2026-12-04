@@ -4,11 +4,12 @@ description: Drop the OS title bar and draw your own - a draggable region and wi
 order: 4
 ---
 
-Want your own title bar instead of the OS one? Open a **frameless** window and draw the bar in HTML. Bunmaska gives you a draggable region and built-in window controls without any per-app IPC wiring.
+Want your own title bar instead of the OS one? Open a **frameless** window and draw the bar in HTML. As in Electron, CSS marks the part that drags the window, and the buttons ask the main process, over IPC, to minimize, maximize or close it.
 
 ## A frameless window
 
 ```ts
+import { join } from 'node:path';
 import { app, BrowserWindow } from 'bunmaska';
 
 app.whenReady().then(() => {
@@ -16,7 +17,7 @@ app.whenReady().then(() => {
     width: 320,
     height: 480,
     frame: false, // <- no OS title bar; you draw your own
-    webPreferences: { preload: '...' },
+    webPreferences: { preload: join(import.meta.dir, 'preload.js') },
   });
   win.loadFile('index.html');
 });
@@ -26,26 +27,47 @@ app.whenReady().then(() => {
 
 ## Make a region draggable: `--app-region`
 
-Electron uses the `-webkit-app-region: drag` CSS property to mark a draggable region. Most of the system WebKits Bunmaska drives **don't parse** that Chromium-flavoured property, so Bunmaska standardises on a CSS **custom property** instead:
+Electron marks a draggable region with the `-webkit-app-region: drag` CSS property. WKWebView on macOS and WebKitGTK on Linux drop that Chromium property while they parse the page, so Bunmaska reads a CSS **custom property** instead, which every engine keeps. Declare both, and one stylesheet works in Electron and in Bunmaska:
 
 ```css
-.titlebar        { --app-region: drag; }     /* drag the window from here   */
-.titlebar button { --app-region: no-drag; }  /* ...but not from the buttons */
+.titlebar        { -webkit-app-region: drag;    --app-region: drag; }     /* drag the window from here   */
+.titlebar button { -webkit-app-region: no-drag; --app-region: no-drag; }  /* ...but not from the buttons */
 ```
 
-Custom properties inherit, so set `--app-region: drag` on the bar and `--app-region: no-drag` on the controls inside it - exactly the cascade you'd get from Electron's app-region. A left-button press anywhere in a `drag` region starts a native window move (edge-snap, shake-to-minimise and all).
+Custom properties inherit, so set `--app-region: drag` on the bar and `--app-region: no-drag` on the controls inside it - exactly the cascade you'd get from Electron's app-region. A left-button press anywhere in a `drag` region starts a native window move: on Windows the system move loop (edge-snap, shake-to-minimise and all), on macOS the window server's own drag (`performWindowDragWithEvent:`), on Linux the window manager's (`gdk_toplevel_begin_move`). The [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) drags the same way. macOS and Linux report the press from Bunmaska's isolated world, so page scripts never get a handle to it. A press on a drag region does not start a text selection there.
 
-> Under the hood Bunmaska also mirrors `--app-region` onto the native `-webkit-app-region`, so on macOS - where WKWebView honours it directly - dragging is fully native.
+On Linux and Windows a resizable frameless window also resizes from its edges, as Electron's does: a press within 5 px of the window's border (16 px along it at a corner) starts the window manager's resize from that edge (on Windows the system's own, with snap). The page still sees that press. The cursor does not change over the border. On Windows a double-click on a drag region maximizes or restores the window, as on a title bar, and a maximized frameless window stops at the taskbar.
+
+> A page that declares only `-webkit-app-region` does not drag in Bunmaska, on any engine: `--app-region` is the property it reads. A framed window ignores both, as Electron ignores drag regions there.
 
 ## Window controls
 
-A built-in API is injected into every page of a frameless window - no `ipcMain` handler to write. A framed window gets neither the API nor the `--app-region` mirror, since Electron ignores drag regions there too. Today the API is injected on Windows only; macOS and Linux get the `--app-region` mirror (macOS drags natively off it), with the control handlers wired next:
+Wire the buttons the way Electron apps do. The preload exposes a few functions, and main acts on the window whose page sent the message:
 
 ```js
-window.__bunmaska.window.minimize();
-window.__bunmaska.window.toggleMaximize(); // or maximize() / unmaximize()
-window.__bunmaska.window.close();
-window.__bunmaska.window.startDrag();      // manual drag, if you don't use --app-region
+// preload.js
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('windowControls', {
+  minimize: () => ipcRenderer.send('window:minimize'),
+  toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
+  close: () => ipcRenderer.send('window:close'),
+});
+```
+
+```ts
+// main process
+import { BrowserWindow, ipcMain } from 'bunmaska';
+
+const windowOf = (event) => BrowserWindow.fromWebContents(event.sender);
+
+ipcMain.on('window:minimize', (event) => windowOf(event)?.minimize());
+ipcMain.on('window:toggle-maximize', (event) => {
+  const win = windowOf(event);
+  if (win?.isMaximized()) win.unmaximize();
+  else win?.maximize();
+});
+ipcMain.on('window:close', (event) => windowOf(event)?.close());
 ```
 
 A minimal custom title bar:
@@ -53,24 +75,24 @@ A minimal custom title bar:
 ```html
 <div class="titlebar">
   <span class="title">My App</span>
-  <button onclick="__bunmaska.window.minimize()">-</button>
-  <button onclick="__bunmaska.window.toggleMaximize()">▢</button>
-  <button onclick="__bunmaska.window.close()">✕</button>
+  <button onclick="windowControls.minimize()">-</button>
+  <button onclick="windowControls.toggleMaximize()">▢</button>
+  <button onclick="windowControls.close()">✕</button>
 </div>
 <style>
-  .titlebar { --app-region: drag; display: flex; align-items: center; height: 36px; }
-  .titlebar button { --app-region: no-drag; }
+  .titlebar { -webkit-app-region: drag; --app-region: drag; display: flex; align-items: center; height: 36px; }
+  .titlebar button { -webkit-app-region: no-drag; --app-region: no-drag; }
 </style>
 ```
 
+`close()` runs the window's `close` listeners first, so an unsaved-changes prompt still gets its say.
+
 ## Platform support
 
-We don't lie in tables - this one is still filling in:
+| | Frameless (`frame: false`) | Drag (`--app-region`) |
+| --- | :---: | :---: |
+| **macOS** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> |
+| **Linux** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> |
+| **Windows** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> |
 
-| | Frameless (`frame: false`) | Drag (`--app-region`) | `window.__bunmaska.window` controls |
-| --- | :---: | :---: | :---: |
-| **Windows** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> |
-| **macOS** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-full" role="img" aria-label="full"></span> (native `-webkit-app-region`) | <span class="st st-partial" role="img" aria-label="partial"></span> coming |
-| **Linux** | <span class="st st-full" role="img" aria-label="full"></span> | <span class="st st-partial" role="img" aria-label="partial"></span> coming | <span class="st st-partial" role="img" aria-label="partial"></span> coming |
-
-The `--app-region` CSS convention and the `window.__bunmaska.window` API are stable; the macOS/Linux control handlers and Linux drag are wired next. Track them on the [roadmap](/roadmap), and check the [parity matrix](/docs/migrating/parity) for the rest.
+The window controls are ordinary `BrowserWindow` methods, so they work wherever those do; see the [parity matrix](/docs/migrating/parity#browserwindow) for the per-OS detail.

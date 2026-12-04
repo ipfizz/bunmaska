@@ -1,8 +1,8 @@
-import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
+import { type Pointer, toArrayBuffer } from 'bun:ffi';
 import { FFIError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
-import type { ClipboardBackend } from '../services';
-import { wstr } from './win32';
+import type { ClipboardBackend, ClipboardData } from '../services';
+import { fromWide, wstr } from './win32';
 import { loadKernel32, loadUser32 } from './win32-ffi';
 import {
   GDIP_OK,
@@ -10,6 +10,13 @@ import {
   loadGdiplus,
   PIXEL_FORMAT_32BPP_ARGB,
 } from './win32-gdiplus-ffi';
+import {
+  buildCfHtml,
+  buildPackedDib,
+  dibBitsOffset,
+  dibIsComplete,
+  extractCfHtmlFragment,
+} from './windows-clipboard-format';
 import { ensureGdiplus, windowsNativeImageBackend } from './windows-native-image';
 
 const log = createLogger('windows-clipboard');
@@ -23,45 +30,9 @@ const GMEM_MOVEABLE = 0x0002; // SetClipboardData requires movable memory
 let htmlFormatId: number | undefined;
 const cfHtmlFormat = (): number => {
   if (htmlFormatId === undefined) {
-    htmlFormatId = loadUser32().symbols.RegisterClipboardFormatW(ptr(wstr('HTML Format')));
+    htmlFormatId = loadUser32().symbols.RegisterClipboardFormatW(wstr('HTML Format'));
   }
   return htmlFormatId;
-};
-
-/** Pad an offset to the fixed 10-digit width CF_HTML headers conventionally use. */
-const pad = (value: number): string => String(value).padStart(10, '0');
-
-const FRAGMENT_START = '<!--StartFragment-->';
-const FRAGMENT_END = '<!--EndFragment-->';
-
-/**
- * Wrap `markup` in a CF_HTML payload: UTF-8 whose header holds BYTE offsets into itself.
- * Fixed-width offsets keep the header length constant, so one pass computes them. Pure.
- */
-export const buildCfHtml = (markup: string): string => {
-  const header = (startHtml: number, endHtml: number, startFrag: number, endFrag: number): string =>
-    `Version:0.9\r\nStartHTML:${pad(startHtml)}\r\nEndHTML:${pad(endHtml)}\r\n` +
-    `StartFragment:${pad(startFrag)}\r\nEndFragment:${pad(endFrag)}\r\n`;
-  const pre = `<html><body>\r\n${FRAGMENT_START}`;
-  const post = `${FRAGMENT_END}\r\n</body></html>`;
-  // The header's byte length is constant regardless of the (always 10-digit) values.
-  const headerLength = Buffer.byteLength(header(0, 0, 0, 0));
-  const startHtml = headerLength;
-  const startFragment = headerLength + Buffer.byteLength(pre);
-  const endFragment = startFragment + Buffer.byteLength(markup);
-  const endHtml = endFragment + Buffer.byteLength(post);
-  return `${header(startHtml, endHtml, startFragment, endFragment)}${pre}${markup}${post}`;
-};
-
-/** The fragment between the StartFragment/EndFragment markers, else from the first tag. Pure. */
-export const extractCfHtmlFragment = (cfHtml: string): string => {
-  const start = cfHtml.indexOf(FRAGMENT_START);
-  const end = cfHtml.indexOf(FRAGMENT_END);
-  if (start !== -1 && end !== -1) {
-    return cfHtml.slice(start + FRAGMENT_START.length, end);
-  }
-  const firstTag = cfHtml.indexOf('<');
-  return firstTag === -1 ? '' : cfHtml.slice(firstTag);
 };
 
 /** Try `open` up to 10 times 5 ms apart: a clipboard manager or rdpclip holds it briefly. */
@@ -141,111 +112,9 @@ const getClipboardBytes = (format: number): Uint8Array | undefined => {
   return bytes;
 };
 
-/** Decode UTF-16LE clipboard bytes, stopping at the first NUL code unit. */
-const decodeUtf16 = (bytes: Uint8Array): string => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let result = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const unit = view.getUint16(i, true);
-    if (unit === 0) {
-      break; // NUL terminator; the rest is allocation padding
-    }
-    result += String.fromCharCode(unit);
-  }
-  return result;
-};
-
 /** Decode UTF-8 clipboard bytes (CF_HTML), trimming a trailing NUL if present. */
 const decodeUtf8 = (bytes: Uint8Array): string =>
   new TextDecoder().decode(bytes).replace(/\0[\s\S]*$/, '');
-
-const BITMAPINFOHEADER_SIZE = 40;
-const BI_RGB = 0;
-/** `biCompression`: 3 trailing color-mask DWORDs after a v3 header. */
-const BI_BITFIELDS = 3;
-/** `biCompression`: 4 trailing color-mask DWORDs after a v3 header. */
-const BI_ALPHABITFIELDS = 6;
-
-/**
- * Byte offset of the pixel array within a packed DIB (the `CF_DIB` clipboard
- * payload: header, then optional color masks/palette, then pixels). Mirrors the
- * Win32 rule: a v3 `BITMAPINFOHEADER` carries `BI_BITFIELDS`/`BI_ALPHABITFIELDS`
- * masks AFTER it (v4/v5 headers embed them), and palettised depths (≤8bpp) carry
- * a color table of `biClrUsed` entries (or `2^bitCount` when zero). Pure.
- */
-export const dibBitsOffset = (header: Uint8Array): number => {
-  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  const biSize = view.getUint32(0, true);
-  const biBitCount = view.getUint16(14, true);
-  const biCompression = view.getUint32(16, true);
-  const biClrUsed = view.getUint32(32, true);
-  let masks = 0;
-  if (biSize === BITMAPINFOHEADER_SIZE) {
-    if (biCompression === BI_BITFIELDS) {
-      masks = 12;
-    } else if (biCompression === BI_ALPHABITFIELDS) {
-      masks = 16;
-    }
-  }
-  const paletteEntries =
-    biBitCount <= 8 ? (biClrUsed !== 0 ? biClrUsed : 1 << biBitCount) : biClrUsed;
-  return biSize + masks + paletteEntries * 4;
-};
-
-/**
- * Whether a `CF_DIB` (written by any process) holds every pixel its header claims, so
- * GDI+ never reads past the copied buffer. Uncompressed rows are DWORD-aligned;
- * compressed pixels must fit `biSizeImage`. Pure.
- */
-export const dibIsComplete = (dib: Uint8Array): boolean => {
-  if (dib.length < BITMAPINFOHEADER_SIZE) {
-    return false;
-  }
-  const view = new DataView(dib.buffer, dib.byteOffset, dib.byteLength);
-  const biSize = view.getUint32(0, true);
-  const width = view.getInt32(4, true);
-  const height = view.getInt32(8, true);
-  const biCompression = view.getUint32(16, true);
-  if (biSize < BITMAPINFOHEADER_SIZE || biSize > dib.length || width <= 0 || height === 0) {
-    return false;
-  }
-  const uncompressed =
-    biCompression === BI_RGB ||
-    biCompression === BI_BITFIELDS ||
-    biCompression === BI_ALPHABITFIELDS;
-  const stride = Math.floor((width * view.getUint16(14, true) + 31) / 32) * 4;
-  const pixelBytes = uncompressed ? stride * Math.abs(height) : view.getUint32(20, true);
-  return pixelBytes > 0 && dibBitsOffset(dib) + pixelBytes <= dib.length;
-};
-
-/**
- * Build a packed 32bpp `BI_RGB` DIB (the `CF_DIB` clipboard format) from
- * top-down BGRA scanlines. DIBs are stored bottom-up, so rows are flipped; the
- * source stride may exceed the row width (GDI+ pads scanlines). Pure.
- */
-export const buildPackedDib = (
-  width: number,
-  height: number,
-  bgraTopDown: Uint8Array,
-  srcStride: number,
-): Uint8Array => {
-  const rowBytes = width * 4; // 32bpp scanlines are inherently DWORD-aligned
-  const dib = new Uint8Array(BITMAPINFOHEADER_SIZE + rowBytes * height);
-  const view = new DataView(dib.buffer);
-  view.setUint32(0, BITMAPINFOHEADER_SIZE, true); // biSize
-  view.setInt32(4, width, true); // biWidth
-  view.setInt32(8, height, true); // biHeight > 0 -> bottom-up
-  view.setUint16(12, 1, true); // biPlanes
-  view.setUint16(14, 32, true); // biBitCount
-  view.setUint32(16, 0, true); // biCompression = BI_RGB
-  view.setUint32(20, rowBytes * height, true); // biSizeImage
-  for (let y = 0; y < height; y += 1) {
-    const src = y * srcStride;
-    const dst = BITMAPINFOHEADER_SIZE + (height - 1 - y) * rowBytes;
-    dib.set(bgraTopDown.subarray(src, src + rowBytes), dst);
-  }
-  return dib;
-};
 
 const bitmapToPackedDib = (handle: bigint, width: number, height: number): Uint8Array => {
   const gdip = loadGdiplus().symbols;
@@ -254,25 +123,20 @@ const bitmapToPackedDib = (handle: bigint, width: number, height: number): Uint8
   rectView.setInt32(8, width, true);
   rectView.setInt32(12, height, true);
   const data = new Uint8Array(32); // BitmapData { Width, Height, Stride@8, PixelFormat, Scan0@16, Reserved }
-  const dataPtr = ptr(data);
+  // The view first and the arrays themselves to each call: UnlockBits reads data again (S09-01).
+  const dataView = new DataView(data.buffer);
   if (
-    gdip.GdipBitmapLockBits(
-      handle,
-      ptr(rect),
-      IMAGE_LOCK_MODE_READ,
-      PIXEL_FORMAT_32BPP_ARGB,
-      dataPtr,
-    ) !== GDIP_OK
+    gdip.GdipBitmapLockBits(handle, rect, IMAGE_LOCK_MODE_READ, PIXEL_FORMAT_32BPP_ARGB, data) !==
+    GDIP_OK
   ) {
     throw new FFIError('clipboard: GdipBitmapLockBits failed');
   }
-  // Native writes land behind ptr(): read them via read.*, never the JS array (CODEMAP).
-  const stride = Math.abs(read.i32(dataPtr, 8));
-  const scan0 = read.u64(dataPtr, 16);
+  const stride = Math.abs(dataView.getInt32(8, true));
+  const scan0 = dataView.getBigUint64(16, true);
   const pixels = new Uint8Array(
     toArrayBuffer(Number(scan0) as Pointer, 0, stride * height),
   ).slice();
-  gdip.GdipBitmapUnlockBits(handle, dataPtr);
+  gdip.GdipBitmapUnlockBits(handle, data);
   return buildPackedDib(width, height, pixels, stride);
 };
 
@@ -283,11 +147,29 @@ const bitmapToPackedDib = (handle: bigint, width: number, height: number): Uint8
  */
 const pinnedDibs = new Set<Uint8Array>();
 
+/** The packed DIB for `png`, or `undefined` (warned) when it cannot be decoded. */
+const dibFromPng = (png: Uint8Array): Uint8Array | undefined => {
+  const decoded = windowsNativeImageBackend.decode(png);
+  if (decoded.empty) {
+    log.warn('clipboard: an image could not be decoded; it was not written');
+    return undefined;
+  }
+  try {
+    return bitmapToPackedDib(decoded.handle, decoded.width, decoded.height);
+  } finally {
+    loadGdiplus().symbols.GdipDisposeImage(decoded.handle);
+  }
+};
+
+/** NUL-terminated for readers that treat the block as a C string; EndHTML precedes it. */
+const cfHtmlBytes = (markup: string): Uint8Array =>
+  new TextEncoder().encode(`${buildCfHtml(markup)}\0`);
+
 export const windowsClipboardBackend: ClipboardBackend = {
   readText(): string {
     return withClipboard('', () => {
       const bytes = getClipboardBytes(CF_UNICODETEXT);
-      return bytes === undefined ? '' : decodeUtf16(bytes);
+      return bytes === undefined ? '' : fromWide(bytes);
     });
   },
 
@@ -308,8 +190,7 @@ export const windowsClipboardBackend: ClipboardBackend = {
   writeHTML(markup: string): void {
     withClipboard(undefined, () => {
       loadUser32().symbols.EmptyClipboard();
-      // NUL-terminated for readers that treat the block as a C string; EndHTML precedes it.
-      setClipboardBytes(cfHtmlFormat(), new TextEncoder().encode(`${buildCfHtml(markup)}\0`));
+      setClipboardBytes(cfHtmlFormat(), cfHtmlBytes(markup));
     });
   },
 
@@ -320,15 +201,12 @@ export const windowsClipboardBackend: ClipboardBackend = {
     }
     ensureGdiplus();
     const gdip = loadGdiplus().symbols;
-    const out = new Uint8Array(8);
-    const outPtr = ptr(out);
+    const out = new BigUint64Array(1);
     pinnedDibs.add(dib);
-    const status = gdip.GdipCreateBitmapFromGdiDib(
-      ptr(dib),
-      ptr(dib.subarray(dibBitsOffset(dib))),
-      outPtr,
-    );
-    const handle = status === GDIP_OK ? read.u64(outPtr, 0) : 0n;
+    // subarray() may move a small dib's storage, so it runs before any pointer to dib is taken.
+    const bits = dib.subarray(dibBitsOffset(dib));
+    const status = gdip.GdipCreateBitmapFromGdiDib(dib, bits, out);
+    const handle = status === GDIP_OK ? (out[0] ?? 0n) : 0n;
     try {
       return windowsNativeImageBackend.encodePng(handle);
     } finally {
@@ -340,20 +218,29 @@ export const windowsClipboardBackend: ClipboardBackend = {
   },
 
   writeImage(bytes: Uint8Array): void {
-    const decoded = windowsNativeImageBackend.decode(bytes);
-    if (decoded.empty) {
-      log.warn('clipboard: writeImage got undecodable bytes; nothing written');
-      return;
-    }
-    try {
-      const dib = bitmapToPackedDib(decoded.handle, decoded.width, decoded.height);
+    const dib = dibFromPng(bytes);
+    if (dib !== undefined) {
       withClipboard(undefined, () => {
         loadUser32().symbols.EmptyClipboard();
         setClipboardBytes(CF_DIB, dib);
       });
-    } finally {
-      loadGdiplus().symbols.GdipDisposeImage(decoded.handle);
     }
+  },
+
+  write({ text, html, image }: ClipboardData): void {
+    const dib = image === undefined ? undefined : dibFromPng(image);
+    withClipboard(undefined, () => {
+      loadUser32().symbols.EmptyClipboard();
+      if (text !== undefined) {
+        setClipboardBytes(CF_UNICODETEXT, wstr(text));
+      }
+      if (html !== undefined) {
+        setClipboardBytes(cfHtmlFormat(), cfHtmlBytes(html));
+      }
+      if (dib !== undefined) {
+        setClipboardBytes(CF_DIB, dib);
+      }
+    });
   },
 
   availableFormats(): string[] {

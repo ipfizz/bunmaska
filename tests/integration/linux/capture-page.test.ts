@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
  * `webContents.capturePage` on a real WebKitGTK view: snapshot the visible
@@ -9,15 +10,6 @@ import { createLinuxApplication } from '../../../src/main/platform/linux/linux-b
  */
 
 const hasDisplay = process.platform === 'linux' && loadGtkFFI().symbols.gtk_init_check() !== 0;
-
-const pump = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
 
 describe.skipIf(!hasDisplay)('capturePage over a real WebKitGTK webview', () => {
   test('resolves non-empty bytes starting with the PNG signature', async () => {

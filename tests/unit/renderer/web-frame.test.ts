@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { WEB_FRAME_EXECUTE_CHANNEL } from '../../../src/common/wire-names';
 import {
   createWebFrame,
   type WebFrameDocument,
   type WebFrameElement,
 } from '../../../src/renderer/api/web-frame';
+import { settled } from '../../helpers/settled';
 
 /** A fake element capturing the bits webFrame touches. */
 class MockElement implements WebFrameElement {
@@ -44,20 +46,46 @@ class MockDocument implements WebFrameDocument {
   }
 }
 
-const makeWebFrame = (doc: MockDocument = new MockDocument()) =>
-  createWebFrame({ document: doc, globalThis });
+const makeWebFrame = (doc: MockDocument = new MockDocument()) => createWebFrame({ document: doc });
 
 describe('webFrame.executeJavaScript', () => {
-  test("resolves '1 + 1' to 2", async () => {
-    await expect(makeWebFrame().executeJavaScript('1 + 1')).resolves.toBe(2);
+  const withBridge = async (
+    invoke: (...args: unknown[]) => Promise<unknown>,
+    run: () => Promise<void>,
+  ): Promise<void> => {
+    Reflect.set(globalThis, '__bunmaska', { invoke });
+    try {
+      await run();
+    } finally {
+      Reflect.deleteProperty(globalThis, '__bunmaska');
+    }
+  };
+
+  test('asks main to run the code in the page world, never evaluating it in the preload', async () => {
+    const invoked: unknown[][] = [];
+    await withBridge(
+      (...args) => {
+        invoked.push(args);
+        return Promise.resolve(2);
+      },
+      async () => {
+        expect(await makeWebFrame().executeJavaScript('globalThis.leaked = 1; 1 + 1')).toBe(2);
+      },
+    );
+    expect(invoked).toEqual([[WEB_FRAME_EXECUTE_CHANNEL, 'globalThis.leaked = 1; 1 + 1']]);
+    expect(Reflect.get(globalThis, 'leaked')).toBeUndefined();
   });
 
-  test("resolves 'Promise.resolve(\"hi\")' to 'hi'", async () => {
-    await expect(makeWebFrame().executeJavaScript('Promise.resolve("hi")')).resolves.toBe('hi');
-  });
-
-  test('rejects when the code throws', async () => {
-    await expect(makeWebFrame().executeJavaScript('throw new Error("x")')).rejects.toThrow(/x/);
+  test("rejects with the page's error, without the invoke wrapper's prefix", async () => {
+    const wrapped = `Error invoking remote method '${WEB_FRAME_EXECUTE_CHANNEL}': Error: x`;
+    await withBridge(
+      () => Promise.reject(new Error(wrapped)),
+      async () => {
+        expect(await settled(makeWebFrame().executeJavaScript('throw new Error("x")'))).toThrow(
+          /^Error: x$/,
+        );
+      },
+    );
   });
 });
 
@@ -89,7 +117,7 @@ describe('webFrame.insertCSS / removeInsertedCSS', () => {
       documentElement: doc.documentElement,
       createElement: doc.createElement.bind(doc),
     };
-    const frame = createWebFrame({ document: early, globalThis });
+    const frame = createWebFrame({ document: early });
     const key = frame.insertCSS('a {}');
     early.head = doc.head;
     frame.removeInsertedCSS(key);
@@ -117,7 +145,7 @@ describe('webFrame.insertCSS / removeInsertedCSS', () => {
       documentElement: doc.documentElement,
       createElement: doc.createElement.bind(doc),
     };
-    const frame = createWebFrame({ document: headless, globalThis });
+    const frame = createWebFrame({ document: headless });
     frame.insertCSS('a {}');
     expect(doc.documentElement.children.length).toBe(1);
   });

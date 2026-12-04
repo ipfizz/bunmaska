@@ -1,27 +1,16 @@
-import { type Pointer, ptr, read } from 'bun:ffi';
+import { ptr } from 'bun:ffi';
 import { statSync } from 'node:fs';
+import { FFIError } from '../../../common/errors';
 import { dirname, join } from 'node:path';
-import type { DialogBackend, MessageBoxSpec, OpenDialogSpec, SaveDialogSpec } from '../services';
-import { wstr } from './win32';
+import type { DialogBackend, OpenDialogSpec, SaveDialogSpec } from '../services';
+import { fromWide, wstr } from './win32';
 import { loadComdlg32 } from './win32-dialog-ffi';
 import { loadOle32, loadUser32 } from './win32-ffi';
 import { loadShell32 } from './win32-shell-ffi';
+import { showMessageBox } from './windows-message-box';
 
 // Every dialog here runs its own modal loop until dismissed, so (like macOS runModal) the
 // native calls cannot run on CI; only the pure mapping below is tested.
-
-// MessageBoxW button sets + icons.
-const MB_OK = 0x0;
-const MB_OKCANCEL = 0x1;
-const MB_YESNOCANCEL = 0x3;
-const MB_YESNO = 0x4;
-const MB_ICONERROR = 0x10;
-const MB_ICONQUESTION = 0x20;
-const MB_ICONWARNING = 0x30;
-const MB_ICONINFORMATION = 0x40;
-// MessageBoxW return ids; IDOK and IDYES both mean the first non-cancel button.
-const IDCANCEL = 2;
-const IDNO = 7;
 
 // OPENFILENAMEW flags.
 const OFN_HIDEREADONLY = 0x4;
@@ -29,8 +18,11 @@ const OFN_NOCHANGEDIR = 0x8;
 const OFN_OVERWRITEPROMPT = 0x2;
 const OFN_PATHMUSTEXIST = 0x800;
 const OFN_FILEMUSTEXIST = 0x1000;
+const OFN_CREATEPROMPT = 0x2000;
 const OFN_ALLOWMULTISELECT = 0x200;
 const OFN_EXPLORER = 0x80000;
+const OFN_DONTADDTORECENT = 0x02000000;
+const OFN_FORCESHOWHIDDEN = 0x10000000;
 
 // BROWSEINFOW flags.
 const BIF_RETURNONLYFSDIRS = 0x1;
@@ -38,66 +30,26 @@ const BIF_NEWDIALOGSTYLE = 0x40;
 
 /** `sizeof(OPENFILENAMEW)` (x64) and the field offsets used below. */
 const OFN_SIZE = 152;
+const OFN_OWNER_OFFSET = 8; // hwndOwner
 const OFN_FILTER_OFFSET = 24; // lpstrFilter
 const OFN_FILTER_INDEX_OFFSET = 44; // nFilterIndex
 const OFN_FILE_OFFSET = 48; // lpstrFile (output buffer)
 const OFN_MAX_FILE_OFFSET = 56; // nMaxFile (in WCHARs)
 const OFN_INITIAL_DIR_OFFSET = 80; // lpstrInitialDir
+const OFN_TITLE_OFFSET = 88; // lpstrTitle
 const OFN_FLAGS_OFFSET = 96; // Flags
+const OFN_DEF_EXT_OFFSET = 104; // lpstrDefExt
 /** `sizeof(BROWSEINFOW)` (x64) and the field offsets used below. */
 const BI_SIZE = 64;
+const BI_OWNER_OFFSET = 0; // hwndOwner
 const BI_DISPLAY_NAME_OFFSET = 16; // pszDisplayName
 const BI_TITLE_OFFSET = 24; // lpszTitle
 const BI_FLAGS_OFFSET = 32; // ulFlags
 
-/** In WCHARs: room for a multi-select result list. */
+/** In WCHARs: one long path, and a multi-select list of thousands of names. */
 const FILE_BUFFER_WCHARS = 32768;
+const MULTI_FILE_BUFFER_WCHARS = 1 << 20;
 const MAX_PATH_WCHARS = 260;
-
-/** Electron's default `cancelId` label match: the first "cancel" or "no" button, else -1. */
-const cancelLabelIndex = (buttons: ReadonlyArray<string>): number =>
-  buttons.findIndex((label) => ['cancel', 'no'].includes(label.toLowerCase()));
-
-/**
- * Map a message-box spec to a `MessageBoxW` `uType`. The native labels are fixed, so the
- * set is chosen to keep Esc on the app's cancel button: 2 buttons with a cancel label get
- * OK/Cancel, 2 without one get Yes/No (no Esc path), 3+ get Yes/No/Cancel. Pure.
- */
-export const messageBoxUType = (spec: MessageBoxSpec): number => {
-  const count = spec.buttons.length;
-  const twoButtons = cancelLabelIndex(spec.buttons) === -1 ? MB_YESNO : MB_OKCANCEL;
-  const buttons = count === 2 ? twoButtons : count >= 3 ? MB_YESNOCANCEL : MB_OK;
-  const icon =
-    spec.type === 'error'
-      ? MB_ICONERROR
-      : spec.type === 'question'
-        ? MB_ICONQUESTION
-        : spec.type === 'warning'
-          ? MB_ICONWARNING
-          : spec.type === 'info'
-            ? MB_ICONINFORMATION
-            : 0;
-  return buttons | icon;
-};
-
-/**
- * Map a `MessageBoxW` return id to a button index: Cancel (and Esc) is Electron's default
- * `cancelId` (the cancel label, else 0), Yes/OK and No are the remaining buttons in order.
- * ponytail: labels stay OK/Yes/No/Cancel and a 4th+ button is unreachable; a WH_CBT hook
- * renaming the buttons (or TaskDialogIndirect) lifts both. Pure.
- */
-export const messageBoxResponse = (buttons: ReadonlyArray<string>, id: number): number => {
-  const cancel = cancelLabelIndex(buttons);
-  if (buttons.length === 2 && cancel === -1) {
-    return id === IDNO ? 1 : 0;
-  }
-  const cancelId = Math.max(cancel, 0);
-  if (id === IDCANCEL) {
-    return cancelId;
-  }
-  const others = buttons.map((_, index) => index).filter((index) => index !== cancelId);
-  return (id === IDNO ? others[1] : others[0]) ?? 0;
-};
 
 /**
  * Build the `OPENFILENAMEW` filter string from extensions (no dots): a NUL-
@@ -132,151 +84,198 @@ export const initialDirectory = (defaultPath: string): string =>
     ? defaultPath
     : dirname(defaultPath);
 
-/** Read a NUL-separated wide-string list from native memory up to its double-NUL. */
-const readResultString = (bufferPtr: ReturnType<typeof ptr>, maxWchars: number): string => {
-  const units: number[] = [];
-  for (let i = 0; i < maxWchars; i += 1) {
-    const unit = read.u16(bufferPtr, i * 2);
-    if (unit === 0 && read.u16(bufferPtr, (i + 1) * 2) === 0) {
-      break; // double NUL terminates the list
-    }
-    units.push(unit);
-  }
-  return String.fromCharCode(...units);
-};
-
-/** Read a single NUL-terminated wide string from native memory. */
-const readPathString = (bufferPtr: ReturnType<typeof ptr>, maxWchars: number): string => {
-  const units: number[] = [];
-  for (let i = 0; i < maxWchars; i += 1) {
-    const unit = read.u16(bufferPtr, i * 2);
-    if (unit === 0) {
-      break;
-    }
-    units.push(unit);
-  }
-  return String.fromCharCode(...units);
-};
-
 /**
  * Decode the `lpstrFile` buffer after a confirmed file dialog. A single-select result
  * stops at the first NUL: the dialog does not clear the pre-filled default name's tail.
  */
-export const readFileDialogResult = (
-  bufferPtr: Pointer,
-  maxWchars: number,
-  multi: boolean,
-): string[] => {
+export const readFileDialogResult = (buffer: Uint8Array, multi: boolean): string[] => {
   if (!multi) {
-    const path = readPathString(bufferPtr, maxWchars);
+    const path = fromWide(buffer);
     return path.length > 0 ? [path] : [];
   }
-  return parseSelectedPaths(readResultString(bufferPtr, maxWchars));
+  const list = new TextDecoder('utf-16le').decode(buffer);
+  const end = list.indexOf('\0\0'); // a double NUL ends the list
+  return parseSelectedPaths(end < 0 ? list : list.slice(0, end));
 };
 
-/** Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s). */
-const runFileDialog = (
-  call: (ofnPtr: ReturnType<typeof ptr>) => number,
-  extensions: ReadonlyArray<string>,
-  flags: number,
-  defaultName: string,
-  initialDir: string,
-): string[] => {
-  const filterBuffer = wstr(buildFileFilter(extensions));
-  const initialDirBuffer = wstr(initialDir);
-  const fileBuffer = new Uint8Array(FILE_BUFFER_WCHARS * 2);
-  if (defaultName.length > 0) {
-    const name = wstr(defaultName);
-    fileBuffer.set(name.subarray(0, Math.min(name.length, FILE_BUFFER_WCHARS * 2 - 2)), 0);
-  }
-  const fileBufferPtr = ptr(fileBuffer);
+/** What one `GetOpenFileNameW`/`GetSaveFileNameW` call shows. */
+export type FileDialogRequest = {
+  /** The window the dialog is modal to; `0n` for none. */
+  readonly owner: bigint;
+  readonly flags: number;
+  /** `''` keeps Windows' own "Open" or "Save As". */
+  readonly title: string;
+  /** Without dots; the first is appended to a name typed without an extension, as in Electron. */
+  readonly extensions: ReadonlyArray<string>;
+  readonly defaultName: string;
+  readonly initialDir: string;
+};
+
+/** An `OPENFILENAMEW` whose pointer fields reach into `keepAlive`, which must outlive the call. */
+export type OpenFileName = {
+  readonly ofn: Uint8Array;
+  /** `lpstrFile`, which holds the chosen path(s) after the call. */
+  readonly file: Uint8Array;
+  readonly keepAlive: readonly Uint8Array[];
+};
+
+export const openFileName = (request: FileDialogRequest): OpenFileName => {
+  const multi = (request.flags & OFN_ALLOWMULTISELECT) !== 0;
+  const fileWchars = multi ? MULTI_FILE_BUFFER_WCHARS : FILE_BUFFER_WCHARS;
+  const file = new Uint8Array(fileWchars * 2);
+  file.set(wstr(request.defaultName).subarray(0, file.length - 2));
   const ofn = new Uint8Array(OFN_SIZE);
   const view = new DataView(ofn.buffer);
+  const keepAlive: Uint8Array[] = [];
+  const pointTo = (offset: number, buffer: Uint8Array): void => {
+    keepAlive.push(buffer);
+    view.setBigUint64(offset, BigInt(ptr(buffer)), true);
+  };
   view.setUint32(0, OFN_SIZE, true); // lStructSize
-  view.setBigUint64(OFN_FILTER_OFFSET, BigInt(ptr(filterBuffer)), true);
+  view.setBigUint64(OFN_OWNER_OFFSET, request.owner, true);
+  pointTo(OFN_FILTER_OFFSET, wstr(buildFileFilter(request.extensions)));
   view.setUint32(OFN_FILTER_INDEX_OFFSET, 1, true);
-  view.setBigUint64(OFN_FILE_OFFSET, BigInt(fileBufferPtr), true);
-  view.setUint32(OFN_MAX_FILE_OFFSET, FILE_BUFFER_WCHARS, true);
-  view.setUint32(OFN_FLAGS_OFFSET, flags, true);
-  if (initialDir.length > 0) {
-    view.setBigUint64(OFN_INITIAL_DIR_OFFSET, BigInt(ptr(initialDirBuffer)), true);
+  pointTo(OFN_FILE_OFFSET, file);
+  view.setUint32(OFN_MAX_FILE_OFFSET, fileWchars, true);
+  if (request.initialDir.length > 0) {
+    pointTo(OFN_INITIAL_DIR_OFFSET, wstr(request.initialDir));
   }
-  if (call(ptr(ofn)) === 0) {
-    return []; // the user cancelled
+  if (request.title.length > 0) {
+    pointTo(OFN_TITLE_OFFSET, wstr(request.title));
   }
-  return readFileDialogResult(
-    fileBufferPtr,
-    FILE_BUFFER_WCHARS,
-    (flags & OFN_ALLOWMULTISELECT) !== 0,
-  );
+  view.setUint32(OFN_FLAGS_OFFSET, request.flags, true);
+  const [defaultExtension] = request.extensions;
+  if (defaultExtension !== undefined) {
+    pointTo(OFN_DEF_EXT_OFFSET, wstr(defaultExtension));
+  }
+  return { ofn, file, keepAlive };
 };
 
+/**
+ * Buffers a running dialog reads through raw pointers, held here so a GC cannot free one: the
+ * dialog's modal loop still runs page callbacks, so JS allocates while it is open (S09-01).
+ */
+const runningDialogBuffers = new Set<readonly Uint8Array[]>();
+
+/**
+ * Run a `GetOpenFileNameW`/`GetSaveFileNameW`-shaped call and return the chosen path(s), `[]` when
+ * the user cancelled. A failure throws: reported as a cancel, it would drop the user's choice.
+ */
+export const runFileDialog = (
+  call: (ofn: Uint8Array) => number,
+  request: FileDialogRequest,
+  extendedError: () => number = () => loadComdlg32().symbols.CommDlgExtendedError(),
+): string[] => {
+  const { ofn, file, keepAlive } = openFileName(request);
+  runningDialogBuffers.add(keepAlive);
+  try {
+    if (call(ofn) === 0) {
+      const error = extendedError();
+      if (error !== 0) {
+        throw new FFIError(`the file dialog failed: CommDlgExtendedError 0x${error.toString(16)}`);
+      }
+      return [];
+    }
+  } finally {
+    runningDialogBuffers.delete(keepAlive);
+  }
+  return readFileDialogResult(file, (request.flags & OFN_ALLOWMULTISELECT) !== 0);
+};
+
+/**
+ * The window a dialog is modal to: the one passed in, else this thread's active window. A dialog
+ * blocks Bun's only thread while its modal loop still runs page callbacks, so a window it leaves
+ * enabled can open a second dialog inside the first (S10-07).
+ */
+const dialogOwner = (parentWindow: bigint | undefined): bigint =>
+  parentWindow !== undefined && parentWindow !== 0n
+    ? parentWindow
+    : loadUser32().symbols.GetActiveWindow();
+
 /** Show the legacy folder picker, returning the chosen directory or `[]` on cancel. */
-const runFolderDialog = (): string[] => {
-  const titleBuffer = wstr('Select Folder');
+const runFolderDialog = (owner: bigint, title: string): string[] => {
+  const titleBuffer = wstr(title.length > 0 ? title : 'Select Folder');
   const displayBuffer = new Uint8Array(MAX_PATH_WCHARS * 2);
   const bi = new Uint8Array(BI_SIZE);
   const view = new DataView(bi.buffer);
+  view.setBigUint64(BI_OWNER_OFFSET, owner, true);
   view.setBigUint64(BI_DISPLAY_NAME_OFFSET, BigInt(ptr(displayBuffer)), true);
   view.setBigUint64(BI_TITLE_OFFSET, BigInt(ptr(titleBuffer)), true);
   view.setUint32(BI_FLAGS_OFFSET, BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE, true);
   const shell32 = loadShell32().symbols;
-  const pidl = shell32.SHBrowseForFolderW(ptr(bi));
+  const keepAlive = [titleBuffer, displayBuffer];
+  runningDialogBuffers.add(keepAlive);
+  let pidl: bigint;
+  try {
+    pidl = shell32.SHBrowseForFolderW(bi);
+  } finally {
+    runningDialogBuffers.delete(keepAlive);
+  }
   if (pidl === 0n) {
     return [];
   }
-  const pathBuffer = new Uint8Array(MAX_PATH_WCHARS * 2);
-  const pathBufferPtr = ptr(pathBuffer);
-  const ok = shell32.SHGetPathFromIDListW(pidl, pathBufferPtr);
+  const pathBuffer = new Uint8Array(FILE_BUFFER_WCHARS * 2);
+  const ok = shell32.SHGetPathFromIDListEx(pidl, pathBuffer, FILE_BUFFER_WCHARS, 0);
   loadOle32().symbols.CoTaskMemFree(pidl); // the shell allocated the PIDL
-  return ok === 0 ? [] : [readPathString(pathBufferPtr, MAX_PATH_WCHARS)];
+  if (ok === 0) {
+    throw new FFIError('the folder dialog returned a folder with no file system path');
+  }
+  return [fromWide(pathBuffer)];
 };
 
+/** The flags both file dialogs take from Electron's shared properties. */
+const panelFlags = (spec: OpenDialogSpec | SaveDialogSpec): number =>
+  OFN_EXPLORER |
+  OFN_PATHMUSTEXIST |
+  OFN_HIDEREADONLY |
+  OFN_NOCHANGEDIR |
+  (spec.showHiddenFiles === true ? OFN_FORCESHOWHIDDEN : 0) |
+  (spec.dontAddToRecent === true ? OFN_DONTADDTORECENT : 0);
+
+/** The open dialog's flags; `promptToCreate` asks before taking a name that does not exist. */
+export const openDialogFlags = (spec: OpenDialogSpec): number =>
+  panelFlags(spec) |
+  (spec.promptToCreate === true ? OFN_CREATEPROMPT : OFN_FILEMUSTEXIST) |
+  (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
+
+const showOpenDialog = (spec: OpenDialogSpec): string[] => {
+  // Electron: an open dialog cannot pick both on Windows, so openDirectory wins.
+  if (spec.canChooseDirectories) {
+    // ponytail: ignores defaultPath; BFFM_SETSELECTION adds it
+    return runFolderDialog(dialogOwner(spec.parentWindow), spec.title ?? '');
+  }
+  return runFileDialog((ofn) => loadComdlg32().symbols.GetOpenFileNameW(ofn), {
+    owner: dialogOwner(spec.parentWindow),
+    flags: openDialogFlags(spec),
+    title: spec.title ?? '',
+    extensions: spec.extensions,
+    defaultName: '',
+    initialDir: initialDirectory(spec.defaultPath),
+  });
+};
+
+const showSaveDialog = (spec: SaveDialogSpec): string => {
+  const [path] = runFileDialog((ofn) => loadComdlg32().symbols.GetSaveFileNameW(ofn), {
+    owner: dialogOwner(spec.parentWindow),
+    flags: panelFlags(spec) | OFN_OVERWRITEPROMPT,
+    title: spec.title ?? '',
+    extensions: spec.extensions,
+    defaultName: spec.defaultName,
+    initialDir: '',
+  });
+  return path ?? '';
+};
+
+// Every Windows dialog runs its own modal loop, so Electron's *Sync forms are the same calls.
 export const windowsDialogBackend: DialogBackend = {
-  showMessageBox(spec: MessageBoxSpec): number {
-    const text = spec.detail.length > 0 ? `${spec.message}\n\n${spec.detail}` : spec.message;
-    const textBuffer = wstr(text);
-    const captionBuffer = wstr('');
-    const id = loadUser32().symbols.MessageBoxW(
-      0n,
-      ptr(textBuffer),
-      ptr(captionBuffer),
-      messageBoxUType(spec),
-    );
-    return messageBoxResponse(spec.buttons, id);
-  },
-
-  showOpenDialog(spec: OpenDialogSpec): string[] {
-    // Electron: an open dialog cannot pick both on Windows, so openDirectory wins.
-    if (spec.canChooseDirectories) {
-      return runFolderDialog(); // ponytail: ignores defaultPath; BFFM_SETSELECTION adds it
-    }
-    const flags =
-      OFN_EXPLORER |
-      OFN_FILEMUSTEXIST |
-      OFN_PATHMUSTEXIST |
-      OFN_HIDEREADONLY |
-      OFN_NOCHANGEDIR |
-      (spec.allowsMultipleSelection ? OFN_ALLOWMULTISELECT : 0);
-    return runFileDialog(
-      (ofnPtr) => loadComdlg32().symbols.GetOpenFileNameW(ofnPtr),
-      spec.extensions,
-      flags,
-      '',
-      initialDirectory(spec.defaultPath),
-    );
-  },
-
-  showSaveDialog(spec: SaveDialogSpec): string {
-    const flags =
-      OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    const [path] = runFileDialog(
-      (ofnPtr) => loadComdlg32().symbols.GetSaveFileNameW(ofnPtr),
-      spec.extensions,
-      flags,
-      spec.defaultName,
-      '',
-    );
-    return path ?? '';
-  },
+  // MessageBoxW has no checkbox, so it answers the state passed in, as Linux does.
+  showMessageBox: (spec) => ({
+    response: showMessageBox(spec, dialogOwner(spec.parentWindow)),
+    checkboxChecked: spec.checkboxChecked === true,
+  }),
+  showOpenDialog,
+  showSaveDialog,
+  showMessageBoxSync: (spec) => showMessageBox(spec, dialogOwner(spec.parentWindow)),
+  showOpenDialogSync: showOpenDialog,
+  showSaveDialogSync: showSaveDialog,
 };

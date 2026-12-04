@@ -1,14 +1,14 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 import { nsString } from './cocoa-foundation';
 import { msgSendPtr, msgSendPtrReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { macOSLibraryAccessor } from './objc';
 import type { Handle } from './objc';
 
 const APPKIT_PATH = '/System/Library/Frameworks/AppKit.framework/AppKit';
 
-const getNSBeep = macOSLibraryAccessor('NSBeep', () =>
+const getNSBeep = libraryAccessor('macos', 'NSBeep', () =>
   dlopen(APPKIT_PATH, { NSBeep: { args: [], returns: FFIType.void } }),
 );
 
@@ -25,6 +25,9 @@ export const openExternal = (url: string): boolean => {
     rt.selectors.get('URLWithString:'),
     nsString(url),
   );
+  if (nsUrl === 0n) {
+    return false;
+  }
   return msgSendPtrReturnsU8(sharedWorkspace(), rt.selectors.get('openURL:'), nsUrl) === 1;
 };
 

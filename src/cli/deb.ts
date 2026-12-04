@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { slugifyName } from '../common/manifest';
-import { type Arch, currentArch, currentPlatform } from '../common/platform';
+import { type Arch, currentArch } from '../common/platform';
 import type { LinuxLayout } from './build-linux';
 import { runTool } from './run-tool';
+import { tarEnv } from './tar-zstd';
 
 /** Debian's label for the architecture: `amd64` for x64, `arm64` as is. */
 export const debArch = (arch: Arch): 'amd64' | 'arm64' => (arch === 'x64' ? 'amd64' : 'arm64');
@@ -90,23 +91,25 @@ export const buildArArchive = (
   ]);
 };
 
-// dpkg installs the archived owner and every path, so members must be root-owned, xattr-free
-// and without macOS bsdtar's AppleDouble `._*` twins (they collide across packages).
-// The flags work in bsdtar and GNU tar.
+// dpkg installs the archived owner and every path, so members must be root-owned and
+// xattr-free, without AppleDouble `._*` twins (tarEnv). The flags work in bsdtar and GNU tar.
 export const tarGz = (archive: string, dir: string, member: string): Promise<void> =>
-  runTool('tar', [
-    ...(currentPlatform() === 'macos' ? ['env', 'COPYFILE_DISABLE=1'] : []),
+  runTool(
     'tar',
-    '--no-xattrs',
-    '--owner=0',
-    '--group=0',
-    '--numeric-owner',
-    '-czf',
-    archive,
-    '-C',
-    dir,
-    member,
-  ]);
+    [
+      'tar',
+      '--no-xattrs',
+      '--owner=0',
+      '--group=0',
+      '--numeric-owner',
+      '-czf',
+      archive,
+      '-C',
+      dir,
+      member,
+    ],
+    { env: tarEnv() },
+  );
 
 /** dpkg requires the `ar` members in order: `debian-binary`, `control.tar.gz`, `data.tar.gz`. */
 export const packageDeb = async (args: {
@@ -114,11 +117,10 @@ export const packageDeb = async (args: {
   readonly out: string;
   readonly version: string;
   readonly arch: Arch;
-  readonly name: string;
   readonly maintainer: string;
   readonly description: string;
 }): Promise<string> => {
-  const { layout, out, version, arch, name, maintainer, description } = args;
+  const { layout, out, version, arch, maintainer, description } = args;
   const staging = mkdtempSync(join(tmpdir(), 'bunmaska-deb-'));
   try {
     const controlDir = join(staging, 'control-root');
@@ -140,7 +142,7 @@ export const packageDeb = async (args: {
     const dataTar = join(staging, 'data.tar.gz');
     await tarGz(dataTar, layout.appDir, 'usr');
 
-    const debPath = join(out, debFileName(name, version, arch));
+    const debPath = join(out, debFileName(layout.slug, version, arch));
     const archive = buildArArchive([
       { name: 'debian-binary', content: new TextEncoder().encode('2.0\n') },
       { name: 'control.tar.gz', content: new Uint8Array(await Bun.file(controlTar).arrayBuffer()) },

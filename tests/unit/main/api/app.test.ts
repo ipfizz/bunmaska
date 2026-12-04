@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { App } from '../../../../src/main/api/app';
+import { App, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setDialogBackendForTesting } from '../../../../src/main/api/dialog';
+import type { MessageBoxSpec } from '../../../../src/main/platform/services';
+import { setAppSingleInstanceForTesting } from '../../../../src/main/api/app-instance-lock';
+import {
+  markAppReady,
+  setAppErrorReporter,
+  setAppShutdownHook,
+  setAppStartHook,
+  setAppWindowCloser,
+} from '../../../../src/main/api/app-lifecycle';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
 import type { NativeAppKit, NativeApplication } from '../../../../src/main/platform/native';
 import {
@@ -19,6 +29,7 @@ import {
 } from '../../../../src/main/api/menu';
 import type { AppPathName } from '../../../../src/main/api/app-paths';
 import { InvalidArgumentError } from '../../../../src/common/errors';
+import { settled } from '../../../helpers/settled';
 
 /** Normalize host separators to POSIX so path comparisons match on any host. */
 const slash = (s: string): string => s.replaceAll('\\', '/');
@@ -45,7 +56,7 @@ const fakeEnv = (overrides: Partial<EnvironmentDeps> = {}): AppEnvironment =>
 /** A fresh App with an injected fake environment. */
 const appWith = (overrides: Partial<EnvironmentDeps> = {}): App => {
   const a = new App();
-  a.setEnvironmentForTesting(fakeEnv(overrides));
+  setAppEnvironmentForTesting(a, fakeEnv(overrides));
   return a;
 };
 
@@ -56,7 +67,7 @@ describe('App.isReady', () => {
 
   test('is true after markReady', () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     expect(a.isReady()).toBe(true);
   });
 });
@@ -68,9 +79,9 @@ describe('App.markReady', () => {
     a.on('ready', () => {
       calls += 1;
     });
-    a.markReady();
-    a.markReady();
-    a.markReady();
+    markAppReady(a);
+    markAppReady(a);
+    markAppReady(a);
     await Promise.resolve();
     expect(calls).toBe(1);
   });
@@ -79,7 +90,7 @@ describe('App.markReady', () => {
     const a = new App();
     const order: string[] = [];
     a.on('ready', () => order.push('ready'));
-    a.markReady();
+    markAppReady(a);
     order.push('returned');
     await Promise.resolve();
     expect(order).toEqual(['returned', 'ready']);
@@ -87,7 +98,7 @@ describe('App.markReady', () => {
 
   test('fires a handler registered in the same tick as markReady', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     let fired = false;
     a.on('ready', () => {
       fired = true;
@@ -98,7 +109,7 @@ describe('App.markReady', () => {
 
   test('does not fire handlers registered after ready was emitted', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     await Promise.resolve();
     let fired = false;
     a.on('ready', () => {
@@ -112,40 +123,53 @@ describe('App.markReady', () => {
 describe('App.whenReady', () => {
   test('resolves immediately when already ready', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     await a.whenReady();
   });
 
   test('resolves after markReady when called before', async () => {
     const a = new App();
     const promise = a.whenReady();
-    a.markReady();
+    markAppReady(a);
     await promise;
   });
 
-  test('invokes the start hook on first call when not ready', () => {
+  test('starts the app once, after the code later in the same tick', async () => {
     const a = new App();
-    let started = 0;
-    a.setStartHook(() => {
-      started += 1;
+    const names: string[] = [];
+    setAppStartHook(a, () => {
+      names.push(a.getName());
+      markAppReady(a);
     });
-    void a.whenReady();
-    expect(started).toBe(1);
+    const ready = Promise.all([a.whenReady(), a.whenReady()]);
+    a.setName('Later This Tick');
+    expect(names).toEqual([]);
+    await ready;
+    expect(names).toEqual(['Later This Tick']);
+  });
+
+  test('many early callers share one ready listener', () => {
+    const a = new App();
+    setAppStartHook(a, () => undefined);
+    for (let i = 0; i < 20; i += 1) {
+      void a.whenReady();
+    }
+    expect(a.listenerCount('ready')).toBe(0);
   });
 
   test('a start hook that marks ready resolves whenReady', async () => {
     const a = new App();
-    a.setStartHook(() => a.markReady());
+    setAppStartHook(a, () => markAppReady(a));
     await a.whenReady();
     expect(a.isReady()).toBe(true);
   });
 
   test('rejects instead of throwing when the start hook fails', async () => {
     const a = new App();
-    a.setStartHook(() => {
+    setAppStartHook(a, () => {
       throw new Error('no display');
     });
-    await expect(a.whenReady()).rejects.toThrow('no display');
+    expect(await settled(a.whenReady())).toThrow('no display');
   });
 });
 
@@ -154,7 +178,8 @@ describe('App.quit', () => {
   const quittableApp = (): { app: App; exits: number[] } => {
     const exits: number[] = [];
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (code) => {
           exits.push(code);
@@ -168,7 +193,7 @@ describe('App.quit', () => {
     const { app: a, exits } = quittableApp();
     const order: string[] = [];
     a.on('before-quit', () => order.push('before-quit'));
-    a.setWindowCloser(() => {
+    setAppWindowCloser(a, () => {
       order.push('close windows');
       return true;
     });
@@ -181,7 +206,7 @@ describe('App.quit', () => {
   test('a window that refuses to close cancels the quit, and a later quit still runs', () => {
     const { app: a, exits } = quittableApp();
     let windowsLeft = true;
-    a.setWindowCloser(() => !windowsLeft);
+    setAppWindowCloser(a, () => !windowsLeft);
     let willQuit = 0;
     a.on('will-quit', () => {
       willQuit += 1;
@@ -194,16 +219,37 @@ describe('App.quit', () => {
     expect(exits).toEqual([0]);
   });
 
-  test('a throwing before-quit listener does not wedge later quits', () => {
+  test('a throwing quit listener is reported and the quit still finishes', () => {
     const { app: a, exits } = quittableApp();
-    const bug = (): void => {
-      throw new Error('save failed');
-    };
-    a.on('before-quit', bug);
-    expect(() => a.quit()).toThrow('save failed');
-    a.off('before-quit', bug);
+    const reported: unknown[] = [];
+    setAppErrorReporter(a, (error) => reported.push(error));
+    const heard: string[] = [];
+    for (const name of ['before-quit', 'will-quit', 'quit']) {
+      a.on(name, () => {
+        throw new Error(`${name} bug`);
+      });
+      a.on(name, () => heard.push(name));
+    }
     a.quit();
+    expect(heard).toEqual(['before-quit', 'will-quit', 'quit']);
+    expect(reported.map((error) => (error as Error).message)).toEqual([
+      'before-quit bug',
+      'will-quit bug',
+      'quit bug',
+    ]);
     expect(exits).toEqual([0]);
+  });
+
+  test('a throwing shutdown hook is reported and the app still exits', () => {
+    const { app: a, exits } = quittableApp();
+    const reported: unknown[] = [];
+    setAppErrorReporter(a, (error) => reported.push(error));
+    setAppShutdownHook(a, () => {
+      throw new Error('engine gone');
+    });
+    a.quit(2);
+    expect(reported).toHaveLength(1);
+    expect(exits).toEqual([2]);
   });
 
   test('quit listeners receive an event and the exit code', () => {
@@ -219,7 +265,8 @@ describe('App.quit', () => {
   test('exits only after an asynchronous shutdown hook settles', async () => {
     const { app: a, exits } = quittableApp();
     let finish: () => void = () => undefined;
-    a.setShutdownHook(
+    setAppShutdownHook(
+      a,
       () =>
         new Promise<void>((resolve) => {
           finish = resolve;
@@ -234,7 +281,7 @@ describe('App.quit', () => {
 
   test('exits even when the shutdown hook rejects', async () => {
     const { app: a, exits } = quittableApp();
-    a.setShutdownHook(() => Promise.reject(new Error('engine wedged')));
+    setAppShutdownHook(a, () => Promise.reject(new Error('engine wedged')));
     a.quit();
     await Bun.sleep(0);
     expect(exits).toEqual([0]);
@@ -320,11 +367,58 @@ describe('App name & version', () => {
     expect(appWith().getVersion()).toBe('4.2.0');
   });
 
-  test('userAgentFallback defaults to empty and is settable', () => {
-    const a = appWith();
-    expect(a.userAgentFallback).toBe('');
-    a.userAgentFallback = 'MyApp/1.0';
-    expect(a.userAgentFallback).toBe('MyApp/1.0');
+  test("userAgentFallback defaults to the engine's user agent and is settable", () => {
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: () => undefined,
+      quit: () => undefined,
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+      defaultUserAgent: () => 'Engine/1.0',
+    });
+    try {
+      const a = appWith();
+      expect(a.userAgentFallback).toBe('Engine/1.0');
+      a.userAgentFallback = 'MyApp/1.0';
+      expect(a.userAgentFallback).toBe('MyApp/1.0');
+    } finally {
+      setNativeAppForTesting(undefined);
+    }
+  });
+});
+
+describe('app.showAboutPanel', () => {
+  test("shows the name and version in a message box where the OS has no about panel, as Electron's Windows does", async () => {
+    const boxes: MessageBoxSpec[] = [];
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: () => undefined,
+      quit: () => undefined,
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+    });
+    setDialogBackendForTesting({
+      showMessageBox: async (spec) => {
+        boxes.push(spec);
+        return { response: 0, checkboxChecked: false };
+      },
+      showOpenDialog: () => [],
+      showSaveDialog: () => '',
+      showMessageBoxSync: () => 0,
+      showOpenDialogSync: () => [],
+      showSaveDialogSync: () => '',
+    });
+    try {
+      appWith().showAboutPanel();
+      await Bun.sleep(0);
+    } finally {
+      setDialogBackendForTesting(undefined);
+      setNativeAppForTesting(undefined);
+    }
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.message).toContain('4.2.0');
   });
 });
 
@@ -412,28 +506,18 @@ describe('App.isPackaged', () => {
 });
 
 describe('App.relaunch', () => {
-  /** Relaunch with default args while `process.argv` is `argv`; returns the args passed on. */
-  const relaunchArgs = (argv: string[], mainScript: string): string[] => {
+  test("defaults to this launch's arguments, argv minus the executable, as in Electron", () => {
     const calls: string[][] = [];
-    const a = appWith({ mainScript, relaunch: (_execPath, args) => calls.push(args) });
+    const a = appWith({ mainScript: '/$bunfs/root/Demo', relaunch: (_, args) => calls.push(args) });
     const saved = process.argv;
-    process.argv = argv;
+    // A packaged argv after bootstrap dropped Bun's embedded entry.
+    process.argv = ['/Applications/Demo.app/Contents/MacOS/Demo', 'notes.txt'];
     try {
       a.relaunch();
     } finally {
       process.argv = saved;
     }
-    return calls[0] ?? [];
-  };
-
-  test('keeps the script path under the dev runner', () => {
-    const argv = ['/opt/homebrew/bin/bun', '/proj/src/main.ts', '--flag'];
-    expect(relaunchArgs(argv, '/proj/src/main.ts')).toEqual(['/proj/src/main.ts', '--flag']);
-  });
-
-  test('drops the embedded entry path in a compiled binary', () => {
-    const argv = ['bun', '/$bunfs/root/Demo', '--flag'];
-    expect(relaunchArgs(argv, '/$bunfs/root/Demo')).toEqual(['--flag']);
+    expect(calls).toEqual([['notes.txt']]);
   });
 
   test('relaunches with the env execPath', () => {
@@ -445,7 +529,8 @@ describe('App.relaunch', () => {
   test('honors execPath and args overrides', () => {
     const calls: Array<[string, string[]]> = [];
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         relaunch: (execPath, args) => {
           calls.push([execPath, args]);
@@ -458,19 +543,27 @@ describe('App.relaunch', () => {
 });
 
 describe('App single-instance lock', () => {
+  const inertBackend: LockBackend = {
+    tryCreateLock: () => false,
+    readLock: () => undefined,
+    isAlive: () => false,
+    clearLock: () => undefined,
+    startServer: () => undefined,
+    handOff: () => true,
+    notify: async () => undefined,
+    sleep: () => undefined,
+    stop: () => undefined,
+  };
+
   /** A primary manager over a fake backend; `deliver` plays a peer's message. */
   const primary = (): { manager: SingleInstanceManager; deliver: (json: string) => void } => {
     let onMessage: ((json: string) => void) | undefined;
     const backend: LockBackend = {
+      ...inertBackend,
       tryCreateLock: () => true,
-      readLockPid: () => undefined,
-      isAlive: () => false,
-      clearLock: () => undefined,
       startServer: (_path, cb) => {
         onMessage = cb;
       },
-      notify: () => undefined,
-      stop: () => undefined,
     };
     return {
       manager: new SingleInstanceManager(backend, { lockPath: '/l', socketPath: '/s', pid: 1 }),
@@ -482,9 +575,9 @@ describe('App single-instance lock', () => {
 
   test('emits second-instance with argv/cwd/data when a peer connects', async () => {
     const a = new App();
-    a.markReady();
+    markAppReady(a);
     const fixture = primary();
-    a.setSingleInstanceForTesting(fixture.manager);
+    setAppSingleInstanceForTesting(a, fixture.manager);
     let captured: { argv: string[]; cwd: string; data: unknown } | undefined;
     a.on('second-instance', (_event: unknown, argv: string[], cwd: string, data: unknown) => {
       captured = { argv, cwd, data };
@@ -496,31 +589,62 @@ describe('App single-instance lock', () => {
     expect(captured).toEqual({ argv: ['p', 'q'], cwd: '/peer', data: { z: 1 } });
   });
 
+  test('a secondary quitting at once exits after its asynchronous hand-off', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    let delivered: () => void = () => undefined;
+    const backend: LockBackend = {
+      ...inertBackend,
+      handOff: () => undefined,
+      readLock: () => ({ pid: 42, ageMs: 60_000 }),
+      isAlive: () => true,
+      notify: () =>
+        new Promise<void>((resolve) => {
+          delivered = resolve;
+        }),
+    };
+    setAppSingleInstanceForTesting(
+      a,
+      new SingleInstanceManager(backend, { lockPath: '/l', socketPath: '/s', pid: 1 }),
+    );
+    expect(a.requestSingleInstanceLock()).toBe(false);
+    a.quit();
+    expect(exits).toEqual([]);
+    delivered();
+    await Bun.sleep(0);
+    expect(exits).toEqual([0]);
+  });
+
   test('holds second-instance until after ready', async () => {
     const a = new App();
     const fixture = primary();
-    a.setSingleInstanceForTesting(fixture.manager);
+    setAppSingleInstanceForTesting(a, fixture.manager);
     const order: string[] = [];
     a.on('ready', () => order.push('ready'));
     a.on('second-instance', () => order.push('second-instance'));
     a.requestSingleInstanceLock();
     fixture.deliver(encodePayload({ argv: [], cwd: '/peer', additionalData: undefined }));
     await flush();
-    a.markReady();
+    markAppReady(a);
     await flush();
     expect(order).toEqual(['ready', 'second-instance']);
   });
 });
 
 describe('App macOS desktop integration', () => {
-  type DesktopCalls = { badges: string[]; bounces: boolean[] };
+  type DesktopCalls = { badges: string[] };
+  type Policy = 'regular' | 'accessory' | 'prohibited';
 
   /** Install a fake native app (optionally with macOS appKit) and record calls. */
   const install = (withAppKit: boolean): DesktopCalls => {
-    const calls: DesktopCalls = { badges: [], bounces: [] };
+    const calls: DesktopCalls = { badges: [] };
     let dockBadge = '';
+    let policy: Policy = 'regular';
     const appKit: NativeAppKit = {
-      setActivationPolicy: () => undefined,
+      setActivationPolicy: (next) => {
+        policy = next;
+      },
+      activationPolicy: () => policy,
       hide: () => undefined,
       show: () => undefined,
       isHidden: () => true,
@@ -530,7 +654,7 @@ describe('App macOS desktop integration', () => {
         calls.badges.push(label);
       },
       getDockBadge: () => dockBadge,
-      bounceDock: (critical) => calls.bounces.push(critical),
+      bounceDock: () => undefined,
     };
     const native: NativeApplication = {
       start: () => undefined,
@@ -554,13 +678,33 @@ describe('App macOS desktop integration', () => {
     expect(a.isActive()).toBe(true);
   });
 
-  test('dock proxies setBadge/getBadge/bounce', () => {
-    const calls = install(true);
-    const dock = new App().dock;
-    dock?.setBadge('3');
-    expect(dock?.getBadge()).toBe('3');
-    dock?.bounce('critical');
-    expect(calls.bounces).toEqual([true]);
+  test('dock.hide and dock.show switch the activation policy, and isVisible reads it', async () => {
+    install(true);
+    const a = new App();
+    const dock = a.dock;
+    dock?.hide();
+    expect(dock?.isVisible()).toBe(false);
+    await dock?.show();
+    expect(dock?.isVisible()).toBe(true);
+    a.setActivationPolicy('prohibited');
+    expect(dock?.isVisible()).toBe(false);
+  });
+
+  test('setAppUserModelId reaches a backend that has app ids, and is a no-op on one without', () => {
+    const ids: string[] = [];
+    setNativeAppForTesting({
+      start: () => undefined,
+      onReady: (cb) => cb(),
+      createWindow: () => {
+        throw new Error('createWindow unused');
+      },
+      quit: () => undefined,
+      setAppUserModelId: (id) => ids.push(id),
+    });
+    new App().setAppUserModelId('com.example.demo');
+    expect(ids).toEqual(['com.example.demo']);
+    install(true);
+    expect(() => new App().setAppUserModelId('com.example.demo')).not.toThrow();
   });
 
   test('setBadgeCount shows on the dock and caches the value', () => {
@@ -603,10 +747,44 @@ describe('App.applicationMenu', () => {
 });
 
 describe('App.exit', () => {
+  test('destroys every window and emits quit, but neither before-quit nor will-quit', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    const order: string[] = [];
+    setAppWindowCloser(a, (mode) => {
+      order.push(`windows ${mode}`);
+      return true;
+    });
+    setAppShutdownHook(a, async () => {
+      order.push('shutdown');
+    });
+    for (const name of ['before-quit', 'will-quit', 'quit']) {
+      a.on(name, (_event: unknown, code?: number) => order.push(`${name} ${code}`));
+    }
+    a.exit(3);
+    await Bun.sleep(0);
+    expect(order).toEqual(['windows destroy', 'quit 3', 'shutdown']);
+    expect(exits).toEqual([3]);
+  });
+
+  test('an exit from a quit listener ends the quit: quit fires once, then one exit', async () => {
+    const exits: number[] = [];
+    const a = appWith({ exit: (code) => exits.push(code) });
+    const heard: string[] = [];
+    a.on('before-quit', () => a.exit(9));
+    a.on('will-quit', () => heard.push('will-quit'));
+    a.on('quit', (_event: unknown, code: number) => heard.push(`quit ${code}`));
+    a.quit();
+    await Bun.sleep(0);
+    expect(heard).toEqual(['quit 9']);
+    expect(exits).toEqual([9]);
+  });
+
   test('calls the environment exit with the given code', () => {
     let code = -1;
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (c) => {
           code = c;
@@ -620,7 +798,8 @@ describe('App.exit', () => {
   test('defaults the exit code to 0', () => {
     let code = -1;
     const a = new App();
-    a.setEnvironmentForTesting(
+    setAppEnvironmentForTesting(
+      a,
       fakeEnv({
         exit: (c) => {
           code = c;

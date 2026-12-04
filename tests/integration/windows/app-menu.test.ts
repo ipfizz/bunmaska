@@ -5,6 +5,7 @@ import { loadUser32 } from '../../../src/main/platform/windows/win32-ffi';
 import { createWindowsMenuRealizer } from '../../../src/main/platform/windows/windows-menu';
 import { NativeWin32Window } from '../../../src/main/platform/windows/windows-native-window';
 import type { NativeMenuItemSpec } from '../../../src/main/platform/services';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * The application menu BAR on Windows - pure Win32 (no WebKit engine needed). A
@@ -47,15 +48,13 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
           type: 'normal',
           label: 'Quit',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => (clicked += 1),
         },
         {
           type: 'submenu',
           label: 'Help',
           enabled: true,
-          keyEquivalent: '',
-          submenu: [{ type: 'normal', label: 'About', enabled: true, keyEquivalent: '' }],
+          submenu: [{ type: 'normal', label: 'About', enabled: true }],
         },
       ];
       // Mirror menu.ts: realize, then setApplicationMenu(handle).
@@ -89,8 +88,7 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
           type: 'submenu',
           label: 'File',
           enabled: true,
-          keyEquivalent: '',
-          submenu: [{ type: 'normal', label: 'New', enabled: true, keyEquivalent: '' }],
+          submenu: [{ type: 'normal', label: 'New', enabled: true }],
         },
       ];
       realizer.setApplicationMenu(realizer.realize(template));
@@ -112,9 +110,7 @@ describe.skipIf(!isWindows)('Windows application menu bar', () => {
   test('a window registered AFTER the menu is set still receives the bar', () => {
     const realizer = createWindowsMenuRealizer();
     realizer.setApplicationMenu(
-      realizer.realize([
-        { type: 'submenu', label: 'Edit', enabled: true, keyEquivalent: '', submenu: [] },
-      ]),
+      realizer.realize([{ type: 'submenu', label: 'Edit', enabled: true, submenu: [] }]),
     );
     const late = wireWindow(realizer);
     try {
@@ -136,13 +132,7 @@ const hasEngine = isWindows && resolveWindowsEngineDir() !== undefined;
 describe.skipIf(!hasEngine)('application menu bar with a live engine', () => {
   test('executeJavaScript still works with an application menu attached', async () => {
     const fixture = `${import.meta.dir}/fixtures/app-menu-engine-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
-    expect(stdout).toContain('MENU_ENGINE_OK 5');
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('MENU_ENGINE_OK 5');
   }, 40000);
 });

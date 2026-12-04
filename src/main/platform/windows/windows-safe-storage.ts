@@ -1,28 +1,37 @@
 import { type Pointer, ptr, read, toArrayBuffer } from 'bun:ffi';
-import { randomBytes } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FFIError } from '../../../common/errors';
-import type { KeyringBackend } from '../services';
+import { keepAlive } from '../keep-alive';
+import { type KeyIdentity, type KeyringBackend, LEGACY_SHARED_KEY } from '../services';
 import { CRYPTPROTECT_UI_FORBIDDEN, loadCrypt32 } from './win32-crypt-ffi';
 import { loadKernel32 } from './win32-ffi';
 
 // The AES key never touches disk in the clear: only its DPAPI seal (bound to the Windows
 // user) is stored (D036).
 
-const KEY_LENGTH = 32;
-const KEY_FILE = 'safestorage.key';
-
 /** `DATA_BLOB { DWORD cbData; BYTE* pbData; }` on x64. */
 const BLOB_SIZE = 16;
 const BLOB_PBDATA_OFFSET = 8;
 
-/** The DPAPI-sealed key's on-disk location (per-user; honours `BUNMASKA_HOME`). */
-const keyFilePath = (): string => {
-  const home = process.env['BUNMASKA_HOME'] ?? join(homedir(), '.bunmaska');
-  return join(home, KEY_FILE);
+/** The one key file every alpha build shared. */
+const LEGACY_KEY_FILE = 'safestorage.key';
+
+/** Distinct names get distinct files: a name that had to be escaped or cut also carries its hash. */
+export const keyFileName = (identity: KeyIdentity): string => {
+  if (identity === LEGACY_SHARED_KEY) {
+    return LEGACY_KEY_FILE;
+  }
+  const safe = identity.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 64);
+  const hash = createHash('sha256').update(identity).digest('hex').slice(0, 16);
+  return `safestorage.${safe === identity ? safe : `${safe}-${hash}`}.key`;
 };
+
+/** Per user and app, in `BUNMASKA_HOME` or `~/.bunmaska`: where alpha builds kept theirs. */
+const keyFilePath = (identity: KeyIdentity): string =>
+  join(process.env['BUNMASKA_HOME'] ?? join(homedir(), '.bunmaska'), keyFileName(identity));
 
 /** Build an input `DATA_BLOB` pointing at `data` (kept alive by the caller). */
 const inputBlob = (data: Uint8Array): Uint8Array => {
@@ -42,7 +51,9 @@ const dpapiTransform = (
   const inBlob = inputBlob(data);
   const outBlob = new Uint8Array(BLOB_SIZE);
   const outPtr = ptr(outBlob);
-  if (fn(ptr(inBlob), outPtr) === 0) {
+  const ok = fn(ptr(inBlob), outPtr);
+  keepAlive([data, inBlob]); // only the blob points at data: held until DPAPI has read it
+  if (ok === 0) {
     throw new FFIError(`safeStorage: ${label} failed`);
   }
   // Native writes land behind ptr(): read them via read.*, never the JS array (CODEMAP).
@@ -87,36 +98,45 @@ export const dpapiUnprotect = (data: Uint8Array): Uint8Array =>
     'CryptUnprotectData',
   );
 
-/**
- * Read the sealed key at `path`, creating it on first use. The key file is shared by every
- * Bunmaska app of the user, so a first run publishes with an exclusive hard link and then
- * reads back whichever key won (D036): overwriting would orphan the loser's ciphertexts.
- */
-export const loadOrCreateSealedKey = (
+/** null only when the file does not exist: one that cannot be read or unsealed throws. */
+export const readSealedKey = (
   path: string,
-  seal: (key: Uint8Array) => Uint8Array,
   unseal: (sealed: Uint8Array) => Uint8Array,
-): Buffer => {
-  if (!existsSync(path)) {
-    mkdirSync(dirname(path), { recursive: true });
-    const staged = `${path}.${process.pid}.tmp`;
-    writeFileSync(staged, seal(randomBytes(KEY_LENGTH)));
-    try {
-      linkSync(staged, path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error;
-      }
-    } finally {
-      unlinkSync(staged);
+): Buffer | null => {
+  let sealed: Buffer;
+  try {
+    sealed = readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
     }
+    throw error;
   }
-  return Buffer.from(unseal(readFileSync(path)));
+  return Buffer.from(unseal(sealed));
+};
+
+/**
+ * Two processes of one app can race on first launch, so publish with an exclusive hard link and
+ * keep whichever file won (D036): overwriting would orphan the winner's ciphertexts.
+ */
+export const writeSealedKey = (path: string, sealed: Uint8Array): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  const staged = `${path}.${process.pid}.tmp`;
+  writeFileSync(staged, sealed);
+  try {
+    linkSync(staged, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+  } finally {
+    unlinkSync(staged);
+  }
 };
 
 export const windowsDpapiBackend: KeyringBackend = {
   // DPAPI ships with every Windows install.
   isAvailable: (): boolean => true,
-
-  getOrCreateKey: (): Buffer => loadOrCreateSealedKey(keyFilePath(), dpapiProtect, dpapiUnprotect),
+  readKey: (identity) => readSealedKey(keyFilePath(identity), dpapiUnprotect),
+  writeKey: (appName, key) => writeSealedKey(keyFilePath(appName), dpapiProtect(key)),
 };

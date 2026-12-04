@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 test.skipIf(currentPlatform() !== 'windows')(
   'a throwing WndProc handler never unwinds into native code and surfaces as uncaught',
   async () => {
-    const proc = Bun.spawn(
+    const probe = await runProbe(
       [process.execPath, 'run', `${import.meta.dir}/fixtures/native-callback-throw-probe.ts`],
-      { stdout: 'pipe', stderr: 'pipe' },
+      { timeoutMs: 15000 },
     );
-    const stdout = await new Response(proc.stdout).text();
-    expect(await proc.exited).toBe(0);
-    expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}')).toEqual({
+    expect(probe.code, probeOutput(probe)).toBe(0);
+    expect(JSON.parse(probe.stdout.trim().split('\n').at(-1) ?? '{}')).toEqual({
       uncaught: ['message window', 'frame proc'],
     });
   },

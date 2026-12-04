@@ -1,9 +1,12 @@
+import { BunmaskaError } from '../../common/errors';
+import { WEB_FRAME_EXECUTE_CHANNEL } from '../../common/wire-names';
+
 /**
  * LIMITATIONS:
  *  - Zoom is WebKit's non-standard CSS `zoom` on the document element: layout
  *    zoom only, NOT native WKWebView magnification or WebKitGTK `zoom_level`.
- *  - `executeJavaScript` evaluates in the CALLER's world (the preload's isolated
- *    world), NOT the page as in Electron, so exposing it hands the page that world.
+ *  - `executeJavaScript` runs in the page world as Electron's does, by asking main
+ *    (one IPC round trip), so it resolves only what `webContents.executeJavaScript` can.
  */
 
 /** Minimal element surface webFrame touches (no DOM lib in this project). */
@@ -24,7 +27,6 @@ export type WebFrameDocument = {
 
 export type WebFrameScope = {
   readonly document?: WebFrameDocument;
-  readonly globalThis?: object;
 };
 
 export type WebFrame = {
@@ -40,14 +42,30 @@ export type WebFrame = {
 /** Electron's zoom relation: a one-level step multiplies the factor by 1.2. */
 const ZOOM_STEP = 1.2;
 
-type EvalFn = (code: string) => unknown;
+type ExecuteBridge = { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+
+const INVOKE_PREFIX = `Error invoking remote method '${WEB_FRAME_EXECUTE_CHANNEL}': `;
 
 const resolveDocument = (override?: WebFrameDocument): WebFrameDocument | undefined =>
   override ?? (Reflect.get(globalThis, 'document') as WebFrameDocument | undefined);
 
-const resolveGlobal = (override?: object): object => override ?? globalThis;
+/** Run `code` in the page world through main, rejecting with the page's error text. */
+const executeInPage = async (code: string): Promise<unknown> => {
+  const bridge = Reflect.get(globalThis, '__bunmaska') as ExecuteBridge | undefined;
+  if (typeof bridge?.invoke !== 'function') {
+    throw new BunmaskaError('webFrame.executeJavaScript is only available in the preload');
+  }
+  try {
+    return await bridge.invoke(WEB_FRAME_EXECUTE_CHANNEL, code);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      message.startsWith(INVOKE_PREFIX) ? message.slice(INVOKE_PREFIX.length) : message,
+    );
+  }
+};
 
-/** Create `webFrame` over the current world's `document` and `eval`, or `scope`'s. */
+/** Create `webFrame` over the current world's `document`, or `scope`'s. */
 export const createWebFrame = (scope?: WebFrameScope): WebFrame => {
   const inserted = new Map<string, WebFrameElement>();
   let counter = 0;
@@ -62,12 +80,7 @@ export const createWebFrame = (scope?: WebFrameScope): WebFrame => {
 
   return {
     executeJavaScript(code) {
-      try {
-        const indirectEval = Reflect.get(resolveGlobal(scope?.globalThis), 'eval') as EvalFn;
-        return Promise.resolve(indirectEval(code));
-      } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-      }
+      return executeInPage(code);
     },
 
     insertCSS(css) {

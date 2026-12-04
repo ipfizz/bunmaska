@@ -1,74 +1,38 @@
 import { EventEmitter } from 'node:events';
 import { makeCancelableEvent } from '../../common/cancelable-event';
-import type { NativeWindow, WindowEventType } from '../platform/native';
 import { ensureNativeStarted } from '../bootstrap';
-import { startDevReload } from '../dev-reload';
-import { makeDevWindowStateWriter, restoreDevBounds } from '../dev-window-state';
-import { nativeApp } from '../native-app';
-import type { Rect } from '../platform/native';
+import { warnInert } from '../member-shims';
+import type { NativeWindow, Rect } from '../platform/native';
 import { app } from './app';
-import { installWindowResolver, type PopupTarget } from './menu';
-import { loadPreloadScript } from './preload';
-import { protocol } from './protocol';
-import { screen } from './screen';
-import { session } from './session';
-import { type LoadFileOptions, objectDestroyedError, WebContents } from './web-contents';
+import { devPlacementFor, placeDevWindow, startDevWindow } from './browser-window-dev';
+import * as windows from './browser-window-registry';
+import {
+  applyCreationOptions,
+  type BrowserWindowOptions,
+  nativeWindowOptions,
+  refuseUnsupportedOptions,
+  warnReplacedPreferences,
+} from './browser-window-options';
+import {
+  announceWebContents,
+  forwardCloseEvents,
+  forwardPageEvents,
+  forwardWindowEvents,
+  installWindowWiring,
+} from './browser-window-wiring';
+import type { Menu } from './menu';
+import type { PopupTarget } from './menu-popup';
+import {
+  type LoadFileOptions,
+  markWebContentsDestroyed,
+  objectDestroyedError,
+  WebContents,
+} from './web-contents';
+import type { NativeImage } from './native-image';
+import { WindowMenuBar } from './window-menu-bar';
+import { createNativeWindow } from './window-open';
 
-export type WebPreferences = {
-  /**
-   * Script run before the page's own, in an isolated world (`contextIsolation: true`); expose
-   * to the page with `contextBridge.exposeInMainWorld`. Windows has no isolated world yet: the
-   * preload and `__bunmaska` are page-visible there, so treat loaded content as trusted.
-   */
-  readonly preload?: string;
-};
-
-export type BrowserWindowOptions = {
-  readonly width?: number;
-  readonly height?: number;
-  readonly title?: string;
-  /** Defaults to `true`. */
-  readonly show?: boolean;
-  /** Defaults to `true`. */
-  readonly resizable?: boolean;
-  /** `false` opens a frameless window. Defaults to `true`. */
-  readonly frame?: boolean;
-  /** Defaults to `false`. */
-  readonly fullscreen?: boolean;
-  readonly webPreferences?: WebPreferences;
-};
-
-const DEFAULT_WIDTH = 800;
-const DEFAULT_HEIGHT = 600;
-const DEFAULT_TITLE = 'Bunmaska';
-
-/** Non-preventable, re-emitted verbatim from the seam. */
-const WINDOW_EVENT_TYPES: readonly WindowEventType[] = [
-  'focus',
-  'blur',
-  'show',
-  'hide',
-  'resize',
-  'move',
-  'maximize',
-  'unmaximize',
-  'minimize',
-  'restore',
-  'ready-to-show',
-];
-
-const registry = new Map<number, BrowserWindow>();
 const popupTargets = new WeakMap<BrowserWindow, PopupTarget>();
-let nextId = 1;
-
-/** Installed once, in dev, so a renderer change live-reloads instead of restarting. */
-let devReloadInstalled = false;
-
-/** @internal */
-export const resetWindowRegistryForTesting = (): void => {
-  registry.clear();
-  nextId = 1;
-};
 
 /** Electron's `BrowserWindow`; content methods delegate to {@link WebContents} (D023, D025). */
 export class BrowserWindow extends EventEmitter {
@@ -76,6 +40,7 @@ export class BrowserWindow extends EventEmitter {
   readonly id: number;
   readonly webContents: WebContents;
   readonly #window: NativeWindow;
+  readonly #menuBar: WindowMenuBar;
   #destroyed = false;
   #resizable: boolean;
   #opacity = 1;
@@ -84,94 +49,40 @@ export class BrowserWindow extends EventEmitter {
 
   constructor(options: BrowserWindowOptions = {}) {
     super();
+    refuseUnsupportedOptions(options);
+    warnReplacedPreferences(options);
     ensureNativeStarted();
-    if (process.env['BUNMASKA_DEV'] === '1' && !devReloadInstalled) {
-      devReloadInstalled = true;
-      startDevReload(
-        () => {
-          for (const window of BrowserWindow.getAllWindows()) {
-            window.webContents.reload();
-          }
-        },
-        () => app.quit(),
-      );
-    }
-    this.id = nextId;
-    nextId += 1;
+    startDevWindow(() => BrowserWindow.getAllWindows(), options.webPreferences?.preload);
+    this.id = windows.take();
 
     this.#resizable = options.resizable ?? true;
-    // Dev only: a supervisor restart is a fresh process, so window 1 reopens at its last bounds.
-    const devStatePath = process.env['BUNMASKA_DEV_STATE'];
-    const devBounds =
-      this.id === 1
-        ? restoreDevBounds(devStatePath, () => screen.getAllDisplays().map((d) => d.workArea))
-        : undefined;
-    if (devBounds !== undefined) {
-      options = { ...options, width: devBounds.width, height: devBounds.height };
-    }
-    const preloadScript = loadPreloadScript(options.webPreferences?.preload);
-    const schemes = protocol.getRegisteredSchemes();
-    this.#window = nativeApp().createWindow({
-      width: options.width ?? DEFAULT_WIDTH,
-      height: options.height ?? DEFAULT_HEIGHT,
-      title: options.title ?? DEFAULT_TITLE,
-      show: false,
-      ...(preloadScript !== undefined ? { preloadScript } : {}),
-      ...(schemes.length > 0 ? { protocol: { schemes, dispatch: protocol.dispatch } } : {}),
-      ...(options.resizable !== undefined ? { resizable: options.resizable } : {}),
-      ...(options.frame !== undefined ? { frame: options.frame } : {}),
-      ...(options.fullscreen !== undefined ? { fullscreen: options.fullscreen } : {}),
-    });
-    this.webContents = new WebContents(this.#native.webContents);
+    const nativeOptions = nativeWindowOptions(options);
+    const dev = devPlacementFor(this.id, nativeOptions, this.#resizable);
+    this.#window = createNativeWindow(this, nativeOptions);
+    this.#menuBar = new WindowMenuBar(() => this.#native, options.autoHideMenuBar ?? false);
+    // Before WebContents subscribes: Electron emits the window's page events ahead of the page's.
+    forwardPageEvents(this.#window, this);
+    this.webContents = new WebContents(this.#native.webContents, options.webPreferences);
     popupTargets.set(this, {
       popupMenu: (handle, x, y) => this.#native.popupMenu(handle, x, y),
       closePopupMenu: () => this.#native.closePopupMenu(),
+      nativeHandle: () => (this.#destroyed ? 0n : (this.#window.nativeHandle?.() ?? 0n)),
     });
-    const sessionUserAgent = session.defaultSession.getUserAgent();
-    const effectiveUserAgent = sessionUserAgent !== '' ? sessionUserAgent : app.userAgentFallback;
-    if (effectiveUserAgent !== '') {
-      this.webContents.setUserAgent(effectiveUserAgent);
-    }
-    app.emit('web-contents-created', makeCancelableEvent(), this.webContents);
-
-    this.#native.onClosed(() => {
-      this.#destroyed = true;
-      this.webContents.markDestroyed();
-      registry.delete(this.id);
-      try {
-        this.emit('closed');
-      } finally {
-        this.#emitWindowAllClosedIfLast();
-      }
-    });
-    // Returning true tells the backend to stay open.
-    this.#native.onClose(() => {
-      const event = makeCancelableEvent();
-      this.emit('close', event);
-      return event.defaultPrevented;
-    });
-    for (const type of WINDOW_EVENT_TYPES) {
-      this.#native.onWindowEvent(type, () => {
-        if (this.#destroyed) {
-          return;
-        }
-        this.emit(type);
-        if (type === 'focus') {
-          app.emit('browser-window-focus', makeCancelableEvent(), this);
-        } else if (type === 'blur') {
-          app.emit('browser-window-blur', makeCancelableEvent(), this);
-        }
-      });
-    }
-    if (devBounds !== undefined) {
-      this.#native.setPosition(devBounds.x, devBounds.y);
-    }
-    if (devStatePath !== undefined && devStatePath !== '' && this.id === 1) {
-      const write = makeDevWindowStateWriter(devStatePath, () => this.#native.getBounds());
-      this.on('move', write);
-      this.on('resize', write);
-    }
-    registry.set(this.id, this);
+    announceWebContents(this.webContents);
+    forwardCloseEvents(
+      this.#native,
+      this,
+      () => {
+        this.#destroyed = true;
+        markWebContentsDestroyed(this.webContents);
+        windows.remove(this.id);
+      },
+      windows.isEmpty,
+    );
+    forwardWindowEvents(this.#native, this);
+    applyCreationOptions(this, options);
+    placeDevWindow(this, dev);
+    windows.add(this);
     app.emit('browser-window-created', makeCancelableEvent(), this);
     // Shown last so the initial `show`/`focus` reach the handlers wired above.
     if (options.show ?? true) {
@@ -186,22 +97,12 @@ export class BrowserWindow extends EventEmitter {
     return this.#window;
   }
 
-  /** Electron's default: the last close quits unless `window-all-closed` has a listener. */
-  #emitWindowAllClosedIfLast(): void {
-    if (registry.size > 0 || app.quitting) {
-      return;
-    }
-    if (!app.emit('window-all-closed')) {
-      app.quit();
-    }
+  loadURL(url: string): Promise<void> {
+    return this.webContents.loadURL(url);
   }
 
-  loadURL(url: string): void {
-    this.webContents.loadURL(url);
-  }
-
-  loadFile(filePath: string, options?: LoadFileOptions): void {
-    this.webContents.loadFile(filePath, options);
+  loadFile(filePath: string, options?: LoadFileOptions): Promise<void> {
+    return this.webContents.loadFile(filePath, options);
   }
 
   setTitle(title: string): void {
@@ -259,7 +160,7 @@ export class BrowserWindow extends EventEmitter {
     return this.#opacity;
   }
 
-  /** Constrains the CONTENT size, not the frame. */
+  /** Constrains the window's frame size (Linux: its content size). */
   setMinimumSize(width: number, height: number): void {
     this.#native.setMinimumSize(width, height);
     this.#minWidth = width;
@@ -332,6 +233,38 @@ export class BrowserWindow extends EventEmitter {
     this.#native.setAlwaysOnTop(flag);
   }
 
+  /** Inert, warned once: a window shows the packaged app's icon. */
+  setIcon(_icon: string | NativeImage): void {
+    warnInert('BrowserWindow.setIcon');
+  }
+
+  /** Linux and Windows: this window's menu bar goes for good; macOS has one app-wide bar. */
+  removeMenu(): void {
+    this.#menuBar.setMenu(null);
+  }
+
+  /** `null` is {@link removeMenu}; a menu shows the application menu (no per-window menus). */
+  setMenu(menu: Menu | null): void {
+    this.#menuBar.setMenu(menu);
+  }
+
+  setMenuBarVisibility(visible: boolean): void {
+    this.#menuBar.setVisible(visible);
+  }
+
+  isMenuBarVisible(): boolean {
+    return this.#menuBar.visible;
+  }
+
+  /** While set, the bar stays hidden: Alt does not reveal it. */
+  setAutoHideMenuBar(hide: boolean): void {
+    this.#menuBar.setAutoHide(hide);
+  }
+
+  isMenuBarAutoHide(): boolean {
+    return this.#menuBar.autoHide;
+  }
+
   isDestroyed(): boolean {
     return this.#destroyed;
   }
@@ -347,11 +280,11 @@ export class BrowserWindow extends EventEmitter {
 
   /** In creation order. */
   static getAllWindows(): BrowserWindow[] {
-    return [...registry.values()];
+    return windows.all();
   }
 
   static fromId(id: number): BrowserWindow | undefined {
-    return registry.get(id);
+    return windows.byId(id);
   }
 
   static fromWebContents(webContents: WebContents): BrowserWindow | null {
@@ -363,24 +296,4 @@ export class BrowserWindow extends EventEmitter {
   }
 }
 
-app.setWindowCloser(() => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.close();
-  }
-  return registry.size === 0;
-});
-
-// Menu.popup resolves its window through this, so menu.ts never imports this module (a cycle).
-installWindowResolver({
-  focused: () => {
-    const window = BrowserWindow.getFocusedWindow();
-    return window === null ? undefined : popupTargets.get(window);
-  },
-  mostRecent: () => {
-    const windows = [...registry.values()];
-    const last = windows[windows.length - 1];
-    return last === undefined ? undefined : popupTargets.get(last);
-  },
-  resolve: (window) => (window instanceof BrowserWindow ? popupTargets.get(window) : undefined),
-  focusedWindow: () => BrowserWindow.getFocusedWindow() ?? undefined,
-});
+installWindowWiring(BrowserWindow, (window) => popupTargets.get(window));

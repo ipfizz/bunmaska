@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * Windows + engine only. The load-bearing WinCairo proof: a real `WKView` hosted
@@ -19,13 +20,7 @@ const hasEngine = currentPlatform() === 'windows' && resolveWindowsEngineDir() !
 describe.skipIf(!hasEngine)('WindowsWebView IPC on WinCairo', () => {
   test('a renderer postMessage round-trips through a hosted WKView', async () => {
     const fixture = `${import.meta.dir}/fixtures/webkit-ipc-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
-    expect(stdout).toContain('IPC_OK {"ping":"pong"}');
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('IPC_OK {"ping":"pong"}');
   }, 40000);
 });

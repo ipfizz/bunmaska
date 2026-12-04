@@ -1,17 +1,19 @@
 /** `build --update`: the feed's `.tar.zst` and `update.json`, plus a `.sig` for each when signing. */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
   type ArtifactOs,
   type ArtifactSpec,
   artifactFileName,
   contentHash,
+  parseUpdateManifest,
   serializeUpdateManifest,
   type UpdateManifest,
 } from '../common/manifest';
 import type { Arch } from '../common/platform';
 import { signArtifact } from '../common/signature';
+import { tarZstd } from './tar-zstd';
 
 export type UpdateArtifactSpec = {
   /** Path to the built bundle (the `.app` directory or the Linux AppDir). */
@@ -31,6 +33,8 @@ export type UpdateArtifactDeps = {
   readonly tarZst: (bundlePath: string, outPath: string) => Promise<void>;
   readonly readBytes: (path: string) => Uint8Array;
   readonly writeText: (path: string, text: string) => void;
+  /** A file's text, or `undefined` when it does not exist. */
+  readonly readText?: (path: string) => string | undefined;
 };
 
 const toArtifactSpec = (spec: UpdateArtifactSpec): ArtifactSpec => ({
@@ -64,26 +68,30 @@ export type UpdateArtifactResult = {
   readonly manifestSigPath?: string;
 };
 
-const tarThenZstd = async (bundlePath: string, outPath: string): Promise<void> => {
-  // A relative entry from cwd, never an absolute path: GNU tar on Windows reads C:\... as a remote host.
-  const proc = Bun.spawn(['tar', '-cf', '-', basename(bundlePath)], {
-    cwd: dirname(bundlePath),
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const tarBytes = await new Response(proc.stdout).bytes();
-  const code = await proc.exited;
-  if (code !== 0) {
-    throw new Error(`update-artifact: tar exited with code ${code}`);
-  }
-  writeFileSync(outPath, Bun.zstdCompressSync(tarBytes));
-};
-
 const defaultDeps: UpdateArtifactDeps = {
-  tarZst: tarThenZstd,
+  tarZst: async (bundlePath, outPath) => {
+    writeFileSync(outPath, await tarZstd(dirname(bundlePath), basename(bundlePath)));
+  },
   readBytes: (path) => readFileSync(path),
   writeText: (path, text) => {
     writeFileSync(path, text);
   },
+  readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined),
+};
+
+/** One update.json per out dir: building another target into it would replace this feed. */
+const assertOwnFeed = (manifestPath: string, spec: UpdateArtifactSpec, existing?: string): void => {
+  let other: UpdateManifest;
+  try {
+    other = parseUpdateManifest(existing ?? '');
+  } catch {
+    return; // nothing there, or nothing a client could read
+  }
+  if (other.os !== spec.os || other.arch !== spec.arch) {
+    throw new Error(
+      `update-artifact: ${manifestPath} is the ${other.os}-${other.arch} feed; build each target into its own --out directory`,
+    );
+  }
 };
 
 export const emitUpdateArtifact = async (
@@ -92,11 +100,12 @@ export const emitUpdateArtifact = async (
 ): Promise<UpdateArtifactResult> => {
   const artifactName = artifactFileName(toArtifactSpec(spec), 'tar.zst');
   const artifactPath = join(spec.outDir, artifactName);
+  const manifestPath = join(spec.outDir, 'update.json');
+  assertOwnFeed(manifestPath, spec, deps.readText?.(manifestPath));
   await deps.tarZst(spec.bundlePath, artifactPath);
   const bytes = deps.readBytes(artifactPath);
   const manifest = buildUpdateManifest(spec, bytes);
   const manifestText = serializeUpdateManifest(manifest);
-  const manifestPath = join(spec.outDir, 'update.json');
   if (spec.signingKeyPem === undefined) {
     deps.writeText(manifestPath, manifestText);
     return { artifactPath, manifestPath, manifest };

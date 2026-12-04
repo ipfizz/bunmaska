@@ -2,6 +2,20 @@
 
 import type { Cookie, CookieFilter } from '../../common/cookie-util';
 import type { Rect } from './native';
+import type { DialogBackend } from './services-dialog';
+export type {
+  MediaAccessStatus,
+  SystemPreferencesBackend,
+  UserDefaultType,
+} from './services-system-preferences';
+import type { SystemPreferencesBackend } from './services-system-preferences';
+
+/** Formats for one clipboard change; `image` is PNG bytes. */
+export type ClipboardData = {
+  readonly text?: string;
+  readonly html?: string;
+  readonly image?: Uint8Array;
+};
 
 export type ClipboardBackend = {
   readText(): string | Promise<string>;
@@ -11,48 +25,20 @@ export type ClipboardBackend = {
   /** PNG bytes, or an empty array if the clipboard holds no image. */
   readImage(): Uint8Array | Promise<Uint8Array>;
   writeImage(bytes: Uint8Array): void;
+  /** Replaces the contents with every given format at once; none given clears it. */
+  write(data: ClipboardData): void;
   availableFormats(): string[];
   clear(): void;
 };
 
-/** Electron message-box severity. Drives the `NSAlert` icon/style on macOS. */
-export type MessageBoxType = 'none' | 'info' | 'error' | 'question' | 'warning';
-
-export type MessageBoxSpec = {
-  readonly message: string;
-  readonly detail: string;
-  /** Button titles in order; the first is the default. */
-  readonly buttons: ReadonlyArray<string>;
-  /** Severity styling; omitted/`none` leaves the default warning style. */
-  readonly type?: MessageBoxType;
-};
-
-export type OpenDialogSpec = {
-  readonly canChooseFiles: boolean;
-  readonly canChooseDirectories: boolean;
-  readonly allowsMultipleSelection: boolean;
-  /** Show the "New Folder" button so the user can create a directory in-panel. */
-  readonly canCreateDirectories: boolean;
-  /** Directory the panel opens at (`''` = system default / last location). */
-  readonly defaultPath: string;
-  /** Allowed file extensions (without dots); empty means any file. */
-  readonly extensions: ReadonlyArray<string>;
-};
-
-export type SaveDialogSpec = {
-  /** Electron's `defaultPath`: a file name, an absolute file path, or a directory to open at. */
-  readonly defaultName: string;
-  /** Allowed file extensions (without dots); empty means any file. */
-  readonly extensions: ReadonlyArray<string>;
-};
-
-/** macOS and Windows panels are modal and return a value; Linux (GTK) is async and returns a Promise. */
-export type DialogBackend = {
-  showMessageBox(spec: MessageBoxSpec): number | Promise<number>;
-  showOpenDialog(spec: OpenDialogSpec): string[] | Promise<string[]>;
-  showSaveDialog(spec: SaveDialogSpec): string | Promise<string>;
-};
-
+export type {
+  DialogBackend,
+  MessageBoxResult,
+  MessageBoxSpec,
+  MessageBoxType,
+  OpenDialogSpec,
+  SaveDialogSpec,
+} from './services-dialog';
 /** The API owns parsing and the registry; the backend owns the OS grab and firing `callback`. */
 export type GlobalShortcutBackend = {
   /** `false` where no grab is possible, e.g. Linux without an X11 display. */
@@ -72,16 +58,16 @@ export type NativeMenuItemSpec = {
   readonly label: string;
   readonly type: 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
   readonly enabled: boolean;
+  /** `false` hides it: macOS keeps its shortcut working, as Electron does; Linux and Windows omit it. */
+  readonly visible?: boolean;
   /** Initial check mark of a checkbox/radio item; absent means unchecked. */
   readonly checked?: boolean;
-  /** Single-character key equivalent (e.g. `'q'`), or `''` for none. */
-  readonly keyEquivalent: string;
-  /** `NSEventModifierFlags` mask for the key equivalent; absent means no modifiers. */
-  readonly modifierMask?: bigint;
-  /** A predefined role name (the item's behavior is native, not a JS click). */
+  /** The item's live check mark (Electron flips `checked` on a click); `checked` is a snapshot. */
+  readonly isChecked?: () => boolean;
+  /** Electron's accelerator string (`'CmdOrCtrl+Q'`); each realizer parses it for its OS. */
+  readonly accelerator?: string;
+  /** Electron's role name; a realizer with a native action for it uses that over `onClick`. */
   readonly role?: string;
-  /** The macOS first-responder selector for a role item (e.g. `'copy:'`). */
-  readonly roleSelector?: string;
   /** Linux: a WebKitGTK editing command a role runs on the focused web view (e.g. `'Copy'`). */
   readonly editingCommand?: string;
   /** Linux: a GTK window op a role performs (e.g. `'minimize'`). */
@@ -156,10 +142,13 @@ export type NotificationHandle = {
   close(): void;
   /** Fired when the OS closes or the user dismisses it. */
   onClosed(callback: () => void): void;
+  /** Fired when the user activates the notification body. Optional: a backend that cannot tell click from dismiss omits it. */
+  onClick?(callback: () => void): void;
 };
 
 export type NotificationBackend = {
   isSupported(): boolean;
+  /** Throws when the OS refuses to show it; the api then emits `failed`. */
   present(spec: NotificationSpec): NotificationHandle;
 };
 
@@ -168,6 +157,22 @@ export type PowerEventHandlers = {
   readonly onResume: () => void;
   readonly onLockScreen: () => void;
   readonly onUnlockScreen: () => void;
+  readonly onAc?: () => void;
+  readonly onBattery?: () => void;
+  /** Whether an `on-ac` or `on-battery` listener exists: a backend that must poll polls only then. */
+  readonly wantsPowerSource?: () => boolean;
+};
+
+/** Electron's `powerMonitor.getSystemIdleState` return values. */
+export type SystemIdleState = 'active' | 'idle' | 'locked' | 'unknown';
+
+/** Observe plus the idle/battery queries. The API owns events; the backend owns the OS. */
+export type PowerMonitorBackend = {
+  observe(handlers: PowerEventHandlers): void;
+  /** Whole seconds since the last HID event. `0` when the OS will not say. */
+  getSystemIdleTime(): number;
+  getSystemIdleState(idleThreshold: number): SystemIdleState;
+  isOnBatteryPower(): boolean;
 };
 
 export type PowerSaveBlockerType = 'prevent-app-suspension' | 'prevent-display-sleep';
@@ -182,11 +187,20 @@ export type PowerSaveBlockerBackend = {
   release: (handle: NativeBlocker) => void;
 };
 
+/** The one key every alpha build shared; each backend maps it to that old item and never writes it. */
+export const LEGACY_SHARED_KEY: unique symbol = Symbol('bunmaska.safeStorage.legacySharedKey');
+
+/** An app's own key, by `app.getName()`, or the alpha builds' shared one. */
+export type KeyIdentity = string | typeof LEGACY_SHARED_KEY;
+
+/** Primitives only: the lookup and migration order lives once, in api/safe-storage.ts. */
 export type KeyringBackend = {
-  /** MUST be cheap, non-blocking, and never throw. */
+  /** Cheap, never prompts, never throws. */
   isAvailable(): boolean;
-  /** Exactly 32 bytes. May throw; the throw is surfaced by encrypt/decrypt. */
-  getOrCreateKey(): Buffer;
+  /** `null` means no such item. A lookup that failed (locked, prompt dismissed, no service) throws. */
+  readKey(identity: KeyIdentity): Buffer | null;
+  /** Keeps an item that already exists (as far as the OS allows) and throws if the store failed. */
+  writeKey(appName: string, key: Buffer): void;
 };
 
 /** Top-left screen coordinates; backends already report top-left rects, so none is flipped. */
@@ -210,6 +224,8 @@ export type ScreenBackend = {
   /** Must return at least one display on a real host. */
   getDisplays(): readonly RawDisplay[];
   getCursorScreenPoint(): Point;
+  /** Calls `onChange` when a display is added, removed or resized. Optional: the API then polls nothing. */
+  observe?(onChange: () => void): void;
 };
 
 export type SessionBackend = {
@@ -239,6 +255,8 @@ export type TrayInstance = {
   /** `null` clears the installed menu; a backend that shows none never calls `realize`. */
   setContextMenu(menu: { realize(): bigint } | null): void;
   onClick(callback: () => void): void;
+  /** The icon in screen coordinates. Optional: a backend that cannot tell (Linux) omits it. */
+  getBounds?(): Rect;
   /** Must be idempotent. */
   destroy(): void;
   isDestroyed(): boolean;
@@ -258,11 +276,12 @@ export type PlatformServices = {
   readonly nativeImage: NativeImageBackend;
   readonly nativeTheme: NativeThemeBackend;
   readonly notification: NotificationBackend;
-  readonly powerMonitor: (handlers: PowerEventHandlers) => void;
+  readonly powerMonitor: PowerMonitorBackend;
   readonly powerSaveBlocker: PowerSaveBlockerBackend;
   readonly safeStorage: KeyringBackend;
   readonly screen: ScreenBackend;
   readonly session: SessionBackend;
   readonly shell: ShellBackend;
+  readonly systemPreferences: SystemPreferencesBackend;
   readonly tray: TrayBackend;
 };

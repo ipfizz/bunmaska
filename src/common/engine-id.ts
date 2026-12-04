@@ -5,8 +5,11 @@ import { InvalidArgumentError } from './errors';
 import { compareVersions } from './manifest';
 import type { Arch } from './platform';
 
-/** Which web-engine family a build belongs to (`webkit` covers WinCairo + macOS; D044). */
-export type EngineFamily = 'webkitgtk' | 'webkit';
+/**
+ * `webkit` covers WinCairo + macOS (D044). `cef` is the opt-in Blink engine (D048): its `api`
+ * is the CEF version and its `upstream` the Chromium version.
+ */
+export type EngineFamily = 'webkitgtk' | 'webkit' | 'cef';
 
 export type EngineOs = 'linux' | 'macos' | 'windows';
 
@@ -26,7 +29,7 @@ export type EngineRef = {
 /** The reserved sentinel meaning "use the OS WebView" (the default). */
 export const SYSTEM_ENGINE = 'system';
 
-const ENGINE_FAMILIES: ReadonlySet<string> = new Set(['webkitgtk', 'webkit']);
+const ENGINE_FAMILIES: ReadonlySet<string> = new Set(['webkitgtk', 'webkit', 'cef']);
 const ENGINE_OSES: ReadonlySet<string> = new Set(['linux', 'macos', 'windows']);
 const ENGINE_ARCHES: ReadonlySet<string> = new Set(['x64', 'arm64']);
 
@@ -79,6 +82,42 @@ export const parseEngineId = (id: string): EngineRef => {
     os: os as EngineOs,
     arch: arch as Arch,
   };
+};
+
+/** Whether `id` parses as an engine-id; `system` never does. */
+export const isEngineId = (id: string): boolean => {
+  try {
+    parseEngineId(id);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** How a pin applies to a machine; `malformed` includes a bare version (`2.52.4`). */
+export type PinClass =
+  | { readonly kind: 'system' }
+  | { readonly kind: 'malformed' }
+  | { readonly kind: 'foreign'; readonly ref: EngineRef }
+  | { readonly kind: 'usable'; readonly ref: EngineRef };
+
+/** The one reading of a pin that the runtime, the build and doctor share. */
+export const classifyPin = (
+  pin: string,
+  host: { readonly os: EngineOs; readonly arch: Arch },
+): PinClass => {
+  if (isSystemEngine(pin)) {
+    return { kind: 'system' };
+  }
+  let ref: EngineRef;
+  try {
+    ref = parseEngineId(pin);
+  } catch {
+    return { kind: 'malformed' };
+  }
+  return ref.os === host.os && ref.arch === host.arch
+    ? { kind: 'usable', ref }
+    : { kind: 'foreign', ref };
 };
 
 /** Numeric order of a build revision's trailing counter (`bunmaska10` -> 10), or NaN. */

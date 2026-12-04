@@ -1,28 +1,36 @@
-// Windows has no system WebKit: the app loads a WinCairo engine from `webkit/` (--embed-engine),
-// the engine store (the baked `engine.id`) or `BUNMASKA_WEBKIT_PATH`.
+// Windows has no system WebKit: the app loads a WinCairo engine from `webkit/` (--embed-engine)
+// or the engine store (the baked `engine.id`).
 
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { linkApp } from '../common/engine-links';
 import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
-import { BUNDLED_ENGINE_DIRNAME } from '../common/engine-store';
-import { slugifyName } from '../common/manifest';
+  BUNDLED_ENGINE_DIRNAME,
+  engineDir,
+  enginesPath,
+  isInstalled,
+} from '../common/engine-store';
 import { currentPlatform, type Platform } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { bundlePreloadAssets, copyAppAssets, writeAppManifest } from './app-assets';
+import {
+  type AppPayload,
+  assertIcon,
+  authorName,
+  type BuildRequest,
+  compileArgs,
+  numericVersion,
+  replaceBuildDir,
+  stageAppPayload,
+  type TargetBuild,
+  targetOutDir,
+} from './build-common';
+import { out } from './io';
+import { resolveProjectEngine } from './project';
 import { runTool } from './run-tool';
-import { numericVersion } from './build-macos';
 import { buildZipArchive, type ZipEntry } from './zip';
 
 export type WindowsLayout = {
   readonly appDir: string;
-  readonly slug: string;
   readonly exeName: string;
   readonly exePath: string;
   /** The baked engine-id, read at launch (resolves the WinCairo engine to load). */
@@ -34,7 +42,6 @@ export const windowsLayout = (out: string, name: string): WindowsLayout => {
   const exeName = `${name}.exe`;
   return {
     appDir,
-    slug: slugifyName(name),
     exeName,
     exePath: join(appDir, exeName),
     engineIdPath: join(appDir, 'engine.id'),
@@ -59,26 +66,24 @@ export const buildCompileArgs = (
   meta: WindowsMetadata,
   host: Platform = currentPlatform(),
 ): string[] => {
-  const args = ['build', entry, '--compile', '--target=bun-windows-x64', '--outfile', outfile];
   // Shrink the binary WITHOUT mangling identifiers: mangling would rename the user
   // app's functions/classes, breaking Function.name, instanceof-by-name, and stack
   // traces at runtime. Whitespace + syntax minification keeps the size win safely.
-  args.push('--minify-whitespace', '--minify-syntax');
+  const extra = ['--target=bun-windows-x64', '--minify-whitespace', '--minify-syntax'];
   if (meta.hideConsole) {
-    args.push('--windows-hide-console');
+    extra.push('--windows-hide-console');
   }
   // Bun rejects every other --windows-* flag unless it runs on Windows (Bun 1.4.2).
-  if (host !== 'windows') {
-    return args;
+  if (host === 'windows') {
+    extra.push('--windows-title', meta.title);
+    extra.push('--windows-publisher', meta.publisher);
+    extra.push('--windows-version', meta.version);
+    extra.push('--windows-description', meta.description);
+    if (meta.icon !== undefined) {
+      extra.push('--windows-icon', meta.icon);
+    }
   }
-  args.push('--windows-title', meta.title);
-  args.push('--windows-publisher', meta.publisher);
-  args.push('--windows-version', meta.version);
-  args.push('--windows-description', meta.description);
-  if (meta.icon !== undefined) {
-    args.push('--windows-icon', meta.icon);
-  }
-  return args;
+  return compileArgs(entry, outfile, extra);
 };
 
 const compileWindowsBinary = async (
@@ -110,11 +115,7 @@ const collectZipEntries = (rootDir: string, topPrefix: string): ZipEntry[] => {
   return entries;
 };
 
-export type BuildWindowsAppOptions = {
-  /** A built renderer directory to ship as `renderer/` beside the executable. */
-  readonly rendererDir?: string;
-  readonly entry: string;
-  readonly name: string;
+export type BuildWindowsAppOptions = Omit<AppPayload, 'version'> & {
   readonly out?: string;
   /** A `.ico` embedded into the `.exe` (Windows hosts only). */
   readonly icon?: string;
@@ -124,6 +125,8 @@ export type BuildWindowsAppOptions = {
   readonly embedEngine?: string;
   /** The app's own version for the .exe; defaults to the framework version. */
   readonly version?: string;
+  /** The .exe's company name; defaults to the app name. */
+  readonly publisher?: string;
 };
 
 export type BuildWindowsAppResult = {
@@ -135,16 +138,12 @@ export type BuildWindowsAppResult = {
 export const buildWindowsApp = async (
   opts: BuildWindowsAppOptions,
 ): Promise<BuildWindowsAppResult> => {
-  const out = opts.out ?? process.cwd();
+  const outRoot = opts.out ?? process.cwd();
+  const out = targetOutDir(outRoot, 'windows', 'x64');
   const layout = windowsLayout(out, opts.name);
 
   if (opts.icon !== undefined) {
-    if (!existsSync(opts.icon)) {
-      throw new Error(`bunmaska build: icon not found: ${opts.icon}`);
-    }
-    if (!opts.icon.toLowerCase().endsWith('.ico')) {
-      throw new Error(`bunmaska build: --icon for Windows must be a .ico file (got ${opts.icon})`);
-    }
+    assertIcon(opts.icon, 'windows');
   }
 
   // Validate before the slow compile so a bad path fails fast.
@@ -154,11 +153,21 @@ export const buildWindowsApp = async (
     );
   }
 
-  // cpSync merges, so clear our own earlier output (it holds engine.id) or stale files ship again.
-  if (existsSync(layout.engineIdPath)) {
-    rmSync(layout.appDir, { recursive: true, force: true });
+  const engineId = opts.engineId ?? 'system';
+  if (opts.embedEngine === undefined && engineId === 'system') {
+    throw new Error(
+      'bunmaska build: this Windows app would ship no web engine, so it could start on no PC. ' +
+        'Embed one with --embed-engine <dir>, or engine.embed: true with an installed engine pin.',
+    );
   }
-  mkdirSync(layout.appDir, { recursive: true });
+  if (opts.embedEngine === undefined) {
+    process.stderr.write(
+      `bunmaska build: WARNING: ${engineId} is not embedded; the app starts only on PCs where it is installed in the engine store.\n`,
+    );
+  }
+
+  // Start clean: cpSync merges, so files an earlier build shipped would ship again.
+  replaceBuildDir(layout.appDir, layout.engineIdPath);
 
   if (currentPlatform() !== 'windows') {
     process.stderr.write(
@@ -167,21 +176,19 @@ export const buildWindowsApp = async (
   }
   const meta: WindowsMetadata = {
     title: opts.name,
-    publisher: opts.name,
+    publisher: opts.publisher ?? opts.name,
     version: numericVersion(opts.version ?? BUNMASKA_VERSION),
-    description: `${opts.name} built with Bunmaska`,
+    // Task Manager and firewall prompts show FileDescription as the app's name.
+    description: opts.name,
     hideConsole: true,
     ...(opts.icon !== undefined ? { icon: opts.icon } : {}),
   };
+  const version = opts.version ?? BUNMASKA_VERSION;
+  // Staged first, so its report lists the app's own files and never the exe beside them.
+  stageAppPayload(layout.appDir, { ...opts, version }, { os: 'windows', outRoot });
   await compileWindowsBinary(opts.entry, layout.exePath, meta);
 
-  bundlePreloadAssets(opts.entry, layout.appDir, copyAppAssets(opts.entry, layout.appDir));
-  writeAppManifest(layout.appDir, opts.entry, opts.name, opts.version ?? BUNMASKA_VERSION);
-  if (opts.rendererDir !== undefined) {
-    cpSync(opts.rendererDir, join(layout.appDir, 'renderer'), { recursive: true });
-  }
-
-  writeFileSync(layout.engineIdPath, `${opts.engineId ?? 'system'}\n`);
+  writeFileSync(layout.engineIdPath, `${engineId}\n`);
 
   // The whole directory: WebKit2.dll needs its ICU/libcurl/ANGLE DLLs and helper processes.
   if (opts.embedEngine !== undefined) {
@@ -192,4 +199,49 @@ export const buildWindowsApp = async (
   await Bun.write(zip, buildZipArchive(collectZipEntries(layout.appDir, opts.name)));
 
   return { appDir: layout.appDir, exePath: layout.exePath, zip };
+};
+
+/** `bunmaska build --target windows`: the refusals, then the portable dir and .zip. */
+export const windowsBuild = (
+  req: BuildRequest,
+  build: typeof buildWindowsApp = buildWindowsApp,
+): TargetBuild => {
+  const { engineId, embed } = resolveProjectEngine(req.config, 'build', {
+    os: 'windows',
+    arch: 'x64',
+  });
+  let embedEngine = req.options.embedEngine;
+  if (embedEngine === undefined && embed) {
+    const root = enginesPath();
+    if (engineId === 'system' || !isInstalled(root, engineId)) {
+      return {
+        problem:
+          `bunmaska build: engine.embed needs the pinned engine installed (${engineId}); ` +
+          'run bunmaska engine install <engine-id> first.',
+      };
+    }
+    embedEngine = join(engineDir(root, engineId), 'lib');
+    // Builds never launch the engine, so only this link stops a prune from deleting it.
+    linkApp(root, resolve(req.configPath ?? 'bunmaska.config.ts'), engineId);
+  }
+  return {
+    run: async (payload) => {
+      const result = await build({
+        entry: req.entry,
+        name: req.name,
+        engineId,
+        version: req.version,
+        channel: req.channel,
+        publisher: authorName(req.pkg['author']) ?? req.name,
+        ...(req.out !== undefined ? { out: req.out } : {}),
+        ...(req.icon !== undefined ? { icon: req.icon } : {}),
+        ...(embedEngine !== undefined ? { embedEngine } : {}),
+        ...payload,
+      });
+      out(result.appDir);
+      out(result.exePath);
+      out(result.zip);
+      return result.appDir;
+    },
+  };
 };

@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { GDK_FFI_SYMBOLS, loadGdkFFI } from '../../../src/main/platform/linux/gdk-ffi';
-import { GIO_FFI_SYMBOLS, loadGioFFI } from '../../../src/main/platform/linux/gio-ffi';
-import { GLIB_FFI_SYMBOLS, loadGlibFFI } from '../../../src/main/platform/linux/glib-ffi';
 import { linuxClipboardBackend } from '../../../src/main/platform/linux/gtk-clipboard';
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxDrain } from '../../../src/main/platform/linux/gtk-run-loop';
@@ -66,48 +63,6 @@ const awaitWithPump = async <T>(value: T | Promise<T>, budgetMs: number): Promis
 };
 
 describe.skipIf(!isLinux)('Linux clipboard backend (GDK 4)', () => {
-  test('the GDK clipboard + content-provider and GLib GBytes symbols resolve', () => {
-    const gdk = loadGdkFFI();
-    for (const name of [
-      'gdk_display_get_default',
-      'gdk_display_get_clipboard',
-      'gdk_clipboard_read_text_async',
-      'gdk_clipboard_read_text_finish',
-      'gdk_clipboard_set_content',
-      'gdk_content_provider_new_for_bytes',
-    ] as const) {
-      expect(typeof gdk.symbols[name]).toBe('function');
-      expect(name in GDK_FFI_SYMBOLS).toBe(true);
-    }
-    const glib = loadGlibFFI();
-    for (const name of [
-      'g_bytes_new',
-      'g_bytes_unref',
-      'g_bytes_get_size',
-      'g_bytes_get_data',
-    ] as const) {
-      expect(typeof glib.symbols[name]).toBe('function');
-      expect(name in GLIB_FFI_SYMBOLS).toBe(true);
-    }
-    for (const name of [
-      'gdk_clipboard_read_async',
-      'gdk_clipboard_read_finish',
-      'gdk_clipboard_get_formats',
-      'gdk_content_formats_to_string',
-    ] as const) {
-      expect(typeof gdk.symbols[name]).toBe('function');
-      expect(name in GDK_FFI_SYMBOLS).toBe(true);
-    }
-    const gio = loadGioFFI();
-    for (const name of [
-      'g_input_stream_read_bytes_async',
-      'g_input_stream_read_bytes_finish',
-    ] as const) {
-      expect(typeof gio.symbols[name]).toBe('function');
-      expect(name in GIO_FFI_SYMBOLS).toBe(true);
-    }
-  });
-
   // Each async test carries a 15s bun:test deadline (third arg) on TOP of the 5s
   // awaitWithPump budget + 20m job ceiling — so a regression fails fast at every
   // layer instead of hanging.

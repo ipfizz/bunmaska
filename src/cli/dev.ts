@@ -1,20 +1,16 @@
 /** `bunmaska dev`: runs the app and restarts, rebuilds or reloads it as files change. */
 
 import { resolve } from 'node:path';
-import type { BunmaskaConfig } from '../common/config-schema';
 import { InvalidArgumentError } from '../common/errors';
-import { DEV_RELOAD_COMMAND } from '../main/dev-reload';
 import { type ChangeAction, devClassifier } from './dev-classify';
-
-export type { ChangeAction } from './dev-classify';
-import { DEV_STATE_FILE, watchTree } from './dev-watch';
-
-export { classifyChange, devClassifier } from './dev-classify';
 
 export const DEV_DEFAULT_ENTRY = 'src/main.ts';
 
 /** Default debounce window (ms) collapsing a burst of file changes into one action. */
 export const DEV_DEBOUNCE_MS = 120;
+
+/** The longest a steady trickle of changes (an app writing every frame) can hold an action back. */
+export const DEV_MAX_WAIT_MS = 1000;
 
 const DEV_KILL_GRACE_MS = 3000;
 
@@ -27,10 +23,6 @@ const settlesWithin = (promise: Promise<unknown> | undefined, ms: number): Promi
       resolvePromise(true);
     });
   });
-
-/** The explicit entry, then the config's `entry`, then {@link DEV_DEFAULT_ENTRY}. */
-export const resolveDevEntry = (config: BunmaskaConfig, explicit?: string): string =>
-  explicit ?? config.entry ?? DEV_DEFAULT_ENTRY;
 
 /** Debounce-window precedence: a restart (which rebuilds first) beats a rebuild beats a reload. */
 const ACTION_RANK: Record<Exclude<ChangeAction, 'ignore'>, number> = {
@@ -65,7 +57,7 @@ export type DevDeps = {
   readonly debounceMs?: number;
   /** How long a killed child gets to exit before it is force-killed. */
   readonly killGraceMs?: number;
-  /** Defaults to {@link devClassifier} without a renderer. */
+  /** Defaults to {@link devClassifier} for the entry alone. */
   readonly classify?: (relPath: string) => ChangeAction;
   /** Rebuild the configured renderer; also runs before every restart. A throw is logged. */
   readonly rebuild?: () => void | Promise<void>;
@@ -79,6 +71,7 @@ export class DevSupervisor {
   #child: DevChild;
   readonly #watcher: DevWatcher;
   #pending: unknown;
+  #maxWait: unknown;
   #pendingAction: Exclude<ChangeAction, 'ignore'> | undefined;
   #stopped = false;
   #restarting = false;
@@ -93,7 +86,7 @@ export class DevSupervisor {
     this.#entry = entry;
     this.#deps = deps;
     this.#debounceMs = deps.debounceMs ?? DEV_DEBOUNCE_MS;
-    this.#classify = deps.classify ?? devClassifier(dir, entry);
+    this.#classify = deps.classify ?? devClassifier({ dir, entry });
     this.#child = this.#track(deps.spawn(entry));
     this.#watcher = deps.watch(dir, (relPath) => {
       this.#onChange(relPath);
@@ -118,10 +111,23 @@ export class DevSupervisor {
     this.#pending = this.#deps.timers.set(() => {
       this.#fire();
     }, this.#debounceMs);
+    this.#maxWait ??= this.#deps.timers.set(() => {
+      this.#fire();
+    }, DEV_MAX_WAIT_MS);
+  }
+
+  #clearTimers(): void {
+    for (const handle of [this.#pending, this.#maxWait]) {
+      if (handle !== undefined) {
+        this.#deps.timers.clear(handle);
+      }
+    }
+    this.#pending = undefined;
+    this.#maxWait = undefined;
   }
 
   #fire(): void {
-    this.#pending = undefined;
+    this.#clearTimers();
     if (this.#stopped) {
       return;
     }
@@ -221,76 +227,24 @@ export class DevSupervisor {
       return;
     }
     this.#stopped = true;
-    if (this.#pending !== undefined) {
-      this.#deps.timers.clear(this.#pending);
-      this.#pending = undefined;
-    }
+    this.#clearTimers();
     this.#watcher.close();
     this.#child.kill();
   }
 }
-
-const defaultTimers: DevTimers = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
-export const defaultDevDeps = (
-  cwd: string,
-  log: (message: string) => void,
-  extraEnv: Readonly<Record<string, string>> = {},
-): DevDeps => ({
-  spawn: (entry, opts) => {
-    // BUNMASKA_DEV turns on the app's stdin reload listener; BUNMASKA_DEV_RESTART
-    // shows a respawned window without stealing focus from the editor.
-    const proc = Bun.spawn([process.execPath, 'run', entry], {
-      cwd,
-      env: {
-        ...process.env,
-        ...extraEnv,
-        BUNMASKA_DEV: '1',
-        BUNMASKA_DEV_STATE: resolve(cwd, DEV_STATE_FILE),
-        ...(opts?.restart ? { BUNMASKA_DEV_RESTART: '1' } : {}),
-      },
-      stdin: 'pipe',
-      stdout: 'inherit',
-      stderr: 'inherit',
-    });
-    return {
-      exited: proc.exited,
-      kill: (force) => {
-        proc.kill(force === true ? 'SIGKILL' : undefined);
-      },
-      reload: () => {
-        try {
-          proc.stdin.write(`${DEV_RELOAD_COMMAND}\n`);
-          proc.stdin.flush();
-        } catch {
-          // The child may be mid-exit; a dropped reload is harmless.
-        }
-      },
-    };
-  },
-  watch: (dir, onChange) => watchTree(dir, onChange, log),
-  timers: defaultTimers,
-  log,
-});
 
 /** Supervise `entry` in `targetDir` until `awaitStop` resolves, then tear the supervisor down. */
 export const runDev = async (
   targetDir: string,
   entry: string,
   awaitStop: (stop: () => void) => Promise<void>,
-  deps?: DevDeps,
-  extraEnv: Readonly<Record<string, string>> = {},
+  deps: DevDeps,
 ): Promise<void> => {
   const dir = resolve(targetDir);
   if (entry.trim().length === 0) {
     throw new InvalidArgumentError('bunmaska dev: entry must not be empty');
   }
-  const effectiveDeps =
-    deps ?? defaultDevDeps(dir, (message) => process.stdout.write(`${message}\n`), extraEnv);
-  const supervisor = new DevSupervisor(dir, entry, effectiveDeps);
+  const supervisor = new DevSupervisor(dir, entry, deps);
   try {
     await awaitStop(() => {
       supervisor.stop();

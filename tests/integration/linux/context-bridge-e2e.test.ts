@@ -2,12 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { requireGtkDisplay } from '../../helpers/require-gtk-display';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
  * Phase B proof on real GTK4 + WebKitGTK 6.0: a contextBridge surface exposed in
  * the ISOLATED `BunmaskaPreload` world via the REAL
  * `window.__bunmaska.exposeInMainWorld` is callable from the PAGE world via the
- * cross-world DOM channel (Promise), AND the page cannot reach `__bunmaska`. If the
+ * cross-world DOM channel (synchronously), AND the page cannot reach `__bunmaska`. If the
  * isolated host injection regressed, `exposeInMainWorld` would be undefined and
  * this test would time out — so it exercises the actual injected host.
  *
@@ -17,19 +18,8 @@ import type { NativeWindow } from '../../../src/main/platform/native';
 
 const isLinux = process.platform === 'linux';
 
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
-const pumpUntil = async (predicate: () => boolean, budgetMs: number): Promise<void> => {
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !predicate(); waited += step) {
-    await pump(step);
-  }
-};
-
 describe.skipIf(!isLinux)('Linux contextBridge cross-world proxy', () => {
-  test('page calls window.myApi.add (Promise) and cannot see __bunmaska', async () => {
+  test('page calls window.myApi.add synchronously and cannot see __bunmaska', async () => {
     requireGtkDisplay();
 
     const isolatedPreload = [
@@ -73,9 +63,7 @@ describe.skipIf(!isLinux)('Linux contextBridge cross-world proxy', () => {
       '<!doctype html><html><body><script>' +
       "document.dispatchEvent(new CustomEvent('cb-bunmaska-typeof', { detail: typeof window.__bunmaska }));" +
       'if (window.myApi && typeof window.myApi.add === "function") {' +
-      '  window.myApi.add(20, 22).then(function (r) {' +
-      "    document.dispatchEvent(new CustomEvent('cb-result', { detail: { value: r, version: window.myApi.version } }));" +
-      '  });' +
+      "  document.dispatchEvent(new CustomEvent('cb-result', { detail: { value: window.myApi.add(20, 22), version: window.myApi.version } }));" +
       '}' +
       '</script></body></html>';
     contents.loadHTML(html);

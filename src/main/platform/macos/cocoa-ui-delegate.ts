@@ -1,60 +1,55 @@
-import { CFunction, FFIType, read } from 'bun:ffi';
-import { dlopen } from '../dlopen';
-import { makeOneShotBlock } from './cocoa-block';
+import { FFIType } from 'bun:ffi';
+import type { NativePermissionRequest, NativeWindowOpenRequest } from '../native';
+import { holdReply } from './cocoa-block';
 import { buildAlert, buildOpenPanel } from './cocoa-dialog';
+import { beginSheet, canHoldSheet } from './cocoa-dialog-run';
 import { nsStringToString } from './cocoa-foundation';
-import { msgSendPtrPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
+import { msgSendReturnsI64, msgSendReturnsU8 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
-import { defineObjcClass } from './cocoa-runtime-class';
-import { type Handle, macOSLibraryAccessor, ptrIn } from './objc';
+import { type RoutedObject, routedClass } from './cocoa-runtime-class';
+import { readWindowOpen } from './cocoa-window-open';
+import type { Handle } from './objc';
 
 /**
- * Bridges `WKUIDelegate` to JS (D026): window.open, alert, confirm and `<input type=file>`.
- * `prompt()` stays unimplemented, so WebKit returns null, matching Electron's unsupported prompt.
+ * Bridges `WKUIDelegate` to JS (D026): window.open and window.close, alert, confirm,
+ * `<input type=file>`, the camera/microphone permission and the context menu. `prompt()` stays
+ * unimplemented, so WebKit returns null, matching Electron's unsupported prompt.
  */
 
 const NS_MODAL_RESPONSE_CANCEL = 0n;
 const NS_MODAL_RESPONSE_OK = 1n;
 const NS_ALERT_FIRST_BUTTON_RETURN = 1000n;
 
-const registry = new Map<Handle, (url: string) => void>();
+/** `WKPermissionDecision`: Prompt keeps WebKit's own dialog. */
+const WK_PERMISSION_PROMPT = 0;
+const WK_PERMISSION_GRANT = 1;
+const WK_PERMISSION_DENY = 2;
 
-let delegateClass: Handle | undefined;
+/** `WKMediaCaptureType`: camera, microphone, both. */
+const MEDIA_TYPES: ReadonlyArray<ReadonlyArray<'video' | 'audio'>> = [
+  ['video'],
+  ['audio'],
+  ['video', 'audio'],
+];
 
-const blockRuntime = macOSLibraryAccessor('libSystem blocks', () =>
-  dlopen('/usr/lib/libSystem.B.dylib', {
-    _Block_copy: { args: [FFIType.u64], returns: FFIType.u64 },
-    _Block_release: { args: [FFIType.u64], returns: FFIType.void },
-  }),
-);
-
-/**
- * Copy WebKit's completion block and return a one-shot caller for it. WebKit raises an
- * uncatchable NSException if the block is freed uncalled, so every path must call the reply.
- */
-const holdReply = (
-  block: Handle,
-  argTypes: FFIType[],
-): ((...args: (number | bigint)[]) => void) => {
-  const blocks = blockRuntime().symbols;
-  const held = blocks._Block_copy(block);
-  return (...args) => {
-    // A Block's invoke pointer lives at offset 16 and takes the block itself first (D022b).
-    const invoke = CFunction({
-      ptr: read.u64(ptrIn(held), 16),
-      args: [FFIType.u64, ...argTypes],
-      returns: FFIType.void,
-    });
-    try {
-      invoke(held, ...args);
-    } finally {
-      invoke.close();
-      blocks._Block_release(held);
-    }
-  };
+export type UIDelegateCallbacks = {
+  /** The popup's web view, built from WebKit's `configuration` (it carries the opener), or nil. */
+  readonly onWindowOpen: (
+    request: Omit<NativeWindowOpenRequest, 'createWindow'>,
+    configuration: Handle,
+  ) => Handle;
+  /** The page called `window.close()` and WebKit allowed it (a page opened by script, or one entry). */
+  readonly onClose: () => void;
+  readonly onPermissionRequest: (
+    request: NativePermissionRequest,
+    decide: (granted: boolean | undefined) => void,
+  ) => void;
 };
 
-/** Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. */
+/**
+ * Show `sheet` (+1, consumed) on the web view's window; with no window, `onEnd` gets cancel. A
+ * window that cannot hold a sheet runs it app-modal ({@link canHoldSheet}).
+ */
 const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => void): void => {
   const rt = cocoa();
   const release = (): void => {
@@ -66,48 +61,58 @@ const runSheet = (webView: Handle, sheet: Handle, onEnd: (response: bigint) => v
     onEnd(NS_MODAL_RESPONSE_CANCEL);
     return;
   }
-  const done = makeOneShotBlock(
-    (response) => {
-      onEnd(BigInt(response ?? 0));
-      // AppKit is still inside the sheet's own method here; release on a later tick.
-      setTimeout(release, 0);
-    },
-    [FFIType.i64],
-  );
-  msgSendPtrPtr(
-    sheet,
-    rt.selectors.get('beginSheetModalForWindow:completionHandler:'),
-    window,
-    done,
-  );
+  if (!canHoldSheet(window)) {
+    const response = msgSendReturnsI64(sheet, rt.selectors.get('runModal'));
+    release();
+    onEnd(response);
+    return;
+  }
+  beginSheet(sheet, window, (response) => {
+    onEnd(response);
+    // AppKit is still inside the sheet's own method here; release on a later tick.
+    setTimeout(release, 0);
+  });
 };
 
 const messageAlert = (message: Handle, buttons: string[]): Handle =>
-  buildAlert({ message: nsStringToString(message), detail: '', buttons });
+  buildAlert({
+    message: nsStringToString(message),
+    detail: '',
+    buttons,
+    defaultId: -1,
+    cancelId: buttons.length - 1,
+  });
 
-const ensureDelegateClass = (): Handle => {
-  if (delegateClass !== undefined) {
-    return delegateClass;
-  }
-  delegateClass = defineObjcClass('BunmaskaUIDelegate', 'NSObject', [
+/** A `WKUIDelegate` (pass to `setUIDelegate:`) handing window-open and permissions to `callbacks`. */
+export const createUIDelegate: (callbacks: UIDelegateCallbacks) => RoutedObject =
+  routedClass<UIDelegateCallbacks>('BunmaskaUIDelegate', (callbacksOf) => [
     {
       selector: 'webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:',
       typeEncoding: '@@:@@@@',
       args: ['object', 'object', 'object', 'object'],
       returns: 'object',
-      impl: (self, _cmd, _webView, _config, navigationAction) => {
-        const handler = registry.get(self);
-        if (handler !== undefined) {
-          const rt = cocoa();
-          const request = rt.msgSend(navigationAction, rt.selectors.get('request'));
-          const url = request === 0n ? 0n : rt.msgSend(request, rt.selectors.get('URL'));
-          handler(
-            url === 0n ? '' : nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))),
-          );
-        }
-        // nil: no child web view; the app opens the URL from its handler.
-        return 0n; // ponytail: deny-only, allowing needs a child BrowserWindow
+      impl: (self, _cmd, _webView, configuration, navigationAction, windowFeatures) => {
+        const handler = callbacksOf(self)?.onWindowOpen;
+        // WebKit raises if the view returned was not built from `configuration`.
+        return handler === undefined
+          ? 0n
+          : handler(readWindowOpen(navigationAction, windowFeatures), configuration);
       },
+    },
+    {
+      selector: 'webViewDidClose:',
+      typeEncoding: 'v@:@',
+      args: ['object'],
+      impl: (self) => callbacksOf(self)?.onClose(),
+    },
+    {
+      // Private WKUIDelegate: Electron shows no context menu unless the app builds one, so nil
+      // drops WebKit's own (Reload, Inspect Element); the page's contextmenu event still fires.
+      selector: '_webView:contextMenu:forElement:',
+      typeEncoding: '@@:@@@',
+      args: ['object', 'object', 'object'],
+      returns: 'object',
+      impl: () => 0n,
     },
     {
       selector: 'webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:',
@@ -154,28 +159,41 @@ const ensureDelegateClass = (): Handle => {
         );
       },
     },
-  ]);
-  return delegateClass;
-};
-
-export type UIDelegate = {
-  /** The Objective-C delegate instance to pass to `setUIDelegate:`. */
-  readonly handle: Handle;
-  /** Unregister and release the delegate instance (window teardown). */
-  readonly destroy: () => void;
-};
-
-/** Create a `WKUIDelegate` whose window-open requests call `onWindowOpen(url)`. */
-export const createUIDelegate = (onWindowOpen: (url: string) => void): UIDelegate => {
-  const rt = cocoa();
-  const cls = ensureDelegateClass();
-  const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
-  registry.set(handle, onWindowOpen);
-  return {
-    handle,
-    destroy: () => {
-      registry.delete(handle);
-      rt.msgSend(handle, rt.selectors.get('release'));
+    {
+      // macOS 12+. The capture type is an NSInteger, read through the u64 slot.
+      selector:
+        'webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:',
+      typeEncoding: 'v@:@@@q@?',
+      args: ['object', 'object', 'object', 'object', 'object'],
+      impl: (self, _cmd, _webView, _origin, frame, type, decisionHandler) => {
+        const reply = holdReply(decisionHandler, [FFIType.i64]);
+        const ask = callbacksOf(self)?.onPermissionRequest;
+        if (ask === undefined) {
+          reply(WK_PERMISSION_PROMPT);
+          return;
+        }
+        const rt = cocoa();
+        const request = rt.msgSend(frame, rt.selectors.get('request'));
+        const url = request === 0n ? 0n : rt.msgSend(request, rt.selectors.get('URL'));
+        ask(
+          {
+            permission: 'media',
+            requestingUrl:
+              url === 0n
+                ? ''
+                : nsStringToString(rt.msgSend(url, rt.selectors.get('absoluteString'))),
+            isMainFrame: msgSendReturnsU8(frame, rt.selectors.get('isMainFrame')) === 1,
+            mediaTypes: MEDIA_TYPES[Number(type)] ?? ['video', 'audio'],
+          },
+          (granted) =>
+            reply(
+              granted === undefined
+                ? WK_PERMISSION_PROMPT
+                : granted
+                  ? WK_PERMISSION_GRANT
+                  : WK_PERMISSION_DENY,
+            ),
+        );
+      },
     },
-  };
-};
+  ]);

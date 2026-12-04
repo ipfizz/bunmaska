@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { dlopen, FFIType, type Pointer } from 'bun:ffi';
 import { currentPlatform } from '../../../src/common/platform';
 import { cstr } from '../../../src/main/platform/cstr';
+import { loadGlibFFI } from '../../../src/main/platform/linux/glib-ffi';
+import { readBoolean } from '../../../src/main/platform/linux/gvariant';
 import {
   getCurrentAppMenu,
   getMenuEntry,
@@ -13,6 +16,7 @@ import { loadGMenuFFI, loadGtkMenuFFI } from '../../../src/main/platform/linux/g
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
 import type { NativeWindow } from '../../../src/main/platform/native';
+import { pump } from '../../helpers/pump';
 
 /**
  * Linux-only. The REAL verification of the GTK 4 menu backend against live
@@ -38,38 +42,7 @@ import type { NativeWindow } from '../../../src/main/platform/native';
 const isLinux = currentPlatform() === 'linux';
 const hasDisplay = isLinux && loadGtkFFI().symbols.gtk_init_check() !== 0;
 
-const pump = async (ms: number): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-};
-
 describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
-  test('loadGMenuFFI / loadGtkMenuFFI resolve every menu symbol without throwing', () => {
-    const gio = loadGMenuFFI();
-    for (const name of [
-      'g_menu_new',
-      'g_menu_append',
-      'g_menu_append_submenu',
-      'g_menu_append_section',
-      'g_simple_action_group_new',
-      'g_simple_action_new',
-      'g_simple_action_set_enabled',
-      'g_action_map_add_action',
-      'g_action_group_activate_action',
-    ] as const) {
-      expect(typeof gio.symbols[name]).toBe('function');
-    }
-    const gtk = loadGtkMenuFFI();
-    for (const name of [
-      'gtk_box_new',
-      'gtk_box_append',
-      'gtk_widget_set_vexpand',
-      'gtk_popover_menu_bar_new_from_model',
-      'gtk_widget_insert_action_group',
-    ] as const) {
-      expect(typeof gtk.symbols[name]).toBe('function');
-    }
-  });
-
   test('activate_action fires the JS onClick (real click routing)', () => {
     // Use the REAL bindings (no injection) so the JSCallback path is exercised.
     setBindingsForTesting(undefined);
@@ -80,7 +53,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Fire',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => {
           fired += 1;
         },
@@ -89,7 +61,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Other',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         onClick: () => {
           firedOther += 1;
         },
@@ -117,7 +88,6 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
         label: 'Copy',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
         role: 'copy',
         editingCommand: 'Copy',
       },
@@ -130,6 +100,50 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
     expect(getMenuEntry(copy)).toBeUndefined();
   });
 
+  test("a checkbox click moves the real action's check mark to the item's new state", () => {
+    setBindingsForTesting(undefined);
+    let checked = false;
+    const handle = linuxMenuRealizer.realize([
+      {
+        label: 'Wrap',
+        type: 'checkbox',
+        enabled: true,
+        checked,
+        isChecked: () => checked,
+        onClick: () => {
+          checked = !checked;
+        },
+      },
+    ]);
+    const entry = getMenuEntry(handle);
+    const name = cstr(entry?.actionNames[0] ?? '');
+    const group = Number(entry?.group ?? 0n) as unknown as Pointer;
+    const gio = dlopen('libgio-2.0.so.0', {
+      g_action_group_get_action_state: {
+        args: [FFIType.pointer, FFIType.cstring],
+        returns: FFIType.pointer,
+      },
+    }).symbols;
+    const stateNow = (): boolean | null => {
+      const state = gio.g_action_group_get_action_state(group, name) as Pointer | null;
+      if (state === null) {
+        return null;
+      }
+      const glib = loadGlibFFI().symbols;
+      try {
+        return glib.g_variant_get_type_string(state)?.toString() === 'b'
+          ? readBoolean(state)
+          : null;
+      } finally {
+        glib.g_variant_unref(state);
+      }
+    };
+    expect(stateNow()).toBe(false);
+    loadGMenuFFI().symbols.g_action_group_activate_action(group, name, null);
+    expect(checked).toBe(true);
+    expect(stateNow()).toBe(true);
+  });
+
   test.skipIf(!hasDisplay)(
     'constructs a GtkPopoverMenuBar + box from a model without crashing',
     () => {
@@ -139,13 +153,12 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
           label: 'File',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
             {
               label: 'New',
               type: 'normal',
               enabled: true,
-              keyEquivalent: 'n',
+              accelerator: 'CmdOrCtrl+N',
               onClick: () => undefined,
             },
           ],
@@ -175,13 +188,12 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
           label: 'App',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
             {
               label: 'Quit',
               type: 'normal',
               enabled: true,
-              keyEquivalent: 'q',
+              accelerator: 'CmdOrCtrl+Q',
               onClick: () => undefined,
             },
           ],
@@ -216,9 +228,7 @@ describe.skipIf(!isLinux)('GTK menu backend (Linux)', () => {
       }).not.toThrow();
       await pump(100);
       const bar = (label: string) =>
-        linuxMenuRealizer.realize([
-          { label, type: 'submenu', enabled: true, keyEquivalent: '', submenu: [] },
-        ]);
+        linuxMenuRealizer.realize([{ label, type: 'submenu', enabled: true, submenu: [] }]);
       expect(() => {
         linuxMenuRealizer.setApplicationMenu(bar('First'));
         linuxMenuRealizer.setApplicationMenu(bar('Second'));

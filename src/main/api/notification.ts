@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { makeCancelableEvent } from '../../common/cancelable-event';
 import { service } from '../platform/index';
 import { app } from './app';
 import type { NotificationHandle } from '../platform/services';
@@ -15,7 +16,10 @@ const { get: getBackend, setForTesting } = service('notification');
 /** @internal */
 export const setNotificationBackendForTesting = setForTesting;
 
-/** Emits `show`, and `close` except on macOS, where it never fires. `click` is not delivered. */
+/**
+ * Emits `show`, `click` when the OS reports an activation, `close` except on macOS, and
+ * `failed` with the reason when the OS refuses to show it.
+ */
 export class Notification extends EventEmitter {
   title: string;
   body: string;
@@ -38,19 +42,43 @@ export class Notification extends EventEmitter {
     return getBackend().isSupported();
   }
 
-  /** Dismisses a previously shown copy first, as Electron does. */
+  /**
+   * Dismisses a previously shown copy first, as Electron does. Where nothing can appear (see
+   * {@link isSupported}) it emits `failed`, never `show`.
+   */
   show(): void {
     this.close();
-    const handle = getBackend().present({
-      title: this.title,
-      body: this.body,
-      subtitle: this.subtitle,
-      silent: this.silent,
-      appName: app.getName(),
-    });
+    if (!getBackend().isSupported()) {
+      this.emit(
+        'failed',
+        makeCancelableEvent(),
+        'notifications cannot be shown here (macOS needs an app bundle, Linux needs libnotify)',
+      );
+      return;
+    }
+    let handle: NotificationHandle;
+    try {
+      handle = getBackend().present({
+        title: this.title,
+        body: this.body,
+        subtitle: this.subtitle,
+        silent: this.silent,
+        appName: app.getName(),
+      });
+    } catch (error) {
+      this.emit(
+        'failed',
+        makeCancelableEvent(),
+        error instanceof Error ? error.message : String(error),
+      );
+      return;
+    }
     this.#handle = handle;
     handle.onClosed(() => {
       this.emit('close');
+    });
+    handle.onClick?.(() => {
+      this.emit('click');
     });
     this.emit('show');
   }

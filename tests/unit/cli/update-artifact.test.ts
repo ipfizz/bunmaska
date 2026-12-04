@@ -2,13 +2,18 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { contentHash, parseUpdateManifest } from '../../../src/common/manifest';
+import {
+  contentHash,
+  parseUpdateManifest,
+  serializeUpdateManifest,
+} from '../../../src/common/manifest';
 import { generateSigningKeyPair, verifyArtifact } from '../../../src/common/signature';
 import {
   buildUpdateManifest,
   emitUpdateArtifact,
   type UpdateArtifactSpec,
 } from '../../../src/cli/update-artifact';
+import { settled } from '../../helpers/settled';
 
 // Normalize host path separators so assertions hold on both POSIX and Windows.
 const slash = (s: string): string => s.replaceAll('\\', '/');
@@ -144,16 +149,38 @@ describe('emitUpdateArtifact signing', () => {
 
   test('an unusable signing key fails before any feed file is written', async () => {
     const writes = new Map<string, string>();
-    await expect(
-      emitUpdateArtifact(
-        { ...spec('/out', '/build/My App.app'), signingKeyPem: KEYS.publicKey },
-        {
-          tarZst: async () => undefined,
-          readBytes: () => new Uint8Array([1]),
-          writeText: (path, text) => writes.set(slash(path), text),
-        },
+    expect(
+      await settled(
+        emitUpdateArtifact(
+          { ...spec('/out', '/build/My App.app'), signingKeyPem: KEYS.publicKey },
+          {
+            tarZst: async () => undefined,
+            readBytes: () => new Uint8Array([1]),
+            writeText: (path, text) => writes.set(slash(path), text),
+          },
+        ),
       ),
-    ).rejects.toThrow();
+    ).toThrow();
+    expect([...writes.keys()]).toEqual([]);
+  });
+
+  test("refuses to replace another target's update.json in the same out dir", async () => {
+    const writes = new Map<string, string>();
+    const windowsFeed = serializeUpdateManifest(
+      buildUpdateManifest(
+        { ...spec('/out', '/build/My App'), os: 'windows', arch: 'x64' },
+        new Uint8Array([1]),
+      ),
+    );
+    const deps = {
+      tarZst: async () => undefined,
+      readBytes: () => new Uint8Array([1]),
+      writeText: (path: string, text: string) => writes.set(slash(path), text),
+      readText: (path: string) => (slash(path) === '/out/update.json' ? windowsFeed : undefined),
+    };
+    expect(await settled(emitUpdateArtifact(spec('/out', '/build/My App.app'), deps))).toThrow(
+      /windows-x64 feed/,
+    );
     expect([...writes.keys()]).toEqual([]);
   });
 

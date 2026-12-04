@@ -26,8 +26,9 @@ const fail = (message: string): never => {
   process.exit(1);
 };
 
+// Exact version, as deploy-web.yml pins it: this runs with the R2 publish token.
 const wrangler = (...cmd: string[]): number =>
-  Bun.spawnSync(['bunx', 'wrangler@4', 'r2', 'object', ...cmd, '--remote'], {
+  Bun.spawnSync(['bunx', 'wrangler@4.143.0', 'r2', 'object', ...cmd, '--remote'], {
     stdout: 'inherit',
     stderr: 'inherit',
   }).exitCode;

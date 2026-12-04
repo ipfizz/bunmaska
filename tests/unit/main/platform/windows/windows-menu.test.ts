@@ -21,17 +21,20 @@ describe('menuItemFlags', () => {
   });
 });
 
-/** A user32 stand-in recording command ids appended and menus destroyed. */
+/** A user32 stand-in recording command ids appended (with their flags), menus destroyed and checks. */
 const fakeUser32 = () => {
   let nextHandle = 100n;
   const commandIds: number[] = [];
+  const itemFlags: number[] = [];
   const destroyed: unknown[] = [];
+  const checks: unknown[][] = [];
   const api = {
     CreateMenu: () => nextHandle++,
     CreatePopupMenu: () => nextHandle++,
     AppendMenuW: (_menu: unknown, flags: unknown, id: unknown) => {
       if ((Number(flags) & (MF_POPUP | MF_SEPARATOR)) === 0) {
         commandIds.push(Number(id));
+        itemFlags.push(Number(flags));
       }
       return 1;
     },
@@ -39,15 +42,15 @@ const fakeUser32 = () => {
       destroyed.push(menu);
       return 1;
     },
+    CheckMenuItem: (menu: unknown, id: unknown, check: unknown) => checks.push([menu, id, check]),
   };
-  return { api, commandIds, destroyed };
+  return { api, commandIds, itemFlags, destroyed, checks };
 };
 
 const item = (label: string, onClick?: () => void): NativeMenuItemSpec => ({
   label,
   type: 'normal',
   enabled: true,
-  keyEquivalent: '',
   ...(onClick !== undefined ? { onClick } : {}),
 });
 
@@ -96,6 +99,15 @@ describe('createWindowsMenuRealizer command ids', () => {
   });
 });
 
+describe('createWindowsMenuRealizer visible', () => {
+  test('a hidden item is left out of the menu', () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    realizer.realize([item('Shown'), { ...item('Debug', () => undefined), visible: false }]);
+    expect(fake.commandIds).toHaveLength(1);
+  });
+});
+
 describe('createWindowsMenuRealizer setApplicationMenu', () => {
   test('destroys the realized popup tree it only reads the items from', () => {
     const fake = fakeUser32();
@@ -114,5 +126,54 @@ describe('createWindowsMenuRealizer roles', () => {
     realizer.realize([{ ...item('Minimize'), role: 'minimize', windowAction: 'minimize' }]);
     realizer.dispatchMenuCommand(fake.commandIds.at(-1) ?? 0, window(actions));
     expect(actions).toEqual(['minimize']);
+  });
+
+  test("a role without a window action runs its onClick (Electron's JS action)", () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    let reloads = 0;
+    realizer.realize([{ ...item('Reload', () => (reloads += 1)), role: 'reload' }]);
+    realizer.dispatchMenuCommand(fake.commandIds.at(-1) ?? 0, window());
+    expect(reloads).toBe(1);
+  });
+});
+
+describe('createWindowsMenuRealizer check marks', () => {
+  /** A checkbox whose click flips it in JS, as api/menu.ts does. */
+  const checkbox = () => {
+    const state = { checked: false };
+    const item: NativeMenuItemSpec = {
+      label: 'Word wrap',
+      type: 'checkbox',
+      enabled: true,
+      checked: false,
+      isChecked: () => state.checked,
+      onClick: () => {
+        state.checked = !state.checked;
+      },
+    };
+    return item;
+  };
+
+  test("a menu bar's check mark follows its item after a click", () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    let bar: unknown;
+    const target = { ...window(), setMenuBar: (handle: bigint | null) => (bar = handle) };
+    realizer.registerAppMenuWindow(target);
+    realizer.setApplicationMenu(realizer.realize([checkbox()]));
+    const id = fake.commandIds.at(-1) ?? 0;
+    realizer.dispatchMenuCommand(id, target);
+    expect(fake.checks).toEqual([[bar, id, MF_CHECKED]]);
+  });
+
+  test("a window opened later shows the item's current mark, not the first one", () => {
+    const fake = fakeUser32();
+    const realizer = createWindowsMenuRealizer(() => fake.api);
+    realizer.registerAppMenuWindow(window());
+    realizer.setApplicationMenu(realizer.realize([checkbox()]));
+    realizer.dispatchMenuCommand(fake.commandIds.at(-1) ?? 0, window());
+    realizer.registerAppMenuWindow(window());
+    expect((fake.itemFlags.at(-1) ?? 0) & MF_CHECKED).toBe(MF_CHECKED);
   });
 });

@@ -2,10 +2,11 @@
 export const runTool = async (
   label: string,
   argv: readonly string[],
-  opts: { readonly cwd?: string } = {},
+  opts: { readonly cwd?: string; readonly env?: Record<string, string | undefined> } = {},
 ): Promise<void> => {
   const proc = Bun.spawn([...argv], {
     ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
     stdout: 'pipe',
     stderr: 'pipe',
   });

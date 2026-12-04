@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * Windows + engine only. Proves the WinCairo `session` backend end-to-end:
@@ -18,13 +19,9 @@ const hasEngine = currentPlatform() === 'windows' && resolveWindowsEngineDir() !
 describe.skipIf(!hasEngine)('Windows session.clearStorageData on WinCairo', () => {
   test('clears cookies and caches against the default data store', async () => {
     const fixture = `${import.meta.dir}/fixtures/session-clear-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
-    expect(stdout).toContain('CLEAR_OK');
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('CLEAR_OK');
+    // The engine loaded with no window: exit still ends in the TerminateProcess hook (D043).
+    expect(probe.code, probeOutput(probe)).toBe(0);
   }, 40000);
 });

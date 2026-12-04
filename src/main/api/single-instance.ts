@@ -1,5 +1,15 @@
-// The primary/secondary decision must stay SYNCHRONOUS (Electron's contract, D031): an atomic
-// pidfile naming a live process makes this a secondary. The argv hand-off rides a unix socket.
+// The primary/secondary decision must stay SYNCHRONOUS (Electron's contract, D031): the lock
+// file names the primary, and its unix socket proves it is alive and takes the argv hand-off.
+
+import { createLogger } from '../../common/logger';
+
+const log = createLogger('single-instance');
+
+/** A primary listens right after it takes the lock; a lock this fresh may be one still starting. */
+const STARTUP_GRACE_MS = 2000;
+const WAIT_STEP_MS = 25;
+/** The grace in steps, plus one reclaim and its retry. */
+const MAX_ATTEMPTS = STARTUP_GRACE_MS / WAIT_STEP_MS + 2;
 
 export type SecondInstancePayload = {
   readonly argv: string[];
@@ -16,14 +26,23 @@ export type LockPaths = {
 export type LockBackend = {
   /** Must be ATOMIC; returns `false` when the lock file already exists. */
   tryCreateLock(lockPath: string, pid: number): boolean;
-  /** `undefined` if the lock file is missing or unreadable. */
-  readLockPid(lockPath: string): number | undefined;
+  /** The recorded pid (`undefined` while unwritten) and the lock's age; `undefined` if missing. */
+  readLock(
+    lockPath: string,
+  ): { readonly pid: number | undefined; readonly ageMs: number } | undefined;
   isAlive(pid: number): boolean;
   /** Removes the stale lock file (a stale socket is replaced by `startServer`). */
   clearLock(lockPath: string): void;
   startServer(socketPath: string, onMessage: (json: string) => void): void;
-  /** Fire-and-forget. */
-  notify(socketPath: string, json: string): void;
+  /**
+   * SYNCHRONOUS: whether a listening primary took `json` before this returns, so a secondary
+   * that quits at once loses nothing. `undefined` where this OS has no synchronous client.
+   */
+  handOff(socketPath: string, json: string): boolean | undefined;
+  /** The asynchronous hand-off, where {@link handOff} is `undefined`. */
+  notify(socketPath: string, json: string): Promise<void>;
+  /** Blocks the thread: the wait for a starting primary must stay synchronous. */
+  sleep(ms: number): void;
   /** Stops the server and removes the lock and socket. */
   stop(lockPath: string, socketPath: string): void;
 };
@@ -57,6 +76,7 @@ export class SingleInstanceManager {
   readonly #backend: LockBackend;
   readonly #paths: LockPaths;
   #locked = false;
+  #pendingNotify: Promise<void> | undefined;
 
   constructor(backend: LockBackend, paths: LockPaths) {
     this.#backend = backend;
@@ -68,7 +88,12 @@ export class SingleInstanceManager {
     return this.#locked;
   }
 
-  /** `false` means another live instance holds the lock; `payload` is sent to it asynchronously. */
+  /** The asynchronous hand-off still in flight, where the OS has no synchronous one. */
+  get pendingNotify(): Promise<void> | undefined {
+    return this.#pendingNotify;
+  }
+
+  /** `false` means another live instance holds the lock and has been handed `payload`. */
   request(
     payload: SecondInstancePayload,
     onSecondInstance: (p: SecondInstancePayload) => void,
@@ -76,17 +101,32 @@ export class SingleInstanceManager {
     if (this.#locked) {
       return true;
     }
-    if (this.#acquire(onSecondInstance)) {
-      return true;
+    const json = encodePayload(payload);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      if (this.#acquire(onSecondInstance)) {
+        return true;
+      }
+      // The socket, not the recorded pid, proves the primary alive: a crashed one's pid is reused.
+      const handedOff = this.#backend.handOff(this.#paths.socketPath, json);
+      if (handedOff === true) {
+        return false;
+      }
+      const lock = this.#backend.readLock(this.#paths.lockPath);
+      const holderAlive =
+        lock !== undefined &&
+        lock.pid !== this.#paths.pid &&
+        (lock.pid === undefined || this.#backend.isAlive(lock.pid));
+      if (handedOff === undefined && holderAlive && lock.pid !== undefined) {
+        this.#pendingNotify = this.#backend.notify(this.#paths.socketPath, json);
+        return false;
+      }
+      if (holderAlive && lock.ageMs >= 0 && lock.ageMs < STARTUP_GRACE_MS) {
+        this.#backend.sleep(WAIT_STEP_MS);
+      } else {
+        this.#backend.clearLock(this.#paths.lockPath); // ponytail: races a concurrent reclaim; flock/LockFileEx fixes it
+      }
     }
-    const existing = this.#backend.readLockPid(this.#paths.lockPath);
-    if (existing !== undefined && existing !== this.#paths.pid && this.#backend.isAlive(existing)) {
-      this.#backend.notify(this.#paths.socketPath, encodePayload(payload));
-      return false;
-    }
-    // The recorded primary is gone: reclaim the stale lock and retry once.
-    this.#backend.clearLock(this.#paths.lockPath); // ponytail: races a concurrent reclaim and trusts a reusable pid; flock/LockFileEx fixes both
-    return this.#acquire(onSecondInstance);
+    return false;
   }
 
   /** No-op when the lock is not held. */
@@ -102,13 +142,21 @@ export class SingleInstanceManager {
     if (!this.#backend.tryCreateLock(this.#paths.lockPath, this.#paths.pid)) {
       return false;
     }
-    this.#backend.startServer(this.#paths.socketPath, (json) => {
-      const payload = decodePayload(json);
-      if (payload !== undefined) {
-        onSecondInstance(payload);
-      }
-    });
     this.#locked = true;
+    try {
+      this.#backend.startServer(this.#paths.socketPath, (json) => {
+        const payload = decodePayload(json);
+        if (payload !== undefined) {
+          onSecondInstance(payload);
+        }
+      });
+    } catch (error) {
+      // Still the primary: a later launch finds the lock but no socket, and takes over once it ages.
+      log.warn(
+        'single-instance socket could not listen; later launches cannot reach this one',
+        error,
+      );
+    }
     return true;
   }
 }

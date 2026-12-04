@@ -2,17 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { session } from '../../../src/main/api/session';
 import { loadGtkFFI } from '../../../src/main/platform/linux/gtk-ffi';
 import { createLinuxApplication } from '../../../src/main/platform/linux/linux-backend';
+import { pump, pumpUntil } from '../../helpers/pump';
 
 /**
- * `session.cookies` against the real WebKitGTK default network session. A live
+ * `session.cookies` and `clearStorageData` against the real WebKitGTK default network session. A live
  * app + window boots WebKit's network process; every cookie op has its own 15s
  * deadline and each await pumps the GLib context (hang-proof). Runs only in CI
  * ubuntu under `xvfb-run -a`; inert elsewhere via `describe.skipIf`.
  */
 
 const hasDisplay = process.platform === 'linux' && loadGtkFFI().symbols.gtk_init_check() !== 0;
-
-const pump = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Pump the cooperative loop until `promise` settles (or the budget elapses), then return it. */
 const settleWithPump = async <T>(promise: Promise<T>, budgetMs: number): Promise<T> => {
@@ -22,10 +21,7 @@ const settleWithPump = async <T>(promise: Promise<T>, budgetMs: number): Promise
     .finally(() => {
       done = true;
     });
-  const step = 20;
-  for (let waited = 0; waited < budgetMs && !done; waited += step) {
-    await pump(step);
-  }
+  await pumpUntil(() => done, budgetMs);
   return promise;
 };
 
@@ -72,4 +68,33 @@ describe.skipIf(!hasDisplay)('session.cookies over the real WebKitGTK network se
       app.quit();
     }
   });
+
+  test('clearStorageData removes a cookie the session holds', async () => {
+    const app = createLinuxApplication();
+    app.start();
+    const window = app.createWindow({ width: 320, height: 240, title: 'clear', show: true });
+    const name = `bunmaska_clear_${Date.now()}`;
+    try {
+      await settleWithPump(
+        session.defaultSession.cookies.set({
+          url: 'https://cookies.bunmaska.test/',
+          name,
+          value: 'stale',
+          expirationDate: Date.now() / 1000 + 3600,
+        }),
+        20000,
+      );
+      expect(
+        await settleWithPump(session.defaultSession.cookies.get({ name }), 20000),
+      ).toHaveLength(1);
+      await settleWithPump(session.defaultSession.clearStorageData(), 20000);
+      expect(
+        await settleWithPump(session.defaultSession.cookies.get({ name }), 20000),
+      ).toHaveLength(0);
+    } finally {
+      window.close();
+      await pump(100);
+      app.quit();
+    }
+  }, 60000);
 });

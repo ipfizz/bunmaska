@@ -44,13 +44,23 @@ const KEYSYM_NAMES: ReadonlyMap<string, string> = new Map([
   ['PAGEDOWN', 'Next'],
   ['PLUS', 'plus'],
   ['INSERT', 'Insert'],
+  ['PRINTSCREEN', 'Print'],
+  ['CAPSLOCK', 'Caps_Lock'],
+  ['NUMLOCK', 'Num_Lock'],
+  ['SCROLLLOCK', 'Scroll_Lock'],
   ['NUMDEC', 'KP_Decimal'],
   ['NUMMULT', 'KP_Multiply'],
   ['NUMADD', 'KP_Add'],
   ['NUMDIV', 'KP_Divide'],
   ['NUMSUB', 'KP_Subtract'],
   ...Array.from({ length: 10 }, (_, digit): [string, string] => [`NUM${digit}`, `KP_${digit}`]),
-  // ponytail: no media/volume keys; their XF86Audio* keysyms usually belong to the desktop.
+  ['VOLUMEUP', 'XF86AudioRaiseVolume'],
+  ['VOLUMEDOWN', 'XF86AudioLowerVolume'],
+  ['VOLUMEMUTE', 'XF86AudioMute'],
+  ['MEDIANEXTTRACK', 'XF86AudioNext'],
+  ['MEDIAPREVIOUSTRACK', 'XF86AudioPrev'],
+  ['MEDIASTOP', 'XF86AudioStop'],
+  ['MEDIAPLAYPAUSE', 'XF86AudioPlay'],
 ]);
 
 const isFunctionKey = (key: string): boolean => /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
@@ -87,3 +97,13 @@ export const x11ModifierMask = (parsed: ParsedAccelerator): number => {
   }
   return mask;
 };
+
+/**
+ * `modifiers` plus Shift when `keysym` sits on its key's shifted level (`levels` is the key's
+ * [unshifted, shifted] keysyms): '!' is Shift+1, and an X grab matches modifiers exactly.
+ */
+export const withShiftLevel = (
+  modifiers: number,
+  keysym: number,
+  levels: readonly [number, number],
+): number => (keysym !== levels[0] && keysym === levels[1] ? modifiers | SHIFT_MASK : modifiers);

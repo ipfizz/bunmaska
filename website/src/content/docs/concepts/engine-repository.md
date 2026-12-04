@@ -14,7 +14,7 @@ You almost never think about it. Most apps use your operating system's own WebKi
 
 | Platform | Default engine | Hosted engine |
 | --- | --- | --- |
-| **macOS** | System WKWebView - ships with the OS, nothing to download. | Not needed (and not published). |
+| **macOS** | System WKWebView - ships with the OS, nothing to download. | Not needed (and not published). The experimental [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) is not hosted either: you build it from a Bunmaska checkout. |
 | **Linux** | System WebKitGTK 6 - installed via your package manager. | Optional pin, for exact-version reproducibility (a relocatable Linux engine is on the roadmap). |
 | **Windows** | None - Windows has no system WebKit. | **Required.** Windows always runs a Bunmaska-built WinCairo WebKit, from the feed or embedded in the app. |
 

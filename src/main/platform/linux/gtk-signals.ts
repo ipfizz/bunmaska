@@ -2,7 +2,7 @@ import { CString, JSCallback, type Pointer, read } from 'bun:ffi';
 import { createLogger } from '../../../common/logger';
 import type { NativeNavigationEvent } from '../native';
 import { cstr } from '../cstr';
-import { loadGlibFFI } from './glib-ffi';
+import { loadGlibFFI, readBorrowedString, readGErrorMessage } from './glib-ffi';
 import { G_CONNECT_DEFAULT, loadGObjectFFI } from './gobject-ffi';
 import { loadJscFFI } from './jsc-ffi';
 import {
@@ -11,6 +11,7 @@ import {
   WEBKIT_LOAD_FINISHED,
   WEBKIT_LOAD_STARTED,
 } from './webkitgtk-ffi';
+import { netErrorOf } from '../webkit-net-errors';
 
 const log = createLogger('gtk-signals');
 
@@ -45,6 +46,12 @@ export const CREATE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'ptr' } as 
 export const SCRIPT_MESSAGE_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
 /** `GObject::notify`: `(gobject, pspec, user_data) -> void`. */
 export const NOTIFY_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'void' } as const;
+/** `WebKitWebView::close` (the page's `window.close()`): `(self, user_data) -> void`. */
+export const WEB_VIEW_CLOSE_CB_DEF = { args: ['ptr', 'ptr'], returns: 'void' } as const;
+/** `WebKitWebView::context-menu` (6.0): `(self, WebKitContextMenu*, WebKitHitTestResult*, user_data) -> gboolean`. */
+export const CONTEXT_MENU_CB_DEF = { args: ['ptr', 'ptr', 'ptr', 'ptr'], returns: 'i32' } as const;
+/** `WebKitWebView::print`: `(self, WebKitPrintOperation*, user_data) -> gboolean`. */
+export const PRINT_CB_DEF = { args: ['ptr', 'ptr', 'ptr'], returns: 'i32' } as const;
 
 /**
  * `close-request` returns an INVERTED gboolean: 1 (TRUE) vetoes (GTK's default
@@ -64,6 +71,43 @@ export const makeCloseRequestCallback = (onCloseRequest: () => boolean): JSCallb
     CLOSE_REQUEST_CB_DEF,
   );
 
+/** `WebKitWebView::close`: the owner closes the window; WebKit only asks. */
+export const makeWebViewCloseCallback = (onClose: () => void): JSCallback =>
+  new JSCallback(
+    guarded((_self: Pointer, _userData: Pointer): void => {
+      onClose();
+    }, undefined),
+    WEB_VIEW_CLOSE_CB_DEF,
+  );
+
+/**
+ * `context-menu` handler answering TRUE, which drops WebKitGTK's own menu (Reload, Inspect
+ * Element): Electron shows no context menu unless the app builds one.
+ */
+export const makeNoContextMenuCallback = (): JSCallback =>
+  new JSCallback(
+    guarded((): number => 1, 1),
+    CONTEXT_MENU_CB_DEF,
+  );
+
+let printWarned = false;
+
+/**
+ * `print` handler answering TRUE: WebKit's own print dialog for `window.print()` runs a nested
+ * main loop that holds Bun's only thread until the dialog closes (D020), so the request is dropped.
+ */
+export const makeNoPrintDialogCallback = (): JSCallback =>
+  new JSCallback(
+    guarded((): number => {
+      if (!printWarned) {
+        printWarned = true;
+        log.warn('window.print() is not supported on Linux yet; use webContents.printToPDF()');
+      }
+      return 1;
+    }, 1),
+    PRINT_CB_DEF,
+  );
+
 /** `notify::<prop>` handler; `onNotify` reads the new value through the widget's getter. */
 export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
   new JSCallback(
@@ -73,6 +117,10 @@ export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
     NOTIFY_CB_DEF,
   );
 
+/** A GError domain's name (`WebKitNetworkError`, `g-io-error-quark`, ...). */
+const quarkName = (quark: number): string =>
+  readBorrowedString(loadGlibFFI().symbols.g_quark_to_string(quark));
+
 /**
  * `load-changed` + `load-failed` handlers sharing one failed flag: WebKitGTK always
  * emits `load-changed` FINISHED right after `load-failed`, and that FINISHED must
@@ -80,6 +128,7 @@ export const makeNotifyCallback = (onNotify: () => void): JSCallback =>
  */
 export const makeLoadCallbacks = (
   onNavigation: (event: NativeNavigationEvent) => void,
+  domainOf: (quark: number) => string = quarkName,
 ): { readonly changed: JSCallback; readonly failed: JSCallback } => {
   let failed = false;
   const changed = new JSCallback(
@@ -101,17 +150,18 @@ export const makeLoadCallbacks = (
       (
         _self: Pointer,
         _loadEvent: number,
-        _uri: Pointer,
+        uri: Pointer | null,
         error: Pointer | null,
         _userData: Pointer,
       ): number => {
         failed = true;
         // GError { GQuark domain @0; gint code @4; gchar *message @8 }.
-        const message = error === null ? 0 : read.ptr(error, 8);
         onNavigation({
           type: 'did-fail-load',
-          errorCode: error === null ? -1 : read.i32(error, 4),
-          errorDescription: message === 0 ? '' : new CString(message as Pointer).toString(),
+          errorCode:
+            error === null ? -1 : netErrorOf(domainOf(read.u32(error, 0)), read.i32(error, 4)),
+          errorDescription: error === null ? '' : readGErrorMessage(error),
+          url: readBorrowedString(uri),
         });
         onNavigation({ type: 'did-stop-loading' });
         return 0;
@@ -123,19 +173,14 @@ export const makeLoadCallbacks = (
   return { changed, failed: failedCallback };
 };
 
-/** `window.open` / `target=_blank`: report the URL and return NULL, so no child view is created. */
-export const makeCreateCallback = (onWindowOpen: (url: string) => void): JSCallback => {
+/** `window.open` / `target=_blank`: `onWindowOpen` returns the popup's related view, or NULL. */
+export const makeCreateCallback = (onWindowOpen: (url: string) => Pointer | null): JSCallback => {
   const webkit = loadWebKitGtkFFI();
   return new JSCallback(
     guarded((_webView: Pointer, navigationAction: Pointer, _userData: Pointer): Pointer | null => {
       const request = webkit.symbols.webkit_navigation_action_get_request(navigationAction);
-      if (request !== null) {
-        const uri = webkit.symbols.webkit_uri_request_get_uri(request);
-        if (uri !== null) {
-          onWindowOpen(new CString(uri).toString());
-        }
-      }
-      return null;
+      const uri = request === null ? null : webkit.symbols.webkit_uri_request_get_uri(request);
+      return uri === null ? null : onWindowOpen(new CString(uri).toString());
     }, null),
     CREATE_CB_DEF,
   );

@@ -1,21 +1,26 @@
 // Launch-time engine choice: the OS WebView (default) or a pinned engine from the store.
 
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
-import { type EngineRef, isSystemEngine, parseEngineId } from '../../common/engine-id';
+import { isCompiledEntry } from '../../common/compiled-entry';
+import { classifyPin, type EngineFamily } from '../../common/engine-id';
 import { isBunCli } from '../../common/preload-bundle';
 import { type Arch, currentArch, currentPlatform, type Platform } from '../../common/platform';
+import { linkApp } from '../../common/engine-links';
 import {
+  blinkPinProblem,
   engineDir,
   enginesPath,
   INSTALLATION_COMPLETE,
-  linkApp,
   type StoreEnv,
 } from '../../common/engine-store';
 
 /** The resolved engine decision for the current process. */
 export type EngineResolution = {
   readonly mode: 'system' | 'pinned';
+  /** The pinned engine's family (store pins only); `cef` selects the Blink backend (D048). */
+  readonly family?: EngineFamily;
   /** The pinned engine's `lib/` dir (absolute). Absent in system mode. */
   readonly libDir?: string;
   /** The resolved engine-id (store pins only; absent for an explicit-dir pin/system). */
@@ -24,6 +29,8 @@ export type EngineResolution = {
   readonly root?: string;
   /** Non-fatal warnings to surface on stderr (e.g. a broken pin fell back). */
   readonly warnings: readonly string[];
+  /** Set when launch must fail instead of running another engine (a Blink pin, D048). */
+  readonly refusal?: string;
 };
 
 export type ResolveDeps = {
@@ -36,6 +43,17 @@ export type ResolveDeps = {
   readonly enginesRoot?: string;
   /** The machine the engine must be built for (default: this one). */
   readonly host?: { readonly os: Platform; readonly arch: Arch };
+  /** A compiled app, which honours no engine env var (default: detected from `Bun.main`). */
+  readonly packaged?: boolean;
+};
+
+/** The account's home from the user database, which no environment variable redirects. */
+const accountHome = (): string => {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return homedir();
+  }
 };
 
 /** Where the baked `engine.id` may live, highest priority first. */
@@ -62,9 +80,13 @@ const defaultReadBakedId = (env: StoreEnv): string | null => {
   return null;
 };
 
-/** The engine to load; a bad or foreign pin degrades to `system` with a warning, never a throw. */
+/** The engine to load; a bad or foreign pin degrades to `system` with a warning, a Blink one refuses. */
 export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
-  const env = deps.env ?? process.env;
+  const packaged = deps.packaged ?? isCompiledEntry(Bun.main);
+  // BUNMASKA_* engine vars are dev and test hatches (D041). A shipped app honouring them would
+  // load whatever native library its launcher's environment names, inside the app's signature
+  // and TCC grants, so a compiled app reads only its baked engine.id.
+  const env = packaged ? {} : (deps.env ?? process.env);
   const exists = deps.exists ?? existsSync;
 
   const explicitDir = env['BUNMASKA_WEBKIT_PATH'];
@@ -73,16 +95,19 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
   }
 
   const readBakedId = deps.readBakedId ?? (() => defaultReadBakedId(env));
-  const id = env['BUNMASKA_WEBKIT_ID']?.trim() || readBakedId()?.trim() || 'system';
+  // BUNMASKA_ENGINE_ID is the family-neutral name; BUNMASKA_WEBKIT_ID stays as its alias.
+  const id =
+    env['BUNMASKA_ENGINE_ID']?.trim() ||
+    env['BUNMASKA_WEBKIT_ID']?.trim() ||
+    readBakedId()?.trim() ||
+    'system';
 
-  if (isSystemEngine(id)) {
+  const host = deps.host ?? { os: currentPlatform(), arch: currentArch() };
+  const pin = classifyPin(id, host);
+  if (pin.kind === 'system') {
     return { mode: 'system', warnings: [] };
   }
-
-  let ref: EngineRef;
-  try {
-    ref = parseEngineId(id);
-  } catch {
+  if (pin.kind === 'malformed') {
     return {
       mode: 'system',
       warnings: [
@@ -90,21 +115,23 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
-
-  const host = deps.host ?? { os: currentPlatform(), arch: currentArch() };
-  if (ref.os !== host.os || ref.arch !== host.arch) {
+  const root = deps.enginesRoot ?? enginesPath(packaged ? { HOME: accountHome() } : env);
+  const dir = engineDir(root, id);
+  const installed = pin.kind === 'usable' && exists(join(dir, INSTALLATION_COMPLETE));
+  const refusal = blinkPinProblem(id, pin.ref, host, installed);
+  if (refusal !== undefined) {
+    return { mode: 'system', id, refusal: `bunmaska: ${refusal}.`, warnings: [] };
+  }
+  if (pin.kind === 'foreign') {
     return {
       mode: 'system',
       warnings: [
-        `bunmaska: pinned engine ${id} is built for ${ref.os}-${ref.arch}, not this ` +
+        `bunmaska: pinned engine ${id} is built for ${pin.ref.os}-${pin.ref.arch}, not this ` +
           `${host.os}-${host.arch} machine, so it is not used.`,
       ],
     };
   }
-
-  const root = deps.enginesRoot ?? enginesPath(env);
-  const dir = engineDir(root, id);
-  if (!exists(join(dir, INSTALLATION_COMPLETE))) {
+  if (!installed) {
     return {
       mode: 'system',
       warnings: [
@@ -113,7 +140,14 @@ export const resolveEngineWith = (deps: ResolveDeps = {}): EngineResolution => {
       ],
     };
   }
-  return { mode: 'pinned', libDir: join(dir, 'lib'), id, root, warnings: [] };
+  return {
+    mode: 'pinned',
+    family: pin.ref.engine,
+    libDir: join(dir, 'lib'),
+    id,
+    root,
+    warnings: [],
+  };
 };
 
 const cache: { value: EngineResolution | undefined } = { value: undefined };

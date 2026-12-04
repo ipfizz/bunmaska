@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { InvalidArgumentError } from '../common/errors';
 import { slugifyName } from '../common/manifest';
 import { BUNMASKA_VERSION } from '../common/version';
 import { DEV_STATE_FILE } from './dev-watch';
@@ -7,19 +8,20 @@ import { DEV_STATE_FILE } from './dev-watch';
 /** A scaffold file; `path` is relative to the project root. */
 export type ScaffoldFile = { readonly path: string; readonly contents: string };
 
-export type TemplateVars = { readonly name: string; readonly id: string };
+/** `slug` names the package: Latin letters, digits and hyphens. */
+export type TemplateVars = { readonly name: string; readonly id: string; readonly slug: string };
 
 const packageJson = (vars: TemplateVars): string =>
   `${JSON.stringify(
     {
-      name: slugifyName(vars.name),
+      name: vars.slug,
       version: '0.1.0',
       private: true,
       type: 'module',
       scripts: {
         start: 'bunmaska run src/main.ts',
         dev: 'bunmaska dev',
-        build: 'bunmaska build --out dist',
+        build: 'bunmaska build --out out',
       },
       dependencies: {
         bunmaska: `^${BUNMASKA_VERSION}`,
@@ -63,17 +65,10 @@ export default defineConfig({
 `;
 
 const mainTs = (vars: TemplateVars): string =>
-  `import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+  `import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'bunmaska';
 
 ipcMain.handle('ping', () => 'pong');
-
-// Under \`bunmaska dev\` the assets sit next to this file; a built app ships them
-// beside the executable.
-const assetDir = existsSync(join(import.meta.dir, 'index.html'))
-  ? import.meta.dir
-  : dirname(process.execPath);
 
 const createWindow = (): void => {
   const win = new BrowserWindow({
@@ -81,10 +76,10 @@ const createWindow = (): void => {
     height: 680,
     title: ${JSON.stringify(vars.name)},
     webPreferences: {
-      preload: join(assetDir, 'preload.js'),
+      preload: join(import.meta.dir, 'preload.js'),
     },
   });
-  win.loadFile(join(assetDir, 'index.html'));
+  win.loadFile(join(import.meta.dir, 'index.html'));
 };
 
 app.whenReady().then(createWindow);
@@ -103,9 +98,11 @@ app.on('activate', (_event, hasVisibleWindows) => {
 `;
 
 const preloadJs = (): string =>
-  `// Isolated preload world, browser code only: bunmaska.org/docs/concepts/ipc
+  `// An Electron preload, run before the page in a world of its own: bunmaska.org/docs/concepts/ipc
+const { contextBridge, ipcRenderer } = require('electron');
+
 contextBridge.exposeInMainWorld('api', {
-  ping: () => __bunmaska.invoke('ping'),
+  ping: () => ipcRenderer.invoke('ping'),
 });
 `;
 
@@ -160,6 +157,7 @@ const indexHtml = (vars: TemplateVars): string =>
 
 const gitignore = (): string =>
   `node_modules/
+out/
 dist/
 *.app/
 *.dmg
@@ -167,6 +165,7 @@ dist/
 *.tar.zst
 *.deb
 *.log
+update-signing-key.pem
 ${DEV_STATE_FILE}
 `;
 
@@ -186,7 +185,7 @@ bun run dev      # bunmaska dev: runs src/main.ts and reloads on change
 ## Build a distributable
 
 \`\`\`sh
-bun run build    # into dist/: a .app (macOS), AppDir + .deb (Linux) or .zip (Windows)
+bun run build    # into out/<os>-<arch>/: a .app (macOS), AppDir + .deb (Linux) or .zip (Windows)
 \`\`\`
 
 The app's name, bundle id and entry are declared in \`bunmaska.config.ts\`.
@@ -251,16 +250,44 @@ export type InitResult = {
   readonly written: readonly string[];
 };
 
-/** Scaffolds a project with bundle id `com.example.<slug>`; throws if any target exists. */
+const BUNDLE_ID = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+/**
+ * The package slug and bundle id: from the name, else the folder, else the `--id`'s last part. A
+ * name with no Latin letter or digit would slug to `app` for every such app, so it never does.
+ */
+export const projectIdentity = (
+  name: string,
+  dir: string,
+  id: string | undefined,
+): { readonly slug: string; readonly id: string } => {
+  if (id !== undefined && !BUNDLE_ID.test(id)) {
+    throw new InvalidArgumentError(
+      `bunmaska init: --id must be a reverse-DNS id of letters, digits and hyphens (com.example.notes), got ${JSON.stringify(id)}`,
+    );
+  }
+  const source = [name, basename(dir), id?.split('.').pop() ?? ''].find((part) =>
+    /[a-z0-9]/i.test(part),
+  );
+  if (source === undefined) {
+    throw new InvalidArgumentError(
+      `bunmaska init: "${name}" has no Latin letter or digit to name the package and bundle id ` +
+        `after; pass one: bunmaska init ${name} --id com.example.notes`,
+    );
+  }
+  const slug = slugifyName(source);
+  return { slug, id: id ?? `com.example.${slug}` };
+};
+
+/** Scaffolds a project, by default with bundle id `com.example.<slug>`; throws if any target exists. */
 export const runInit = (
   targetDir: string,
-  explicitName?: string,
+  options: { readonly name?: string; readonly id?: string } = {},
   deps: ScaffoldDeps = defaultDeps,
 ): InitResult => {
   const dir = resolve(targetDir);
-  const name = explicitName?.trim() || deriveProjectName(dir);
-  const id = `com.example.${slugifyName(name)}`;
-  const files = initTemplateFiles({ name, id });
+  const name = options.name?.trim() || deriveProjectName(dir);
+  const files = initTemplateFiles({ name, ...projectIdentity(name, dir, options.id) });
   const written = scaffoldProject(dir, files, deps);
   return { dir, name, written };
 };

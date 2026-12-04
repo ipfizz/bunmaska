@@ -1,35 +1,85 @@
 /** How `bunmaska dev` reacts to a changed path: restart, rebuild, reload or ignore. */
 
-import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import type { BunmaskaRendererConfig } from '../common/config-schema';
-import { isIgnoredPath, pathParts } from './dev-watch';
-
-/** TypeScript is compiled into the main process, so a change there restarts it. */
-const MAIN_SOURCE_EXTENSIONS: ReadonlySet<string> = new Set(['.ts', '.tsx', '.mts', '.cts']);
-
-/** The preload is bundled once, at window construction: a reload re-injects the stale script. */
-const PRELOAD_BASENAME = /^preload\.(?:js|mjs|cjs|ts)$/i;
+import { dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
+import { type BunmaskaConfig, CONFIG_FILE_NAMES, rendererOutDir } from '../common/config-schema';
+import { readDevState } from '../main/dev-window-state';
+import { isPreloadScript, isRuntimeAsset } from './app-assets';
+import { importGraph, localAliases } from './dev-graph';
+import { type IgnoreRule, isIgnoredPath, makeIgnore, pathParts } from './dev-watch';
 
 export type ChangeAction = 'restart' | 'rebuild' | 'reload' | 'ignore';
 
+/** The renderer build's inputs and output, relative to the project root. */
+export type DevRenderer = {
+  readonly entry: string;
+  readonly outDir: string;
+  readonly copy: readonly string[];
+};
+
+/** What the classifier watches for, every path relative to `dir`. */
+export type DevProject = {
+  readonly dir: string;
+  /** The main-process entry. */
+  readonly entry: string;
+  readonly renderer?: DevRenderer;
+  /** Preloads beyond the ones whose path names a preload: the config's and those windows used. */
+  readonly preloads?: () => readonly string[];
+  readonly ignored?: IgnoreRule;
+  readonly log?: (message: string) => void;
+};
+
+export type DevProjectOptions = {
+  readonly log: (message: string) => void;
+  readonly warn?: (message: string) => void;
+  /** The dev state file, where the app's windows record the preloads they bundled. */
+  readonly statePath?: string;
+};
+
+const isOutside = (relPath: string): boolean =>
+  relPath === '..' || relPath.startsWith('../') || isAbsolute(relPath);
+
 /**
- * Classify a root-relative changed path. Under `rendererRoot` (the renderer
- * entry's directory) an edit rebuilds, and the bundle's writes then reload.
+ * The config's dev inputs as the root-relative `/` paths watch events carry. They are watched
+ * even inside an ignored folder (an outDir under `out/`); one outside the project cannot be.
  */
-export const classifyChange = (relPath: string, rendererRoot?: string): ChangeAction => {
-  if (isIgnoredPath(relPath)) {
-    return 'ignore';
-  }
-  const parts = pathParts(relPath);
-  const base = parts[parts.length - 1] ?? '';
-  if (PRELOAD_BASENAME.test(base)) {
-    return 'restart';
-  }
-  if (rendererRoot !== undefined && isWithin(parts, pathParts(rendererRoot))) {
-    return 'rebuild';
-  }
-  return MAIN_SOURCE_EXTENSIONS.has(extname(base).toLowerCase()) ? 'restart' : 'reload';
+export const devProject = (
+  dir: string,
+  config: BunmaskaConfig,
+  entry: string,
+  { log, warn = log, statePath }: DevProjectOptions,
+): DevProject & { readonly ignored: IgnoreRule } => {
+  const toRel = (path: string): string => relative(dir, resolve(dir, path)).split(sep).join('/');
+  const watched: string[] = [];
+  const rel = (label: string, path: string, watchFolder = false): string => {
+    const relPath = toRel(path);
+    if (isOutside(relPath)) {
+      warn(`${label} ${path} is outside the project, so edits to it are not watched`);
+    } else {
+      watched.push(watchFolder ? relPath : posix.dirname(relPath));
+    }
+    return relPath;
+  };
+  const renderer = config.renderer;
+  const configured = (config.preload ?? []).map((path) => rel('preload', path));
+  return {
+    dir,
+    entry: rel('entry', entry),
+    ...(renderer === undefined
+      ? {}
+      : {
+          renderer: {
+            entry: rel('renderer.entry', renderer.entry),
+            outDir: rel('renderer.outDir', rendererOutDir(renderer), true),
+            copy: (renderer.copy ?? []).map((path) => rel('renderer.copy', path, true)),
+          },
+        }),
+    preloads: () => [
+      ...configured,
+      ...(readDevState(statePath).preloads ?? []).map(toRel).filter((p) => !isOutside(p)),
+    ],
+    ignored: makeIgnore(watched),
+    log,
+  };
 };
 
 /** True when `parts` lies strictly under `root` (or is it, with `orSelf`). */
@@ -39,81 +89,52 @@ const isWithin = (parts: readonly string[], root: readonly string[], orSelf = fa
   root.every((part, i) => parts[i] === part);
 
 /**
- * {@link classifyChange} for a project: a `renderer.copy` source rebuilds (its
- * dist copy then reloads, or restarts for a preload), and a module the entry
- * imports restarts wherever it lives.
+ * Restart for a module the entry or a preload imports, rebuild for the renderer's inputs, reload
+ * for a web file. Everything else (a database, a log, TypeScript only another bundler reads, a
+ * build's output) is ignored, so files an app or a tool writes never drive the loop.
  */
-export const devClassifier = (
-  dir: string,
-  entry: string,
-  renderer?: BunmaskaRendererConfig,
-): ((relPath: string) => ChangeAction) => {
-  const rendererRoot = renderer === undefined ? undefined : dirname(renderer.entry);
+export const devClassifier = (project: DevProject): ((relPath: string) => ChangeAction) => {
+  const { dir, renderer } = project;
+  const ignored = project.ignored ?? isIgnoredPath;
+  const isAlias = localAliases(dir);
+  const graphOf = (entries: () => readonly string[]) => importGraph(dir, entries, isAlias, ignored);
+  const main = graphOf(() => [project.entry]);
+  const preloads = graphOf(project.preloads ?? (() => []));
+  const rendererGraph = renderer === undefined ? undefined : graphOf(() => [renderer.entry]);
+  const rendererRoot = renderer === undefined ? [] : pathParts(dirname(renderer.entry));
+  const outDir = renderer === undefined ? [] : pathParts(renderer.outDir);
   const copies = (renderer?.copy ?? []).map(pathParts);
-  let main = mainModules(dir, entry);
   return (relPath) => {
-    const action = classifyChange(relPath, rendererRoot);
-    if (action === 'ignore') {
-      return action;
-    }
     const parts = pathParts(relPath);
-    if (copies.some((source) => isWithin(parts, source, true))) {
-      return 'rebuild';
+    const path = parts.join('/');
+    if (ignored(path)) {
+      return 'ignore';
     }
-    if (main.has(parts.join('/'))) {
-      // The edit may add an import.
-      main = mainModules(dir, entry);
+    if (CONFIG_FILE_NAMES.includes(path)) {
+      project.log?.(`${path} changed; restart bunmaska dev to apply it.`);
+      return 'ignore';
+    }
+    // A window bundles its preload once, at construction: a reload would re-inject the stale one.
+    if (preloads.has(path)) {
       return 'restart';
     }
-    return action;
+    // The renderer build's own writes; an outDir may sit inside the renderer's folder.
+    if (isWithin(parts, outDir)) {
+      return isPreloadScript(path) ? 'restart' : 'reload';
+    }
+    if (main.has(path)) {
+      return 'restart';
+    }
+    if (
+      rendererGraph?.has(path) === true ||
+      isWithin(parts, rendererRoot) ||
+      copies.some((source) => isWithin(parts, source, true))
+    ) {
+      return 'rebuild';
+    }
+    if (isPreloadScript(path)) {
+      return 'restart';
+    }
+    return isRuntimeAsset(path) ? 'reload' : 'ignore';
   };
-};
-
-const SCRIPT_FILE = /\.[cm]?[jt]sx?$/i;
-
-/**
- * Root-relative paths of `entry` and every local module it imports, transitively.
- * Only `./`, `../` and absolute specifiers are followed, so resolving never
- * reaches the package manager.
- */
-const mainModules = (dir: string, entry: string): Set<string> => {
-  const found = new Set<string>();
-  let root: string;
-  try {
-    root = realpathSync(dir);
-  } catch {
-    return found;
-  }
-  const visit = (file: string): void => {
-    const rel = relative(root, file).split(sep).join('/');
-    if (found.has(rel) || rel.startsWith('..') || isAbsolute(rel) || isIgnoredPath(rel)) {
-      return;
-    }
-    found.add(rel);
-    if (!SCRIPT_FILE.test(file)) {
-      return;
-    }
-    let imports: readonly { readonly path: string }[];
-    try {
-      const loader = /x$/i.test(file) ? 'tsx' : 'ts';
-      imports = new Bun.Transpiler({ loader }).scanImports(readFileSync(file, 'utf8'));
-    } catch {
-      return;
-    }
-    for (const { path } of imports) {
-      if (/^\.{0,2}\//.test(path)) {
-        try {
-          visit(Bun.resolveSync(path, dirname(file)));
-        } catch {
-          // A missing local module is not a main module yet.
-        }
-      }
-    }
-  };
-  try {
-    visit(realpathSync(resolve(dir, entry)));
-  } catch {
-    // No entry file: nothing to follow.
-  }
-  return found;
 };

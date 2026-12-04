@@ -1,13 +1,15 @@
+import { bounded } from '../deadline';
 import { makeOneShotBlock } from './cocoa-block';
-import { bounded } from './cocoa-cookies';
 import { nsString } from './cocoa-foundation';
 import { msgSendPtr, msgSendPtr3 } from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import { loadWebKit } from './cocoa-webkit';
 
+const CLEAR_TIMEOUT_MS = 15_000;
+
 /** Remove the default store's website data, bar the in-process memory cache; resolves when done (D022b). */
 export const clearStorageData = (): Promise<void> =>
-  bounded('clearStorageData', (resolve) => {
+  bounded('clearStorageData', CLEAR_TIMEOUT_MS, (resolve) => {
     loadWebKit();
     const rt = cocoa();
     const store = rt.classes.get('WKWebsiteDataStore');

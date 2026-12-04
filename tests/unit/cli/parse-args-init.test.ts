@@ -15,6 +15,16 @@ describe('parseArgs init', () => {
     expect(parseArgs(['init', 'my-app', '.'])).toEqual({ kind: 'init', dir: '.', name: 'my-app' });
   });
 
+  test('init takes a bundle id anywhere in its arguments', () => {
+    expect(parseArgs(['init', '日記', 'diary', '--id', 'com.acme.diary'])).toEqual({
+      kind: 'init',
+      dir: 'diary',
+      name: '日記',
+      id: 'com.acme.diary',
+    });
+    expect(parseArgs(['init', '--id']).kind).toBe('error');
+  });
+
   test('init with extra arguments errors', () => {
     const command = parseArgs(['init', 'a', 'b', 'c']);
     expect(command.kind).toBe('error');

@@ -4,23 +4,40 @@ import {
   installDefaultApplicationMenu,
   Menu,
   MenuItem,
-  type PopupTarget,
+  realizeMenu,
   resetApplicationMenuForTesting,
-  resolvePopupTarget,
-  installQuitHandler,
   setMenuRealizerForTesting,
-  setWindowResolverForTesting,
 } from '../../../../src/main/api/menu';
+import {
+  type PopupTarget,
+  resolvePopupTarget,
+  setWindowResolverForTesting,
+} from '../../../../src/main/api/menu-popup';
+import { type AppHooks, installAppHooks } from '../../../../src/main/api/menu-roles';
 import type { MenuRealizer, NativeMenuItemSpec } from '../../../../src/main/platform/services';
 
 let realized: ReadonlyArray<NativeMenuItemSpec> | undefined;
 let installed = 0;
 let lastInstalledHandle: bigint | null | undefined;
+let quits = 0;
+let abouts = 0;
+let appHooksBefore: AppHooks | undefined;
 
 beforeEach(() => {
   realized = undefined;
   installed = 0;
   lastInstalledHandle = undefined;
+  quits = 0;
+  abouts = 0;
+  appHooksBefore = installAppHooks({
+    quit: () => {
+      quits += 1;
+    },
+    showAboutPanel: () => {
+      abouts += 1;
+    },
+    name: () => 'Notes',
+  });
   const fake: MenuRealizer = {
     realize: (items) => {
       realized = items;
@@ -38,21 +55,77 @@ beforeEach(() => {
 afterEach(() => {
   setMenuRealizerForTesting(undefined);
   resetApplicationMenuForTesting();
+  installAppHooks(appHooksBefore);
 });
 
-describe('the quit role', () => {
-  test('clicking it runs the app quit where the OS has no native quit command', () => {
-    let quits = 0;
-    installQuitHandler(() => {
-      quits += 1;
-    });
+describe('the app roles', () => {
+  test('quit and about run app.quit and showAboutPanel where the OS has no native command', () => {
     Menu.setApplicationMenu(
-      Menu.buildFromTemplate([{ label: 'File', submenu: [{ role: 'quit' }] }]),
+      Menu.buildFromTemplate([{ label: 'File', submenu: [{ role: 'about' }, { role: 'quit' }] }]),
     );
-    const quitItem = realized?.[0]?.submenu?.[0];
-    expect(quitItem?.roleSelector).toBe('terminate:');
-    quitItem?.onClick?.();
-    expect(quits).toBe(1);
+    const [about, quit] = realized?.[0]?.submenu ?? [];
+    expect([about?.role, quit?.role]).toEqual(['about', 'quit']);
+    about?.onClick?.();
+    quit?.onClick?.();
+    expect([abouts, quits]).toEqual([1, 1]);
+  });
+});
+
+describe('the view roles (Electron runs them in JS on every OS)', () => {
+  const focusedPage = (): { calls: string[]; zoom: number } => {
+    const page = {
+      calls: [] as string[],
+      zoom: 1,
+    };
+    const webContents = {
+      reload: () => page.calls.push('reload'),
+      reloadIgnoringCache: () => page.calls.push('reloadIgnoringCache'),
+      toggleDevTools: () => page.calls.push('toggleDevTools'),
+      getZoomLevel: () => page.zoom,
+      setZoomLevel: (level: number) => {
+        page.zoom = level;
+        page.calls.push(`zoom ${level}`);
+      },
+    };
+    setWindowResolverForTesting({
+      focused: () => undefined,
+      mostRecent: () => undefined,
+      resolve: () => undefined,
+      focusedWindow: () => ({ webContents }) as unknown as BrowserWindow,
+    });
+    return page;
+  };
+
+  afterEach(() => setWindowResolverForTesting(undefined));
+
+  test('reload, devtools and the zoom roles act on the focused page', () => {
+    const page = focusedPage();
+    realizeMenu(Menu.buildFromTemplate([{ role: 'viewMenu' }]));
+    const items = (realized?.[0]?.submenu ?? []).filter((spec) => spec.type !== 'separator');
+    for (const item of items.slice(0, -1)) {
+      item.onClick?.();
+    }
+    expect(page.calls).toEqual([
+      'reload',
+      'reloadIgnoringCache',
+      'toggleDevTools',
+      'zoom 0',
+      'zoom 0.5',
+      'zoom 0',
+    ]);
+  });
+
+  test("with no focused window the role runs the item's click instead, as in Electron", () => {
+    setWindowResolverForTesting({
+      focused: () => undefined,
+      mostRecent: () => undefined,
+      resolve: () => undefined,
+      focusedWindow: () => undefined,
+    });
+    let clicked = 0;
+    realizeMenu(Menu.buildFromTemplate([{ role: 'reload', click: () => (clicked += 1) }]));
+    realized?.[0]?.onClick?.();
+    expect(clicked).toBe(1);
   });
 });
 
@@ -86,7 +159,7 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Wrap', type: 'checkbox', checked: true, click: () => undefined },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]).toMatchObject({ label: 'Wrap', type: 'checkbox', checked: true });
     expect(typeof realized?.[0]?.onClick).toBe('function');
   });
@@ -95,7 +168,7 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Left', type: 'radio', checked: false, click: () => undefined },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     expect(realized?.[0]).toMatchObject({ type: 'radio', checked: false });
   });
 
@@ -104,10 +177,20 @@ describe('Menu checkbox/radio items', () => {
     const menu = Menu.buildFromTemplate([
       { label: 'Wrap', type: 'checkbox', checked: true, click: (item) => (seen = item.checked) },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     realized?.[0]?.onClick?.();
     expect(seen).toBe(false);
     expect(menu.items[0]?.checked).toBe(false);
+  });
+
+  test("a realizer reads a radio group's live check marks after a click", () => {
+    const menu = Menu.buildFromTemplate([
+      { label: 'A', type: 'radio', checked: true },
+      { label: 'B', type: 'radio' },
+    ]);
+    realizeMenu(menu);
+    realized?.[1]?.onClick?.();
+    expect(realized?.map((spec) => spec.isChecked?.())).toEqual([false, true]);
   });
 
   test('clicking a radio checks it and clears the rest of its separator-bounded group', () => {
@@ -117,9 +200,23 @@ describe('Menu checkbox/radio items', () => {
       { type: 'separator' },
       { label: 'C', type: 'radio', checked: true },
     ]);
-    menu.realize();
+    realizeMenu(menu);
     realized?.[1]?.onClick?.();
     expect(menu.items.map((i) => i.checked)).toEqual([false, true, false, true]);
+  });
+});
+
+describe('MenuItem visible', () => {
+  test('an item with visible false reaches the realizers marked hidden, never shown as visible', () => {
+    realizeMenu(
+      Menu.buildFromTemplate([
+        { label: 'Shown' },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', visible: false, click: () => undefined },
+        { type: 'separator', visible: false },
+      ]),
+    );
+    expect(realized?.map((spec) => spec.visible)).toEqual([undefined, false, false]);
+    expect(realized?.[1]?.accelerator).toBe('CmdOrCtrl+=');
   });
 });
 
@@ -132,10 +229,34 @@ describe('MenuItem roles', () => {
     expect(copy.type).toBe('normal');
   });
 
-  test('an unsupported Electron role degrades to a plain item instead of throwing', () => {
-    Menu.buildFromTemplate([{ role: 'toggleDevTools' as never }]).realize();
-    expect(realized?.[0]).toMatchObject({ label: 'toggleDevTools', type: 'normal' });
-    expect(realized?.[0]?.roleSelector).toBeUndefined();
+  test('an unknown role gives a plain item with an empty label, as in Electron', () => {
+    realizeMenu(Menu.buildFromTemplate([{ role: 'notARole' as never }]));
+    expect(realized?.[0]).toMatchObject({ label: '', type: 'normal' });
+    expect(realized?.[0]?.role).toBeUndefined();
+  });
+
+  test("Electron's default template gets real items, never raw role names", () => {
+    realizeMenu(
+      Menu.buildFromTemplate([
+        { role: 'appMenu' },
+        { role: 'fileMenu' },
+        { role: 'editMenu' },
+        { role: 'viewMenu' },
+        { role: 'windowMenu' },
+        { role: 'help', submenu: [{ label: 'Learn More' }] },
+      ]),
+    );
+    expect(realized?.map((spec) => spec.label)).toEqual([
+      'Notes',
+      'File',
+      'Edit',
+      'View',
+      'Window',
+      'Help',
+    ]);
+    const labels = (realized ?? []).flatMap((spec) => spec.submenu ?? []).map((s) => s.label);
+    expect(labels.filter((label) => /^[a-z]+[A-Z]/.test(label))).toEqual([]);
+    expect(realized?.[0]?.submenu?.at(-1)?.role).toBe('quit');
   });
 
   test('roles match case-insensitively, as in Electron', () => {
@@ -159,30 +280,17 @@ describe('Menu macro roles', () => {
     const item = new MenuItem({ role: 'editMenu' });
     expect(item.label).toBe('Edit');
     expect(item.type).toBe('submenu');
-    expect(item.role).toBeUndefined();
+    expect(item.role).toBe('editMenu');
     const roles = item.submenu?.items.map((i) => i.role ?? i.type);
-    expect(roles).toEqual([
-      'undo',
-      'redo',
-      'separator',
-      'cut',
-      'copy',
-      'paste',
-      'pasteAndMatchStyle',
-      'delete',
-      'selectAll',
-    ]);
+    expect(roles?.slice(0, 6)).toEqual(['undo', 'redo', 'separator', 'cut', 'copy', 'paste']);
   });
 
-  test('windowMenu expands into minimize/zoom/separator/close', () => {
-    const menu = Menu.buildFromTemplate([{ role: 'windowMenu' }]);
-    const windowItem = menu.items[0];
-    expect(windowItem?.label).toBe('Window');
-    expect(windowItem?.submenu?.items.map((i) => i.role ?? i.type)).toEqual([
+  test('windowMenu keeps its role on the submenu spec, for the macOS Window menu', () => {
+    realizeMenu(Menu.buildFromTemplate([{ role: 'windowMenu' }]));
+    expect(realized?.[0]).toMatchObject({ label: 'Window', type: 'submenu', role: 'windowMenu' });
+    expect(realized?.[0]?.submenu?.slice(0, 2).map((spec) => spec.role)).toEqual([
       'minimize',
       'zoom',
-      'separator',
-      'close',
     ]);
   });
 
@@ -197,34 +305,32 @@ describe('Menu macro roles', () => {
 });
 
 describe('Menu role realization spec', () => {
-  test('a role item realizes with its macOS selector and no onClick', () => {
+  test('a role item realizes with its role and no onClick', () => {
     const menu = Menu.buildFromTemplate([{ role: 'copy' }]);
-    menu.realize();
-    expect(realized?.[0]).toMatchObject({ role: 'copy', roleSelector: 'copy:', label: 'Copy' });
+    realizeMenu(menu);
+    expect(realized?.[0]).toMatchObject({ role: 'copy', label: 'Copy' });
     expect(realized?.[0]?.onClick).toBeUndefined();
   });
 
-  test('a role takes precedence over an explicit click (no onClick synthesized)', () => {
+  test("a role with a click keeps the role's native action in its spec", () => {
     const menu = Menu.buildFromTemplate([{ role: 'paste', click: () => undefined }]);
-    menu.realize();
-    expect(realized?.[0]?.roleSelector).toBe('paste:');
-    expect(realized?.[0]?.onClick).toBeUndefined();
+    realizeMenu(menu);
+    expect(realized?.[0]).toMatchObject({ role: 'paste', editingCommand: 'Paste' });
   });
 
-  test('redo carries a Shift modifier mask, distinct from undo (no collision)', () => {
-    Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]).realize();
-    const shiftBit = 1n << 17n;
-    expect(realized?.[0]?.keyEquivalent).toBe('z'); // undo
-    expect((realized?.[0]?.modifierMask ?? 0n) & shiftBit).toBe(0n);
-    expect(realized?.[1]?.keyEquivalent).toBe('z'); // redo
-    expect((realized?.[1]?.modifierMask ?? 0n) & shiftBit).toBe(shiftBit);
+  test("a role's default accelerator reaches the spec as written", () => {
+    realizeMenu(Menu.buildFromTemplate([{ role: 'undo' }, { role: 'redo' }]));
+    expect(realized?.map((spec) => spec.accelerator)).toEqual([
+      'CommandOrControl+Z',
+      // Electron's redo is Ctrl+Y on Windows.
+      process.platform === 'win32' ? 'Control+Y' : 'Shift+CommandOrControl+Z',
+    ]);
   });
 
-  test('a no-accelerator role (delete) emits an empty key equivalent and no mask', () => {
-    Menu.buildFromTemplate([{ role: 'delete' }]).realize();
-    expect(realized?.[0]?.roleSelector).toBe('delete:');
-    expect(realized?.[0]?.keyEquivalent).toBe('');
-    expect(realized?.[0]?.modifierMask).toBeUndefined();
+  test('a role without an accelerator (delete) carries none', () => {
+    realizeMenu(Menu.buildFromTemplate([{ role: 'delete' }]));
+    expect(realized?.[0]?.role).toBe('delete');
+    expect(realized?.[0]?.accelerator).toBeUndefined();
   });
 });
 
@@ -357,37 +463,11 @@ describe('Menu realization spec', () => {
     expect(Menu.getApplicationMenu()).toBeNull();
   });
 
-  test('maps an accelerator down to its key equivalent', () => {
+  test("carries an item's accelerator to the spec for each OS to parse", () => {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([{ label: 'Quit', accelerator: 'CmdOrCtrl+Q' }]),
     );
-    expect(realized?.[0]?.keyEquivalent).toBe('q');
-  });
-
-  test('maps named keys to AppKit key equivalents (NSEvent.h function-key unicodes)', () => {
-    const cases: Array<[string, string]> = [
-      ['CmdOrCtrl+Plus', '+'],
-      ['F1', ''],
-      ['F11', ''],
-      ['Up', ''],
-      ['Right', ''],
-      ['Delete', ''],
-      ['Backspace', '\b'],
-      ['Escape', '\u001b'],
-      ['PageDown', ''],
-    ];
-    Menu.buildFromTemplate(cases.map(([accelerator]) => ({ label: 'x', accelerator }))).realize();
-    expect(realized?.map((spec) => spec.keyEquivalent)).toEqual(cases.map(([, key]) => key));
-  });
-
-  test('a modifier-less accelerator sends an explicit empty mask, not AppKit Command', () => {
-    Menu.buildFromTemplate([{ label: 'Full Screen', accelerator: 'F11' }]).realize();
-    expect(realized?.[0]?.modifierMask).toBe(0n);
-  });
-
-  test('Super lands on Command in the macOS mask', () => {
-    Menu.buildFromTemplate([{ label: 'x', accelerator: 'Super+K' }]).realize();
-    expect(realized?.[0]?.modifierMask).toBe(1n << 20n);
+    expect(realized?.[0]?.accelerator).toBe('CmdOrCtrl+Q');
   });
 
   test('click receives the item, the focused window and an event, as in Electron', () => {
@@ -421,16 +501,22 @@ describe('Menu realization spec', () => {
 });
 
 describe('installDefaultApplicationMenu', () => {
-  test('installs App, File, Edit and Window menus when the app set none', () => {
-    installDefaultApplicationMenu('Notes');
-    expect(realized?.map((spec) => spec.label)).toEqual(['Notes', 'File', 'Edit', 'Window']);
-    expect(realized?.[0]?.submenu?.at(-1)).toMatchObject({ label: 'Quit Notes', role: 'quit' });
+  test("installs Electron's App, File, Edit, View and Window menus when the app set none", () => {
+    installDefaultApplicationMenu();
+    expect(realized?.map((spec) => spec.label)).toEqual([
+      'Notes',
+      'File',
+      'Edit',
+      'View',
+      'Window',
+    ]);
+    expect(realized?.[0]?.submenu?.at(-1)?.role).toBe('quit');
     expect(Menu.getApplicationMenu()).not.toBeNull();
   });
 
   test('leaves an app-set menu, including null, alone', () => {
     Menu.setApplicationMenu(null);
-    installDefaultApplicationMenu('Notes');
+    installDefaultApplicationMenu();
     expect(installed).toBe(1);
     expect(Menu.getApplicationMenu()).toBeNull();
   });

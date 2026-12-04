@@ -15,7 +15,7 @@ import { webFrame } from 'bunmaska/renderer';
 webFrame.setZoomFactor(2);
 ```
 
-> Note on zoom backing: this renderer-local `webFrame` implements zoom via WebKit's non-standard CSS `zoom` on the document element - a layout-zoom approximation, not the native WKWebView magnification (macOS) or WebKitGTK `zoom_level` (Linux). Bunmaska's main process does expose a native page zoom on the window/`webContents` side, but the renderer `webFrame` here is deliberately renderer-local and does not call into it.
+> Note on zoom backing: this renderer-local `webFrame` implements zoom via WebKit's non-standard CSS `zoom` on the document element - a layout-zoom approximation, not the native page zoom (WKWebView's `pageZoom` on macOS, WebKitGTK's `zoom_level` on Linux). Bunmaska's main process does expose a native page zoom on the window/`webContents` side, but the renderer `webFrame` here is deliberately renderer-local and does not call into it.
 
 ## Methods
 
@@ -105,10 +105,10 @@ webFrame.removeInsertedCSS(key); // calling again does nothing
 
 `executeJavaScript(code: string): Promise<unknown>`
 
-Evaluates `code` in the caller's world via indirect global `eval`, and returns a `Promise` that resolves with the result or rejects if evaluation throws. Called from a preload on macOS or Linux, that is the isolated preload world: the code sees the shared DOM but none of the page's own globals. To run code among the page's globals, use `webContents.executeJavaScript` from the main process.
+Evaluates `code` in the page, as Electron does, and returns a `Promise` that resolves with the result or rejects with the page's error if evaluation throws. The preload asks main, which runs the code with [`webContents.executeJavaScript`](/docs/api/web-contents) and sends the result back, so the code sees the page's own globals and, on macOS and Linux, never the preload's bridge: exposing it through `contextBridge` hands the page nothing it did not already have. (On Windows the preload shares the page's world, so there the code sees the preload's globals too.) Like `webContents.executeJavaScript`, it waits for a load in progress to finish, so a call from the top of a preload resolves once the page has loaded. The result is copied as JSON copies it, so a `Map` arrives as `{}`.
 
 ```ts
-import { webFrame } from 'bunmaska/renderer';
+const { webFrame } = require('electron');
 
 const title = await webFrame.executeJavaScript('document.title');
 console.log(title);
@@ -127,10 +127,10 @@ The following Electron `webFrame` members are intentionally absent from this mod
 - **`setVisualZoomLevelLimits(min, max)`** - no pinch-to-zoom limit control; zoom here is CSS layout-zoom only.
 - **`setSpellCheckProvider`, `isWordMisspelled`, `getWordSuggestions`** - no spellchecker integration.
 - **`insertText(text)`** - no programmatic insertion into the focused element.
-- **`executeJavaScriptInIsolatedWorld` / `setIsolatedWorldInfo`** - script runs in the current world only; there is no separate isolated-world evaluator or world configuration.
-- **`getResourceUsage()` / `clearCache()`** - no access to Blink-style memory caches (there is no Blink here; rendering is WebKit).
+- **`executeJavaScriptInIsolatedWorld` / `setIsolatedWorldInfo`** - script runs in the page's main world only; there is no evaluator for other worlds and no world configuration.
+- **`getResourceUsage()` / `clearCache()`** - no access to the engine's memory caches: these are Blink's, and WebKit exposes no equivalent to the page.
 - **Frame-tree navigation: `getFrameForSelector`, `findFrameByName`, `findFrameByToken`, `findFrameByRoutingId`** - no API for resolving sub-frames.
 - **Properties `top`, `opener`, `parent`, `firstChild`, `nextSibling`, `routingId`, `frameToken`** - the frame hierarchy is not exposed; `webFrame` represents the current frame only, with no links to relatives.
 - **`insertCSS` `cssOrigin` option**, **`executeJavaScript` `userGesture`/`callback` arguments** - the implemented methods exist but with the trimmed signatures noted above.
 
-Native-backed page zoom (WKWebView magnification on macOS / WebKitGTK `zoom_level` on Linux) does exist in Bunmaska's main process, but this renderer `webFrame` does not route through it; a native-backed renderer zoom is a possible future enhancement.
+Native-backed page zoom (WKWebView's `pageZoom` on macOS, WebKitGTK's `zoom_level` on Linux, WinCairo's own on Windows) does exist in Bunmaska's main process, but this renderer `webFrame` does not route through it; a native-backed renderer zoom is a possible future enhancement.

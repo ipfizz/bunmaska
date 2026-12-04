@@ -1,15 +1,12 @@
 import { BunmaskaError } from '../../common/errors';
-import {
-  CHANNEL_GLOBAL_KEY,
-  type CustomEventCtor,
-  type EventScope,
-  installCrossWorldHost,
-} from './cross-world-bridge';
+import { CHANNEL_GLOBAL_KEY, type ExposeFn } from './cross-world-bridge';
+import { type CustomEventCtor, type EventScope, installCrossWorldHost } from './cross-world-host';
 
 // The security contract is the LIMITATIONS block in cross-world-bridge.ts.
 
 export type ContextBridge = {
-  exposeInMainWorld(key: string, api: Record<string, unknown>): void;
+  /** Copy `api` (any value) onto the page's `window[apiKey]`, frozen, its functions proxied. */
+  exposeInMainWorld(apiKey: string, api: unknown): void;
 };
 
 export type ContextBridgeTransport = {
@@ -19,8 +16,6 @@ export type ContextBridgeTransport = {
   readonly scope: EventScope;
   readonly CustomEventImpl: CustomEventCtor;
 };
-
-type ExposeFn = (key: string, api: Record<string, unknown>) => void;
 
 /** The backend-injected host; sharing it keeps one key registry per world. */
 const injectedExpose = (): ExposeFn | undefined => {

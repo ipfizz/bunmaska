@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DEV_STATE_FILE } from '../../../src/cli/dev-watch';
+import { createPreloadBundler } from '../../../src/common/preload-bundle';
 import {
   deriveProjectName,
   initTemplateFiles,
+  projectIdentity,
   runInit,
   type ScaffoldDeps,
   type ScaffoldFile,
@@ -43,7 +45,7 @@ const memoryDeps = (): { deps: ScaffoldDeps; files: Map<string, string> } => {
 };
 
 describe('initTemplateFiles', () => {
-  const files = initTemplateFiles({ name: 'My App', id: 'com.example.my-app' });
+  const files = initTemplateFiles({ name: 'My App', id: 'com.example.my-app', slug: 'my-app' });
   const byPath = new Map(files.map((f) => [f.path, f.contents]));
 
   test('package.json is valid JSON with a slugged name and bunmaska dep', () => {
@@ -75,6 +77,12 @@ describe('initTemplateFiles', () => {
 
   test('gitignore covers the dev window-state scratch file', () => {
     expect((byPath.get('.gitignore') ?? '').split('\n')).toContain(DEV_STATE_FILE);
+  });
+
+  test('gitignore keeps the update-signing private key out of git, but not the public key', () => {
+    const lines = (byPath.get('.gitignore') ?? '').split('\n');
+    expect(lines).toContain('update-signing-key.pem');
+    expect(lines).not.toContain('*.pem');
   });
 });
 
@@ -127,7 +135,7 @@ describe('runInit with an explicit name', () => {
         }
       },
     };
-    const result = runInit('/tmp/some-dir', 'my-app', deps);
+    const result = runInit('/tmp/some-dir', { name: 'my-app' }, deps);
     expect(result.name).toBe('my-app');
     expect(written.length).toBeGreaterThan(0);
   });
@@ -135,10 +143,28 @@ describe('runInit with an explicit name', () => {
 
 describe('index.html', () => {
   test('escapes the app name as HTML text', () => {
-    const files = initTemplateFiles({ name: 'R&D <Tools>', id: 'com.example.rd' });
+    const files = initTemplateFiles({ name: 'R&D <Tools>', id: 'com.example.rd', slug: 'rd' });
     const html = files.find((f) => f.path === 'src/index.html')?.contents ?? '';
     expect(html).toContain('<title>R&amp;D &lt;Tools&gt;</title>');
     expect(html).toContain('<h1>R&amp;D &lt;Tools&gt;</h1>');
+  });
+});
+
+describe('projectIdentity', () => {
+  test('a name with no Latin letter takes the folder, then the --id, never a shared "app"', () => {
+    expect(projectIdentity('日記', '/work/diary', undefined)).toEqual({
+      slug: 'diary',
+      id: 'com.example.diary',
+    });
+    expect(projectIdentity('日記', '/work/日記', 'com.acme.notes')).toEqual({
+      slug: 'notes',
+      id: 'com.acme.notes',
+    });
+    expect(() => projectIdentity('日記', '/work/日記', undefined)).toThrow(/--id/);
+  });
+
+  test('refuses an --id a bundle cannot carry', () => {
+    expect(() => projectIdentity('Notes', '/work/notes', 'notes app')).toThrow(/reverse-DNS/);
   });
 });
 
@@ -205,6 +231,19 @@ describe('scaffolded main.ts', () => {
     expect(calls.windows).toHaveLength(1);
     app.emit('activate', {}, false);
     expect(calls.windows).toHaveLength(2);
+  });
+});
+
+describe('scaffolded preload', () => {
+  test('is an Electron preload that bundles against bunmaska, never the internal bridge', () => {
+    const dir = join(makeTmpDir(), 'demo-app');
+    runInit(dir);
+    const preload = join(dir, 'src', 'preload.js');
+    expect(readFileSync(preload, 'utf8')).not.toContain('__bunmaska');
+    const renderer = resolve(import.meta.dir, '../../../src/renderer/index.ts');
+    const bundle = createPreloadBundler(renderer).bundle(preload);
+    expect(bundle).toContain('exposeInMainWorld');
+    expect(bundle).toContain('"ping"');
   });
 });
 

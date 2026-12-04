@@ -6,7 +6,7 @@ order: 2
 
 Create and control top-level application windows. `BrowserWindow` is Bunmaska's drop-in equivalent of Electron's class of the same name: it extends Node's `EventEmitter`, owns a `WebContents` for all page-related operations, and is backed by `NSWindow` on macOS, a GTK4 `GtkWindow` on Linux, and a Win32 `HWND` on Windows.
 
-Like Electron, you cannot use this module until the `app` `ready` event has fired.
+Like Electron, create windows once the `app` `ready` event has fired. (Bunmaska starts the platform on demand if you create one earlier, where Electron throws.)
 
 ```ts
 // In the main process.
@@ -24,28 +24,31 @@ app.whenReady().then(() => {
 
 ### `new BrowserWindow([options])`
 
-Creates a new window. All options are optional; unspecified options fall back to Bunmaska's defaults (`800x600`, title `"Bunmaska"`, shown immediately, resizable). On macOS a new window opens centered, as in Electron.
+Creates a new window. All options are optional; unspecified options fall back to Electron's defaults (`800x600`, titled with the app's name, shown immediately, resizable). On macOS and Windows a new window opens centered, as in Electron; Linux leaves placement to the desktop.
 
 The supported `options` are a deliberately small subset of Electron's `BrowserWindowConstructorOptions`:
 
-- `width` number - content width in pixels. Default `800`.
-- `height` number - content height in pixels. Default `600`.
-- `title` string - initial window title. Default `"Bunmaska"`.
+- `width` number - the window's outer width in pixels, frame included, as in Electron. Default `800`.
+- `height` number - the window's outer height in pixels, title bar included. Default `600`.
+- `useContentSize` boolean - _macOS:_ `width` and `height` size the web page instead of the window, as in Electron. A frameless window's page is the whole window either way. Linux always sizes the content area (GTK4 does not report the frame), and Windows always sizes the outer window. Default `false`.
+- `title` string - initial window title. Default: the app's name (`app.getName()`), as in Electron. A page's `<title>` replaces it, see [`page-title-updated`](#event-page-title-updated).
 - `show` boolean - show the window immediately on creation. Default `true`.
 - `resizable` boolean - whether the user can resize the window. Default `true`.
 - `frame` boolean - draw the OS frame/title bar. `false` opens a frameless window.
 - `fullscreen` boolean - open in fullscreen. Default `false`.
-- `webPreferences` object - per-window renderer preferences. The only supported key is `preload`: a path (resolved against the working directory) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read synchronously at construction; an unreadable path throws `InvalidArgumentError`. A preload that uses `import`/`export` is bundled for you when the app runs under Bun (`bunmaska dev`, `bunmaska run`, plain `bun`). A compiled app cannot bundle at runtime, so `bunmaska build` pre-bundles a `preload.js` / `.mjs` / `.cjs` that sits beside your entry file; any other module-syntax preload makes the constructor throw `InvalidArgumentError` in a compiled app. A `.ts` preload never ships in a build, so name it `preload.js`.
+- `autoHideMenuBar` boolean - _Linux, Windows:_ start with the menu bar hidden. Unlike Electron, pressing Alt does not bring it back. Default `false`.
+- `x`, `y` number - the window's top-left corner, applied only when both are given (Linux ignores them, as it does `setPosition`).
+- `center` boolean - center the window, when `x` and `y` are not given. macOS and Windows windows open centered anyway.
+- `minWidth`, `minHeight` number - as `setMinimumSize`.
+- `alwaysOnTop` boolean - as `setAlwaysOnTop(true)`.
+- `opacity` number - as `setOpacity`.
+- `webPreferences.partition` string - only `''`, the default session. Bunmaska has one session, so a named partition throws a `BunmaskaError` (`ERR_NOT_SUPPORTED`) rather than quietly sharing its cookies and storage.
+- `webPreferences.devTools` boolean - `false` keeps the inspector shut: `webContents.openDevTools()` does nothing, as in Electron. Default `true`.
+- `webPreferences` object - per-window renderer preferences. The other supported key is `preload`: a path (a relative one resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath)) to a script run before the page's own scripts, in the top frame only - in an isolated world on macOS and Linux (Electron's `contextIsolation: true`), in the page world on Windows (see [contextBridge](/docs/api/context-bridge)). It is read and bundled synchronously at construction, so an Electron preload runs unchanged: `require('electron')`, `import`, TypeScript and Electron's sandboxed `process` all work. As in Electron, a preload that cannot be read or bundled, or that throws as it runs, is logged on main's stderr as `Unable to load preload script <path>: ...` and the window opens without it. `bunmaska build` pre-bundles the preload for a packaged app; see [Building](/docs/building#what-ships-with-the-executable) for which files it finds.
 
 ```ts
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { BrowserWindow } from 'bunmaska';
-
-// The scaffold's pattern: assets sit next to this file in dev and next to the executable when built.
-const assetDir = existsSync(join(import.meta.dir, 'index.html'))
-  ? import.meta.dir
-  : dirname(process.execPath);
 
 const win = new BrowserWindow({
   width: 1024,
@@ -53,12 +56,13 @@ const win = new BrowserWindow({
   title: 'My App',
   frame: false,
   webPreferences: {
-    preload: join(assetDir, 'preload.js'),
+    // Electron's idiom (`__dirname` works too): the same path in dev and in a packaged app.
+    preload: join(import.meta.dir, 'preload.js'),
   },
 });
 ```
 
-There is no `BrowserWindowConstructorOptions` mega-bag here - if an option isn't in the list above, it isn't wired yet. See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
+The rest of Electron's `BrowserWindowConstructorOptions` (exported under that name too) type-checks, so Electron code compiles, but Bunmaska ignores it: `icon`, `backgroundColor`, `transparent`, `titleBarStyle`, `parent`, `modal` and the like, and every `webPreferences` key except `preload`, `devTools`, `partition` and `sandbox` (which only the [Blink engine](/docs/concepts/engine#the-blink-engine-experimental) reads: `sandbox: false` lets a Blink window load remote pages). Two of those would change what the page can reach, so they log a warning instead of passing silently: `nodeIntegration: true` (pages never get Node) and, on macOS and Linux, `contextIsolation: false` (the preload stays isolated, so expose its API with `contextBridge`). See [Not in Bunmaska (yet)](#not-in-bunmaska-yet).
 
 ## Methods
 
@@ -66,20 +70,20 @@ Objects created with `new BrowserWindow` have the following instance methods.
 
 ### `win.loadURL(url)`
 
-`loadURL(url: string): void`
+`loadURL(url: string): Promise<void>`
 
-Navigates the window's web contents to a URL (remote `http(s)://` or local `file://`). Delegates to `webContents.loadURL`. Unlike Electron, this returns `void`, not a `Promise` - await navigation via `webContents` events if you need to.
+Navigates the window's web contents to a URL (remote `http(s)://` or local `file://`). Same as [`webContents.loadURL`](/docs/api/web-contents#contentsloadurlurl): the promise resolves when the page has finished loading and rejects if it fails to load.
 
 ```ts
 const win = new BrowserWindow();
-win.loadURL('https://example.com');
+await win.loadURL('https://example.com');
 ```
 
 ### `win.loadFile(filePath[, options])`
 
-`loadFile(filePath: string, options?: LoadFileOptions): void`
+`loadFile(filePath: string, options?: LoadFileOptions): Promise<void>`
 
-Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so relative paths resolve against the current working directory and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns `void`.
+Loads a local HTML file into the window's web contents. Delegates to `webContents.loadFile` (same behavior and options), so a relative path resolves against [`app.getAppPath()`](/docs/api/app#appgetapppath), as in Electron, and the resolved path is percent-encoded before becoming a `file://` URL - spaces, `#`, or `?` in the file name load correctly. Put a route fragment in `options.hash`, not inside `filePath`. Returns the same promise as `loadURL`.
 
 The optional `options` mirror Electron:
 
@@ -109,7 +113,7 @@ win.setTitle('Editing - untitled.txt');
 
 `getTitle(): string`
 
-Returns the current title of the native window. (As in Electron, this can differ from the page's `document.title`.)
+Returns the current title of the native window. As in Electron, the window takes the page's title as it changes, unless a [`page-title-updated`](#event-page-title-updated) listener prevents it, and `setTitle` sets it until the page's title next changes.
 
 ```ts
 console.log(win.getTitle());
@@ -199,7 +203,7 @@ if (!win.isResizable()) { /* ... */ }
 
 `setMinimumSize(width: number, height: number): void`
 
-Constrains the window's minimum content size, on all three platforms (Windows enforces it through `WM_GETMINMAXINFO`).
+Constrains the window's minimum size, frame included, as in Electron (Windows enforces it through `WM_GETMINMAXINFO`). _Linux_ constrains the content size.
 
 ```ts
 win.setMinimumSize(400, 300);
@@ -386,11 +390,31 @@ Sets whether the window floats above other windows. Works on macOS (`-[NSWindow 
 win.setAlwaysOnTop(true); // honored on macOS and Windows, no-op on Linux
 ```
 
+### `win.removeMenu()` _Linux, Windows_
+
+Removes this window's menu bar. Each Linux and Windows window shows a copy of the [application menu](/docs/api/menu#menusetapplicationmenumenu); after `removeMenu` this one stops showing it. On macOS the menu bar belongs to the app, so this does nothing, as in Electron.
+
+### `win.setMenu(menu)` _Linux, Windows_
+
+* `menu` Menu | null
+
+`setMenu(null)` is `removeMenu()`. Bunmaska has no per-window menus, so passing a menu shows the application menu again (with a one-time warning); set the bar's contents with `Menu.setApplicationMenu`. Does nothing on macOS.
+
+### `win.setMenuBarVisibility(visible)` _Linux, Windows_
+
+Shows or hides this window's menu bar. `win.isMenuBarVisible()` reports whether it shows.
+
+### `win.setAutoHideMenuBar(hide)` _Linux, Windows_
+
+While `hide` is `true` the menu bar stays hidden. Unlike Electron, Alt does not reveal it. `win.isMenuBarAutoHide()` reads it back.
+
 ### `win.close()`
 
 `close(): void`
 
 Tries to close the window, routing through the same path as the user clicking the title-bar close button. A `close` listener may veto it via `event.preventDefault()`. If not vetoed, the `closed` event fires and the window is destroyed.
+
+The page's own `window.close()` closes its window the same way, so a `close` listener can veto it too (Electron closes without asking). WebKit allows it for a page opened by script or one with a single history entry. On Windows this is unverified.
 
 ```ts
 win.on('close', (e) => {
@@ -413,7 +437,7 @@ win.destroy();
 
 `isDestroyed(): boolean`
 
-Returns whether the window has been closed/destroyed. Once it is `true`, every other method on the window and on its `webContents` throws `TypeError: Object has been destroyed`, as in Electron - so drop your reference on `closed`.
+Returns whether the window has been closed/destroyed. Once it is `true`, the methods that reach the native window or page throw `TypeError: Object has been destroyed`, as in Electron, and the `webContents` methods that return a Promise reject with it. A few getters that only read stored state (`isResizable()`, `getOpacity()`, `webContents.getZoomFactor()` and the like) keep answering. Drop your reference on `closed`.
 
 ```ts
 if (!win.isDestroyed()) win.focus();
@@ -508,7 +532,7 @@ win.on('focus', () => console.log('focused'));
 
 ### Event: 'blur'
 
-Emitted when the window loses focus. (Also drives `app`'s `browser-window-blur`.)
+Emitted when the window loses focus. (Also drives `app`'s `browser-window-blur`.) As in Electron, a sheet, a dialog or a menu opened over the window does not blur it on macOS: focus follows the main window, not the key window, so `isFocused()` can be `false` while a dialog is up without a `blur`.
 
 ```ts
 win.on('blur', () => console.log('blurred'));
@@ -540,20 +564,35 @@ Emitted when the window leaves a maximized state. Fires on all three platforms.
 
 ### Event: 'minimize'
 
-Emitted when the window is minimized. Never fires on Linux: Bunmaska does not observe the minimized state there yet (X11 reports it through `GdkToplevel`'s state, Wayland does not report it at all), so `isMinimized()` only tracks what you called.
+Emitted when the window is minimized: by `win.minimize()` on every OS, and when the user minimizes it everywhere except under Wayland, which never tells an app (on Linux it needs X11 and GTK 4.12 or later). Under Wayland `isMinimized()` follows your own calls.
 
 ### Event: 'restore'
 
-Emitted when the window is restored from a minimized state. Never fires on Linux, for the same reason as `minimize`.
+Emitted when the window is restored from a minimized state, with the same Linux limits as `minimize`. Under Wayland a window the user brings back emits `restore` when it gets focus.
 
 ### Event: 'ready-to-show'
 
-Emitted when the page has been rendered (while not yet shown) and the window can be displayed without a visual flash. Fires once, at the first `did-finish-load`, on all three platforms. The standard pattern is to construct with `show: false` and show on this event.
+Emitted when the page can be displayed without a visual flash, once. A hidden WebKit page is never painted, so Bunmaska fires it when the first page's document is ready (`dom-ready`), without waiting for slow images or scripts; a first load that fails fires it too, so a hidden window still appears. The standard pattern is to construct with `show: false` and show on this event.
 
 ```ts
 const win = new BrowserWindow({ show: false });
 win.once('ready-to-show', () => win.show());
 win.loadURL('https://example.com');
+```
+
+### Event: 'page-title-updated'
+
+Returns:
+
+* `event` Event
+* `title` string
+* `explicitSet` boolean - always `true`.
+
+Emitted when the page's `<title>` or `document.title` changes; the window then takes the title. Calling `event.preventDefault()` keeps the window's own title. A page without a title leaves the window's title as it was.
+
+```ts
+const win = new BrowserWindow({ title: 'Notes' });
+win.on('page-title-updated', (event) => event.preventDefault()); // always "Notes"
 ```
 
 ## Properties
@@ -586,12 +625,12 @@ Bunmaska implements the window-management core but omits large swaths of Electro
 - **`setContentSize` / `getContentSize` / `getMaximumSize` / `setMaximumSize`** - only the minimum-size pair and `setSize` are wired.
 - **`setMovable` / `setMinimizable` / `setMaximizable` / `setClosable` / `setFocusable`** and their getters - the constraint setters beyond `setResizable` are absent.
 - **`setBackgroundColor` / `getBackgroundColor`, `setHasShadow` / `hasShadow`, `setVibrancy`** - no appearance/material APIs.
-- **`setIcon`, `setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`, `setMenu` / `removeMenu`** - taskbar/dock/menu-bar and kiosk controls are not implemented.
+- **`setProgressBar`, `flashFrame`, `setSkipTaskbar`, `setKiosk` / `isKiosk`** - taskbar/dock and kiosk controls are not implemented, and neither are per-window menus: `setMenu` with a menu shows the application menu. `setIcon` is accepted and does nothing (a window shows the packaged app's icon); the first call logs a warning.
 - **`capturePage`, `getNativeWindowHandle`, `getMediaSourceId`, `moveTop` / `moveAbove`, `setAspectRatio`** - missing.
-- **Parent/child & modal windows** - no `parent`/`modal` constructor options, and no `setParentWindow` / `getParentWindow` / `getChildWindows`. Child and modal windows don't exist yet.
+- **Parent/child & modal windows** - no `parent`/`modal` constructor options, and no `setParentWindow` / `getParentWindow` / `getChildWindows`. The one window tied to another is a `window.open` popup, which closes with its opener (see [`setWindowOpenHandler`](/docs/api/web-contents#contentssetwindowopenhandlerhandler)).
 - **macOS tabbing, Touch Bar, simple-fullscreen, represented file, traffic-light positioning, content protection** - none of the macOS-only flair (`setSimpleFullScreen`, `addTabbedWindow`, `setTouchBar`, `setRepresentedFilename`, `setWindowButtonVisibility`, `setContentProtection`, …) is wired.
 - **`BrowserWindow.fromBrowserView`** and the other `BrowserView` statics - there is no `BrowserView`.
-- **Events** - `page-title-updated`, `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
-- **Constructor options** - beyond the seven documented keys (plus `webPreferences.preload`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `alwaysOnTop`, `parent`, `modal`, `minWidth`/`minHeight`, `titleBarStyle`, the full `webPreferences` bag) is ignored.
+- **Events** - `enter-full-screen` / `leave-full-screen`, `moved` (the throttled variant; plain `move` is emitted on macOS and Windows), `will-resize` / `resized`, `always-on-top-changed`, and the various platform-specific gesture events (`swipe`, `rotate-gesture`, `app-command`, …) are not emitted. The implemented set is the lifecycle list above.
+- **Constructor options** - beyond the documented keys (plus `webPreferences.preload`, `devTools`, `partition` and `sandbox`), the rest of `BrowserWindowConstructorOptions` (e.g. `backgroundColor`, `transparent`, `parent`, `modal`, `titleBarStyle`, the rest of the `webPreferences` bag) type-checks but is ignored. Preloads always run isolated on macOS and Linux, whatever `contextIsolation` says.
 
 If you need one of these, it's genuinely not there - not hidden behind a flag.

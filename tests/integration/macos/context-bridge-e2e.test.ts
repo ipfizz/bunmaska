@@ -1,112 +1,119 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
-import { decodeEnvelope } from '../../../src/main/ipc/ipc-protocol';
-import { createMacOSApplication } from '../../../src/main/platform/macos/cocoa-backend';
-import type { NativeApplication, NativeWebContents } from '../../../src/main/platform/native';
+import type { NativeWebContents } from '../../../src/main/platform/native';
+import { pump, withDeadline } from '../../helpers/pump';
+import { type NativeAppFixture, startNativeApp } from '../../helpers/native-app-fixture';
 
 /**
- * Phase B proof on a real WKWebView: a contextBridge surface exposed in the
- * ISOLATED world via the REAL `window.__bunmaska.exposeInMainWorld` is callable
- * from the PAGE world via the cross-world DOM channel, returns a Promise, AND
- * the page still cannot reach `__bunmaska`. If the isolated host injection
- * regressed, `exposeInMainWorld` would be undefined and this test would time
- * out — so this exercises the actual injected host end-to-end.
+ * Electron's contextBridge contract on a real WKWebView, through the injected host: page calls
+ * return synchronously, a page callback runs when the preload calls it, nested objects keep
+ * their functions, errors and promises cross, a key the window has is refused, and the page
+ * still cannot reach `__bunmaska`.
  */
 
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+// Isolated world: the REAL injected exposeInMainWorld, with every shape the page checks.
+const ISOLATED_PRELOAD = `var listeners = [];
+window.__bunmaska.exposeInMainWorld('myApi', {
+  add: function (a, b) { return a + b; },
+  version: 7,
+  nested: { deeper: { twice: function (n) { return n * 2; } } },
+  onTick: function (callback) {
+    listeners.push(callback);
+    return function () { listeners.splice(listeners.indexOf(callback), 1); };
+  },
+  tick: function (n) { return listeners.map(function (callback) { return callback(n); }); },
+  later: function () { return Promise.resolve('done'); },
+  boom: function () { throw new RangeError('kaboom'); },
+});
+window.__bunmaska.exposeInMainWorld('platformName', 'darwin');
+var refusal = 'no throw';
+try {
+  window.__bunmaska.exposeInMainWorld('location', {});
+} catch (error) {
+  refusal = error.message;
+}
+window.__bunmaska.exposeInMainWorld('refusal', refusal);`;
+
+// Page world: a sync-only bridge result that came back as a Promise would serialize as {}.
+const PAGE_SCRIPT = `(function () {
+  var api = window.myApi;
+  if (!api) {
+    return null;
+  }
+  var seen = [];
+  var off = api.onTick(function (n) { seen.push(n); return n + 1; });
+  var ticked = api.tick(5);
+  off();
+  var boom = null;
+  try {
+    api.boom();
+  } catch (error) {
+    boom = [error instanceof Error, error.name, error.message];
+  }
+  var sum = api.add(20, 22);
+  return api.later().then(function (later) {
+    return {
+      sum: sum,
+      version: api.version,
+      twice: api.nested.deeper.twice(21),
+      seen: seen,
+      ticked: ticked,
+      afterOff: api.tick(6),
+      boom: boom,
+      later: later,
+      frozen: [Object.isFrozen(api), Object.isFrozen(api.nested.deeper)],
+      platformName: window.platformName,
+      refusal: window.refusal,
+      bunmaska: typeof window.__bunmaska,
+    };
+  });
+})()`;
 
 if (currentPlatform() === 'macos') {
   describe('contextBridge cross-world proxy end-to-end', () => {
-    let app: NativeApplication;
+    let fixture: NativeAppFixture;
     let contents: NativeWebContents;
-    const received: string[] = [];
-
-    // Isolated-world preload: use the REAL exposeInMainWorld the backend
-    // injects, then relay the page world's call result and its `typeof
-    // __bunmaska` probe back over IPC.
-    const isolatedPreload = [
-      "window.__bunmaska.exposeInMainWorld('myApi', {",
-      '  add: function (a, b) { return a + b; },',
-      '  version: 7,',
-      '});',
-      // Relay the page world's findings back over IPC.
-      "document.addEventListener('cb-result', function (e) {",
-      "  window.__bunmaska.send('cb-result', e.detail);",
-      '});',
-      "document.addEventListener('cb-bunmaska-typeof', function (e) {",
-      "  window.__bunmaska.send('cb-bunmaska-typeof', e.detail);",
-      '});',
-    ].join('\n');
 
     beforeAll(() => {
-      app = createMacOSApplication();
-      app.start();
-      const win = app.createWindow({
+      fixture = startNativeApp();
+      const win = fixture.open({
         width: 400,
         height: 300,
         title: 'context-bridge',
         show: true,
-        preloadScript: isolatedPreload,
+        preloadScript: ISOLATED_PRELOAD,
       });
       contents = win.webContents;
-      contents.onRendererEnvelope((json) => received.push(json));
     });
 
-    afterAll(() => {
-      app.quit();
-    });
+    afterAll(() => fixture.stop());
 
-    const find = (
-      predicate: (env: ReturnType<typeof decodeEnvelope>) => boolean,
-    ): ReturnType<typeof decodeEnvelope> | undefined => {
-      for (const json of received) {
-        const env = decodeEnvelope(json);
-        if (predicate(env)) {
-          return env;
-        }
-      }
-      return undefined;
-    };
-
-    test('page calls window.myApi.add (Promise) and cannot see __bunmaska', async () => {
+    test('page calls are synchronous, callbacks reach the page and __bunmaska stays hidden', async () => {
       contents.loadHTML('<html><body>cb</body></html>', 'about:blank');
-
-      // PAGE-world script: call the exposed (proxied) method and report both its
-      // resolved value and the page's view of __bunmaska, via the shared DOM.
-      const pageScript = [
-        '(function () {',
-        "  document.dispatchEvent(new CustomEvent('cb-bunmaska-typeof', { detail: typeof window.__bunmaska }));",
-        '  if (window.myApi && typeof window.myApi.add === "function") {',
-        '    window.myApi.add(20, 22).then(function (r) {',
-        "      document.dispatchEvent(new CustomEvent('cb-result', { detail: { value: r, version: window.myApi.version } }));",
-        '    });',
-        '  }',
-        '})();',
-      ].join('\n');
-
       const deadline = Date.now() + 8000;
-      let result: ReturnType<typeof decodeEnvelope> | undefined;
-      let bunmaskaTypeof: ReturnType<typeof decodeEnvelope> | undefined;
-      while (Date.now() < deadline && (result === undefined || bunmaskaTypeof === undefined)) {
-        // Fire-and-forget; swallow a late teardown rejection.
-        contents.executeJavaScript(pageScript).catch(() => undefined);
-        await delay(150);
-        result = find((e) => e.kind === 'send' && e.channel === 'cb-result');
-        bunmaskaTypeof = find((e) => e.kind === 'send' && e.channel === 'cb-bunmaska-typeof');
+      let result: unknown = null;
+      while (result === null && Date.now() < deadline) {
+        await pump(100);
+        result = await withDeadline(
+          contents.executeJavaScript(PAGE_SCRIPT),
+          3000,
+          'the page script',
+        ).catch(() => null);
       }
-
-      expect(result).toBeDefined();
-      // args[0].value = the proxied add(20,22); args[0].version = cloned data value.
-      const resultArgs = result?.kind === 'send' ? result.args : [];
-      expect(resultArgs[0]).toMatchObject({ value: 42, version: 7 });
-
-      // The page world still cannot reach the isolated bridge.
-      expect(bunmaskaTypeof).toBeDefined();
-      expect(bunmaskaTypeof).toMatchObject({
-        kind: 'send',
-        channel: 'cb-bunmaska-typeof',
-        args: ['undefined'],
+      expect(result).toEqual({
+        sum: 42,
+        version: 7,
+        twice: 42,
+        seen: [5],
+        ticked: [6],
+        afterOff: [],
+        boom: [true, 'RangeError', 'kaboom'],
+        later: 'done',
+        frozen: [true, true],
+        platformName: 'darwin',
+        refusal: 'Cannot bind an API on top of an existing property on the window object',
+        bunmaska: 'undefined',
       });
-    });
+    }, 20000);
   });
 }

@@ -2,24 +2,31 @@ import { BunmaskaError } from '../../../common/errors';
 import { FFIType, JSCallback } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
+import { libraryAccessor } from '../library-accessor';
 import { cocoa } from './cocoa-runtime';
-import { callFromNative, type Handle, LIBOBJC_PATH, macOSLibraryAccessor } from './objc';
+import { callFromNative, type Handle, LIBOBJC_PATH } from './objc';
+
+type MethodShape = {
+  readonly selector: string;
+  readonly typeEncoding: string;
+  /** Kinds after `self`/`_cmd`; a BOOL is defined only in its low byte, so never read it as an object. */
+  readonly args: ReadonlyArray<'object' | 'bool'>;
+};
+
+/** Gets `(self, _cmd, ...args)`. */
+type Impl<Result> = (self: Handle, cmd: Handle, ...args: Handle[]) => Result;
 
 /**
  * A JS-backed method for a runtime class. A throwing impl answers YES for `'bool'`
  * (as in Electron, a throwing listener cannot veto) and nil for `'object'`.
  */
-export type ObjcMethodSpec = {
-  readonly selector: string;
-  readonly typeEncoding: string;
-  /** Kinds after `self`/`_cmd`; a BOOL is defined only in its low byte, so never read it as an object. */
-  readonly args: ReadonlyArray<'object' | 'bool'>;
-  readonly returns?: 'void' | 'bool' | 'object';
-  /** Gets `(self, _cmd, ...args)`; returns 0/1 for `'bool'`, a Handle (0n = nil) for `'object'`. */
-  readonly impl: (self: Handle, cmd: Handle, ...args: Handle[]) => void;
-};
+export type ObjcMethodSpec =
+  | (MethodShape & { readonly returns?: 'void'; readonly impl: Impl<void> })
+  | (MethodShape & { readonly returns: 'bool'; readonly impl: Impl<0 | 1> })
+  /** A Handle (0n = nil); also any other 64-bit scalar the selector returns. */
+  | (MethodShape & { readonly returns: 'object'; readonly impl: Impl<Handle> });
 
-const getRuntime = macOSLibraryAccessor('objc runtime class', () =>
+const getRuntime = libraryAccessor('macos', 'objc runtime class', () =>
   dlopen(LIBOBJC_PATH, {
     objc_allocateClassPair: {
       args: [FFIType.u64, FFIType.cstring, FFIType.u64],
@@ -111,4 +118,74 @@ export const defineObjcClass = (
 
   runtime.symbols.objc_registerClassPair(cls);
   return cls;
+};
+
+/** A runtime-class instance owned +1. `dispose` unroutes and releases it, once. */
+export type RoutedObject = {
+  readonly handle: Handle;
+  /** Detach the instance from its owner first, or a late callback reaches a freed instance. */
+  readonly dispose: () => void;
+};
+
+/**
+ * A factory for instances of an `NSObject` subclass, defined on first use, whose IMPs find the
+ * instance's routes by `self` (D026).
+ */
+export const routedClass = <Routes>(
+  name: string,
+  methods: (routesOf: (self: Handle) => Routes | undefined) => ReadonlyArray<ObjcMethodSpec>,
+): ((routes: Routes) => RoutedObject) => {
+  const registry = new Map<Handle, Routes>();
+  let cls: Handle | undefined;
+  return (routes) => {
+    const rt = cocoa();
+    cls ??= defineObjcClass(
+      name,
+      'NSObject',
+      methods((self) => registry.get(self)),
+    );
+    const handle = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
+    registry.set(handle, routes);
+    let disposed = false;
+    return {
+      handle,
+      dispose: () => {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        registry.delete(handle);
+        rt.msgSend(handle, rt.selectors.get('release'));
+      },
+    };
+  };
+};
+
+/**
+ * The one shared instance of a target-action class (D026), defined on first use: its `action`
+ * hands the sender to `onAction`, which finds the sender's handler.
+ */
+export const sharedActionTarget = (
+  name: string,
+  action: string,
+  onAction: (sender: Handle) => void,
+  methods: ReadonlyArray<ObjcMethodSpec> = [],
+): (() => Handle) => {
+  let target: Handle | undefined;
+  return () => {
+    if (target === undefined) {
+      const rt = cocoa();
+      const cls = defineObjcClass(name, 'NSObject', [
+        {
+          selector: action,
+          typeEncoding: 'v@:@',
+          args: ['object'],
+          impl: (_self, _cmd, sender) => onAction(sender),
+        },
+        ...methods,
+      ]);
+      target = rt.msgSend(rt.msgSend(cls, rt.selectors.get('alloc')), rt.selectors.get('init'));
+    }
+    return target;
+  };
 };

@@ -3,6 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import {
   clickRegistrySize,
   disposeMenu,
+  handOverRoleMenus,
   menuItemCount,
   performMenuItem,
   realizeMenu,
@@ -10,6 +11,7 @@ import {
 } from '../../../src/main/platform/macos/cocoa-menu';
 import {
   msgSendI64,
+  msgSendPtr,
   msgSendReturnsI64,
   msgSendReturnsU8,
 } from '../../../src/main/platform/macos/cocoa-msgsend-variants';
@@ -30,10 +32,7 @@ const appSubmenu = (): NativeMenuItemSpec => ({
   label: 'App',
   type: 'submenu',
   enabled: true,
-  keyEquivalent: '',
-  submenu: [
-    { label: 'About', type: 'normal', enabled: true, keyEquivalent: '', onClick: () => undefined },
-  ],
+  submenu: [{ label: 'About', type: 'normal', enabled: true, onClick: () => undefined }],
 });
 
 /** Bun.sleep(0) resolves before a pending setTimeout(0); this waits for it. */
@@ -62,9 +61,9 @@ if (currentPlatform() === 'macos') {
 
     test('realizeMenu builds a menu whose item count matches the spec', () => {
       const menu = realizeMenu([
-        { label: 'One', type: 'normal', enabled: true, keyEquivalent: '' },
-        { label: '', type: 'separator', enabled: true, keyEquivalent: '' },
-        { label: 'Two', type: 'normal', enabled: true, keyEquivalent: '' },
+        { label: 'One', type: 'normal', enabled: true },
+        { label: '', type: 'separator', enabled: true },
+        { label: 'Two', type: 'normal', enabled: true },
       ]);
       expect(menuItemCount(menu)).toBe(3);
     });
@@ -76,15 +75,90 @@ if (currentPlatform() === 'macos') {
           label: 'Copy',
           type: 'normal',
           enabled: true,
-          keyEquivalent: 'c',
+          accelerator: 'CommandOrControl+C',
           role: 'copy',
-          roleSelector: 'copy:',
         },
       ]);
       const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
       // action == @selector(copy:); target == nil (0n) so AppKit uses the responder chain.
       expect(rt.msgSend(item, rt.selectors.get('action'))).toBe(rt.selectors.get('copy:'));
       expect(rt.msgSend(item, rt.selectors.get('target'))).toBe(0n);
+    });
+
+    test('a role with a click still takes the native selector, never the click', () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        { label: 'Paste', type: 'normal', enabled: true, role: 'paste', onClick: () => undefined },
+      ]);
+      const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
+      expect(rt.msgSend(item, rt.selectors.get('action'))).toBe(rt.selectors.get('paste:'));
+      expect(rt.msgSend(item, rt.selectors.get('target'))).toBe(0n);
+    });
+
+    test('a role Electron runs in JS on macOS (reload) fires its onClick', () => {
+      let reloads = 0;
+      const menu = realizeMenu([
+        {
+          label: 'Reload',
+          type: 'normal',
+          enabled: true,
+          role: 'reload',
+          accelerator: 'CmdOrCtrl+R',
+          onClick: () => {
+            reloads += 1;
+          },
+        },
+      ]);
+      performMenuItem(menu, 0);
+      expect(reloads).toBe(1);
+    });
+
+    test('a Window role submenu becomes NSApp windowsMenu, so it lists the open windows', () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        {
+          label: 'Window',
+          type: 'submenu',
+          enabled: true,
+          role: 'windowMenu',
+          submenu: [{ label: 'Minimize', type: 'normal', enabled: true, role: 'minimize' }],
+        },
+      ]);
+      const submenu = rt.msgSend(
+        msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n),
+        rt.selectors.get('submenu'),
+      );
+      const app = rt.msgSend(
+        rt.classes.get('NSApplication'),
+        rt.selectors.get('sharedApplication'),
+      );
+      // As a real app: the Window menu is part of the main menu. Earlier files in this process leave
+      // their own main menu behind, so set this one and put theirs back after.
+      const previous = rt.msgSend(app, rt.selectors.get('mainMenu'));
+      msgSendPtr(app, rt.selectors.get('setMainMenu:'), menu);
+      handOverRoleMenus(menu);
+      try {
+        expect(rt.msgSend(app, rt.selectors.get('windowsMenu'))).toBe(submenu);
+      } finally {
+        msgSendPtr(app, rt.selectors.get('setMainMenu:'), previous);
+      }
+    });
+
+    test("a hidden item stays in the menu with its shortcut working (Electron's alias idiom)", () => {
+      const rt = cocoa();
+      const menu = realizeMenu([
+        {
+          label: 'Zoom In',
+          type: 'normal',
+          enabled: true,
+          visible: false,
+          accelerator: 'CmdOrCtrl+=',
+          onClick: () => undefined,
+        },
+      ]);
+      const item = msgSendI64(menu, rt.selectors.get('itemAtIndex:'), 0n);
+      expect(msgSendReturnsU8(item, rt.selectors.get('isHidden'))).toBe(1);
+      expect(msgSendReturnsU8(item, rt.selectors.get('allowsKeyEquivalentWhenHidden'))).toBe(1);
     });
 
     test('performMenuItem fires the clicked item JS callback with the right item', () => {
@@ -94,14 +168,12 @@ if (currentPlatform() === 'macos') {
           label: 'Alpha',
           type: 'normal',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => fired.push('alpha'),
         },
         {
           label: 'Beta',
           type: 'normal',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => fired.push('beta'),
         },
       ]);
@@ -116,8 +188,7 @@ if (currentPlatform() === 'macos') {
         label: 'Save',
         type: 'normal',
         enabled: false,
-        keyEquivalent: 's',
-        modifierMask: 1n << 20n,
+        accelerator: 'Command+S',
         onClick: () => {
           fired = true;
         },
@@ -132,9 +203,8 @@ if (currentPlatform() === 'macos') {
         label: 'Quit',
         type: 'normal',
         enabled: false,
-        keyEquivalent: 'q',
+        accelerator: 'CommandOrControl+Q',
         role: 'quit',
-        roleSelector: 'terminate:',
       });
       expect(isEnabled(item)).toBe(false);
     });
@@ -144,7 +214,6 @@ if (currentPlatform() === 'macos') {
         label: 'Info',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '',
       });
       expect(isEnabled(item)).toBe(true);
     });
@@ -154,14 +223,14 @@ if (currentPlatform() === 'macos') {
         label: 'Search',
         type: 'normal',
         enabled: true,
-        keyEquivalent: '/',
+        accelerator: '/',
       });
       expect(msgSendReturnsI64(item, cocoa().selectors.get('keyEquivalentModifierMask'))).toBe(0n);
     });
 
     test('clicking a checkbox toggles its check mark', () => {
       const menu = realizeMenu([
-        { label: 'Wrap', type: 'checkbox', enabled: true, checked: false, keyEquivalent: '' },
+        { label: 'Wrap', type: 'checkbox', enabled: true, checked: false },
       ]);
       performMenuItem(menu, 0);
       expect(itemStates(menu)).toEqual([1n]);
@@ -175,17 +244,25 @@ if (currentPlatform() === 'macos') {
         type: 'radio',
         enabled: true,
         checked,
-        keyEquivalent: '',
       });
       const separator: NativeMenuItemSpec = {
         label: '',
         type: 'separator',
         enabled: true,
-        keyEquivalent: '',
       };
       const menu = realizeMenu([radio(false), radio(true), separator, radio(true)]);
       performMenuItem(menu, 0);
       expect(itemStates(menu)).toEqual([1n, 0n, 0n, 1n]);
+    });
+
+    test('a radio group runs past a normal item to the separator, as the JS model does', () => {
+      const menu = realizeMenu([
+        { label: 'Grid', type: 'radio', enabled: true, checked: true },
+        { label: 'Reset view', type: 'normal', enabled: true, onClick: () => undefined },
+        { label: 'List', type: 'radio', enabled: true, checked: false },
+      ]);
+      performMenuItem(menu, 2);
+      expect(itemStates(menu)).toEqual([0n, 0n, 1n]);
     });
 
     test('a submenu is realized with its own items', () => {
@@ -195,10 +272,9 @@ if (currentPlatform() === 'macos') {
           label: 'File',
           type: 'submenu',
           enabled: true,
-          keyEquivalent: '',
           submenu: [
-            { label: 'New', type: 'normal', enabled: true, keyEquivalent: 'n' },
-            { label: 'Open', type: 'normal', enabled: true, keyEquivalent: 'o' },
+            { label: 'New', type: 'normal', enabled: true, accelerator: 'CmdOrCtrl+N' },
+            { label: 'Open', type: 'normal', enabled: true, accelerator: 'CmdOrCtrl+O' },
           ],
         },
       ]);

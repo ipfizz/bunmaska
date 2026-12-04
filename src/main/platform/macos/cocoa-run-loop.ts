@@ -1,7 +1,8 @@
 import { FFIType, type Pointer } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
-import { bigIntOut, LIBOBJC_PATH, macOSLibraryAccessor, ptrIn } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { LIBOBJC_PATH } from './objc';
 
 const CORE_FOUNDATION_PATH = '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation';
 
@@ -13,7 +14,7 @@ const CF_RUN_LOOP_RUN_HANDLED_SOURCE = 4;
 /** Upper bound on inner drains per tick, so a busy loop can't starve Bun. */
 const DRAIN_BUDGET = 256;
 
-const getCoreFoundation = macOSLibraryAccessor('CoreFoundation run loop', () =>
+const getCoreFoundation = libraryAccessor('macos', 'CoreFoundation run loop', () =>
   dlopen(CORE_FOUNDATION_PATH, {
     CFStringCreateWithCString: {
       args: [FFIType.pointer, FFIType.cstring, FFIType.u32],
@@ -23,10 +24,34 @@ const getCoreFoundation = macOSLibraryAccessor('CoreFoundation run loop', () =>
       args: [FFIType.pointer, FFIType.f64, FFIType.u8],
       returns: FFIType.i32,
     },
+    CFRunLoopGetMain: { args: [], returns: FFIType.pointer },
+    // (rl, source, mode) -> void; the run loop retains the source.
+    CFRunLoopAddSource: {
+      args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+      returns: FFIType.void,
+    },
   }),
 );
 
-const getAutoreleasePool = macOSLibraryAccessor('libobjc autorelease pool', () =>
+let defaultMode: Pointer | null | undefined;
+
+/** `kCFRunLoopDefaultMode`, the mode the pump runs: a run loop finds a mode by its name. */
+const defaultRunLoopMode = (): Pointer | null => {
+  defaultMode ??= getCoreFoundation().symbols.CFStringCreateWithCString(
+    null,
+    cstr('kCFRunLoopDefaultMode'),
+    K_CF_STRING_ENCODING_UTF8,
+  );
+  return defaultMode;
+};
+
+/** Service `source` on the main thread whenever the pump runs (D047). */
+export const addMainRunLoopSource = (source: Pointer): void => {
+  const cf = getCoreFoundation().symbols;
+  cf.CFRunLoopAddSource(cf.CFRunLoopGetMain(), source, defaultRunLoopMode());
+};
+
+const getAutoreleasePool = libraryAccessor('macos', 'libobjc autorelease pool', () =>
   dlopen(LIBOBJC_PATH, {
     objc_autoreleasePoolPush: { args: [], returns: FFIType.pointer },
     objc_autoreleasePoolPop: { args: [FFIType.pointer], returns: FFIType.void },
@@ -58,13 +83,7 @@ let jsPool: Pointer | null | undefined;
 export const createMacOSDrain = (pumpEvents?: () => void): ((timeoutMs: number) => boolean) => {
   const cf = getCoreFoundation();
   const pool = getAutoreleasePool();
-  const mode = bigIntOut(
-    cf.symbols.CFStringCreateWithCString(
-      null,
-      cstr('kCFRunLoopDefaultMode'),
-      K_CF_STRING_ENCODING_UTF8,
-    ),
-  );
+  const mode = defaultRunLoopMode();
 
   jsPool ??= pool.symbols.objc_autoreleasePoolPush();
   return (timeoutMs: number) => {
@@ -75,14 +94,13 @@ export const createMacOSDrain = (pumpEvents?: () => void): ((timeoutMs: number) 
     try {
       pumpEvents?.();
       const handled =
-        cf.symbols.CFRunLoopRunInMode(ptrIn(mode), timeoutMs / 1000, 1) ===
-        CF_RUN_LOOP_RUN_HANDLED_SOURCE;
+        cf.symbols.CFRunLoopRunInMode(mode, timeoutMs / 1000, 1) === CF_RUN_LOOP_RUN_HANDLED_SOURCE;
       if (handled) {
         // Dispatch the event that woke us, then clear any other ready sources
         // without blocking so a burst is handled in this tick.
         pumpEvents?.();
         for (let i = 0; i < DRAIN_BUDGET; i += 1) {
-          if (cf.symbols.CFRunLoopRunInMode(ptrIn(mode), 0, 1) !== CF_RUN_LOOP_RUN_HANDLED_SOURCE) {
+          if (cf.symbols.CFRunLoopRunInMode(mode, 0, 1) !== CF_RUN_LOOP_RUN_HANDLED_SOURCE) {
             break;
           }
         }

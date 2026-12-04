@@ -1,11 +1,19 @@
 import { InvalidArgumentError } from '../../common/errors';
+import { decodeIpcValue, encodeIpcValue } from '../../common/ipc-codec';
 
-// JSON wire format for IPC (D021): send (either way) | invoke (id-correlated) | reply.
+// Tagged-JSON wire format for IPC (D021, common/ipc-codec.ts): send | invoke (id-correlated) | reply.
+
+/**
+ * The sending frame's `location` as it sent, stamped by the bridge in the preload's isolated
+ * world, which the page cannot reach (Windows has none, so there the page can forge it).
+ */
+export type FrameStamp = { readonly url: string; readonly origin: string };
 
 export type SendEnvelope = {
   readonly kind: 'send';
   readonly channel: string;
   readonly args: readonly unknown[];
+  readonly frame?: FrameStamp;
 };
 
 export type InvokeEnvelope = {
@@ -13,6 +21,7 @@ export type InvokeEnvelope = {
   readonly id: number;
   readonly channel: string;
   readonly args: readonly unknown[];
+  readonly frame?: FrameStamp;
 };
 
 export type ReplyEnvelope =
@@ -21,47 +30,26 @@ export type ReplyEnvelope =
 
 export type IpcEnvelope = SendEnvelope | InvokeEnvelope | ReplyEnvelope;
 
-/** Serialize an envelope to a JSON string, rejecting non-serializable payloads. */
+/** Serialize an envelope, throwing where Electron's structured clone would throw. */
 export const encodeEnvelope = (envelope: IpcEnvelope): string => {
   try {
-    const json = JSON.stringify(envelope, (_key, value) => {
-      if (typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') {
-        throw new InvalidArgumentError(`IPC payload contains a non-serializable ${typeof value}`);
-      }
-      // JSON turns these into {} or index maps, so the renderer rejects them too (preload-bootstrap).
-      if (
-        value instanceof Map ||
-        value instanceof Set ||
-        value instanceof ArrayBuffer ||
-        ArrayBuffer.isView(value)
-      ) {
-        const type = Object.prototype.toString.call(value).slice(8, -1);
-        throw new InvalidArgumentError(`IPC payload contains a ${type}, which JSON cannot carry`);
-      }
-      return value;
-    });
-    if (json === undefined) {
-      throw new InvalidArgumentError('IPC payload could not be serialized');
-    }
-    return json;
+    return encodeIpcValue(envelope);
   } catch (error) {
-    if (error instanceof InvalidArgumentError) {
-      throw error;
-    }
-    throw new InvalidArgumentError('IPC payload could not be serialized', { cause: error });
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new InvalidArgumentError(reason, { cause: error });
   }
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-/** Parse and validate a JSON string into a typed {@link IpcEnvelope}. */
+/** Decode and validate wire text into a typed {@link IpcEnvelope}. */
 export const decodeEnvelope = (raw: string): IpcEnvelope => {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = decodeIpcValue(raw);
   } catch (error) {
-    throw new InvalidArgumentError('IPC message is not valid JSON', { cause: error });
+    throw new InvalidArgumentError('IPC message is not a valid envelope', { cause: error });
   }
   if (!isObject(parsed)) {
     throw new InvalidArgumentError('IPC message must be an object');
@@ -69,7 +57,12 @@ export const decodeEnvelope = (raw: string): IpcEnvelope => {
 
   const kind = parsed['kind'];
   if (kind === 'send') {
-    return { kind: 'send', channel: requireChannel(parsed), args: requireArgs(parsed) };
+    return {
+      kind: 'send',
+      channel: requireChannel(parsed),
+      args: requireArgs(parsed),
+      ...optionalFrame(parsed),
+    };
   }
   if (kind === 'invoke') {
     return {
@@ -77,6 +70,7 @@ export const decodeEnvelope = (raw: string): IpcEnvelope => {
       id: requireId(parsed),
       channel: requireChannel(parsed),
       args: requireArgs(parsed),
+      ...optionalFrame(parsed),
     };
   }
   if (kind === 'reply') {
@@ -99,6 +93,17 @@ const requireArgs = (o: Record<string, unknown>): readonly unknown[] => {
     throw new InvalidArgumentError('IPC envelope args must be an array');
   }
   return args;
+};
+
+const optionalFrame = (o: Record<string, unknown>): { readonly frame?: FrameStamp } => {
+  const frame = o['frame'];
+  if (frame === undefined) {
+    return {};
+  }
+  if (!isObject(frame) || typeof frame['url'] !== 'string' || typeof frame['origin'] !== 'string') {
+    throw new InvalidArgumentError('IPC envelope frame must carry a string url and origin');
+  }
+  return { frame: { url: frame['url'], origin: frame['origin'] } };
 };
 
 const requireId = (o: Record<string, unknown>): number => {

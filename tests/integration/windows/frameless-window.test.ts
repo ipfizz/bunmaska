@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { currentPlatform } from '../../../src/common/platform';
 import { resolveWindowsEngineDir } from '../../../src/main/platform/windows/webkit2-ffi';
+import { probeOutput, runProbe } from '../../helpers/probe';
 
 /**
  * Windows + engine only. Custom (frameless) title bars: a `frame: false` window
@@ -14,18 +15,12 @@ const hasEngine = currentPlatform() === 'windows' && resolveWindowsEngineDir() !
 describe.skipIf(!hasEngine)('Windows frameless window + custom title bar', () => {
   test('built-in controls + --app-region drag cascade + window-op channel', async () => {
     const fixture = `${import.meta.dir}/fixtures/frameless-window-probe.ts`;
-    const proc = Bun.spawn([process.execPath, 'run', fixture], {
-      env: { ...process.env },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stdout = await new Response(proc.stdout).text();
-    const code = await proc.exited;
-    expect(stdout).toContain('FRAMELESS_OK');
-    expect(stdout).toContain('"controls":true');
-    expect(stdout).toContain('"barRegion":"drag"');
-    expect(stdout).toContain('"btnRegion":"no-drag"');
+    const probe = await runProbe([process.execPath, 'run', fixture], { timeoutMs: 35000 });
+    expect(probe.stdout, probeOutput(probe)).toContain('FRAMELESS_OK');
+    expect(probe.stdout, probeOutput(probe)).toContain('"controls":true');
+    expect(probe.stdout, probeOutput(probe)).toContain('"barRegion":"drag"');
+    expect(probe.stdout, probeOutput(probe)).toContain('"btnRegion":"no-drag"');
     // Exited via the built-in close control -> the window-op channel works.
-    expect(code).toBe(0);
+    expect(probe.code, probeOutput(probe)).toBe(0);
   }, 40000);
 });

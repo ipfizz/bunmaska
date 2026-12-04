@@ -1,25 +1,6 @@
-import { currentPlatform } from '../common/platform';
+import { type BuildOptions, parseBuild } from './parse-build';
 
-export type BuildTarget = 'macos' | 'linux' | 'windows';
-
-export type BuildOptions = {
-  readonly name?: string;
-  readonly id?: string;
-  readonly out?: string;
-  readonly icon?: string;
-  readonly target?: BuildTarget;
-  /** macOS code-signing identity; `-` is ad hoc, a Developer ID needs its cert in the keychain. */
-  readonly sign?: string;
-  /** Notarize the macOS .app (needs APPLE_ID, TEAM_ID, BUNMASKA_NOTARIZE_PASSWORD). */
-  readonly notarize?: boolean;
-  readonly dmg?: boolean;
-  readonly channel?: string;
-  readonly update?: boolean;
-  /** PEM private key that signs the `--update` artifact. */
-  readonly updateKey?: string;
-  /** Windows: a WinCairo engine directory to bundle beside the `.exe`. */
-  readonly embedEngine?: string;
-};
+export { type BuildOptions, type BuildTarget, resolveTarget } from './parse-build';
 
 export type EngineSubcommand =
   | { readonly action: 'list' }
@@ -33,7 +14,7 @@ export type EngineSubcommand =
 export type Command =
   | { readonly kind: 'help' }
   | { readonly kind: 'version' }
-  | { readonly kind: 'init'; readonly dir: string; readonly name?: string }
+  | { readonly kind: 'init'; readonly dir: string; readonly name?: string; readonly id?: string }
   | { readonly kind: 'dev'; readonly entry?: string }
   | { readonly kind: 'run'; readonly entry: string; readonly args: readonly string[] }
   | { readonly kind: 'build'; readonly entry?: string; readonly options: BuildOptions }
@@ -41,32 +22,6 @@ export type Command =
   | { readonly kind: 'keygen'; readonly out?: string }
   | { readonly kind: 'doctor'; readonly target?: string }
   | { readonly kind: 'error'; readonly message: string };
-
-const BUILD_STRING_FLAGS = new Map<
-  string,
-  'name' | 'id' | 'out' | 'icon' | 'sign' | 'channel' | 'embedEngine' | 'updateKey' | 'target'
->([
-  ['--target', 'target'],
-  ['--name', 'name'],
-  ['--id', 'id'],
-  ['--out', 'out'],
-  ['--icon', 'icon'],
-  ['--sign', 'sign'],
-  ['--channel', 'channel'],
-  ['--update-key', 'updateKey'],
-  ['--embed-engine', 'embedEngine'],
-]);
-
-const BUILD_BOOLEAN_FLAGS = new Map<string, 'notarize' | 'dmg' | 'update'>([
-  ['--notarize', 'notarize'],
-  ['--dmg', 'dmg'],
-  ['--update', 'update'],
-]);
-
-const BUILD_TARGETS: ReadonlySet<BuildTarget> = new Set<BuildTarget>(['macos', 'linux', 'windows']);
-
-const isBuildTarget = (value: string): value is BuildTarget =>
-  BUILD_TARGETS.has(value as BuildTarget);
 
 /** The error for the first flag-like or past-`max` argument of a positional-only command. */
 const unexpected = (command: string, args: readonly string[], max: number): Command | undefined => {
@@ -77,16 +32,25 @@ const unexpected = (command: string, args: readonly string[], max: number): Comm
 };
 
 /** `init [dir]` scaffolds into dir; `init <name> <dir>` also names the app. */
-const parseInit = (rest: readonly string[]): Command => {
+const parseInit = (args: readonly string[]): Command => {
+  const at = args.indexOf('--id');
+  const id = at === -1 ? undefined : args[at + 1];
+  if (at !== -1 && id === undefined) {
+    return { kind: 'error', message: 'bunmaska init: --id requires a bundle id' };
+  }
+  const rest = at === -1 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
   const error = unexpected('init', rest, 2);
   if (error !== undefined) {
     return error;
   }
   const [first, second] = rest;
-  if (first !== undefined && second !== undefined) {
-    return { kind: 'init', dir: second, name: first };
-  }
-  return { kind: 'init', dir: first ?? '.' };
+  const named = first !== undefined && second !== undefined;
+  return {
+    kind: 'init',
+    dir: (named ? second : first) ?? '.',
+    ...(named ? { name: first } : {}),
+    ...(id !== undefined ? { id } : {}),
+  };
 };
 
 const parseDev = (rest: readonly string[]): Command => {
@@ -102,53 +66,6 @@ const parseRun = (rest: readonly string[]): Command => {
     return { kind: 'error', message: 'bunmaska run: missing <entry.ts>' };
   }
   return { kind: 'run', entry, args };
-};
-
-const parseBuild = (rest: readonly string[]): Command => {
-  let entry: string | undefined;
-  const options: { -readonly [K in keyof BuildOptions]: BuildOptions[K] } = {};
-
-  for (let i = 0; i < rest.length; i += 1) {
-    const token = rest[i];
-    if (token === undefined) {
-      continue;
-    }
-    if (token.startsWith('--')) {
-      const flag = BUILD_BOOLEAN_FLAGS.get(token);
-      if (flag !== undefined) {
-        options[flag] = true;
-        continue;
-      }
-      const key = BUILD_STRING_FLAGS.get(token);
-      if (key === undefined) {
-        return { kind: 'error', message: `bunmaska build: unknown flag ${token}` };
-      }
-      const value = rest[i + 1];
-      if (value === undefined) {
-        return { kind: 'error', message: `bunmaska build: flag ${token} requires a value` };
-      }
-      if (key !== 'target') {
-        options[key] = value;
-      } else if (isBuildTarget(value)) {
-        options.target = value;
-      } else {
-        return {
-          kind: 'error',
-          message: `bunmaska build: --target must be macos, linux or windows (got ${value})`,
-        };
-      }
-      i += 1;
-      continue;
-    }
-    if (entry === undefined) {
-      entry = token;
-      continue;
-    }
-    return { kind: 'error', message: `bunmaska build: unexpected argument ${token}` };
-  }
-
-  // A missing entry is legal here: dispatch falls back to the config's `entry`.
-  return entry === undefined ? { kind: 'build', options } : { kind: 'build', entry, options };
 };
 
 const parseKeygen = (rest: readonly string[]): Command => {
@@ -254,6 +171,9 @@ const parseEngine = (rest: readonly string[]): Command => {
   }
 };
 
+/** `bunmaska .` or `bunmaska main.js`, as `electron .`: a path where a command goes runs it. */
+const isPathLike = (arg: string): boolean => /^\.\.?$|[\\/]|\.[cm]?[jt]sx?$/i.test(arg);
+
 /** Parse the argv tail (no bun/script prefix) into a {@link Command}. Never throws. */
 export const parseArgs = (argv: readonly string[]): Command => {
   const [head, ...rest] = argv;
@@ -265,7 +185,7 @@ export const parseArgs = (argv: readonly string[]): Command => {
   }
   // `bunmaska build --help` prints the usage instead of "unknown flag"; the
   // arguments after a run entry belong to the app.
-  const own = head === 'run' ? rest.slice(0, 1) : rest;
+  const own = head === 'run' ? rest.slice(0, 1) : isPathLike(head) ? [] : rest;
   if (own.includes('--help') || own.includes('-h')) {
     return { kind: 'help' };
   }
@@ -294,9 +214,8 @@ export const parseArgs = (argv: readonly string[]): Command => {
       (target === undefined ? { kind: 'doctor' } : { kind: 'doctor', target })
     );
   }
+  if (isPathLike(head)) {
+    return { kind: 'run', entry: head, args: rest };
+  }
   return { kind: 'error', message: `bunmaska: unknown command '${head}'` };
 };
-
-/** `--target`, else the host platform. */
-export const resolveTarget = (target: BuildTarget | undefined): BuildTarget =>
-  target ?? currentPlatform();

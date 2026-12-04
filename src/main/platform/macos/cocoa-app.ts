@@ -1,5 +1,10 @@
 import { nsString, nsStringToString } from './cocoa-foundation';
-import { msgSendI64, msgSendPtr, msgSendReturnsU8 } from './cocoa-msgsend-variants';
+import {
+  msgSendI64,
+  msgSendPtr,
+  msgSendReturnsI64,
+  msgSendReturnsU8,
+} from './cocoa-msgsend-variants';
 import { cocoa } from './cocoa-runtime';
 import type { Handle } from './objc';
 
@@ -27,6 +32,15 @@ const dockTile = (): Handle => {
 export const setActivationPolicy = (policy: 'regular' | 'accessory' | 'prohibited'): void => {
   const rt = cocoa();
   msgSendI64(nsApp(), rt.selectors.get('setActivationPolicy:'), ACTIVATION_POLICY[policy] ?? 0n);
+};
+
+export const activationPolicy = (): 'regular' | 'accessory' | 'prohibited' => {
+  const value = msgSendReturnsI64(nsApp(), cocoa().selectors.get('activationPolicy'));
+  return value === ACTIVATION_POLICY['accessory']
+    ? 'accessory'
+    : value === ACTIVATION_POLICY['prohibited']
+      ? 'prohibited'
+      : 'regular';
 };
 
 export const hide = (): void => {

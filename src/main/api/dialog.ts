@@ -1,74 +1,19 @@
 import { createLogger } from '../../common/logger';
 import { service } from '../platform/index';
 import type { BrowserWindow } from './browser-window';
-import type { MessageBoxType } from '../platform/services';
-
-export type MessageBoxOptions = {
-  readonly message: string;
-  readonly detail?: string;
-  /**
-   * Defaults to `['OK']`; the first is the default. Windows ignores the labels and
-   * shows OK, OK/Cancel or Yes/No/Cancel by count.
-   */
-  readonly buttons?: ReadonlyArray<string>;
-  /** The alert icon on macOS and Windows; ignored on Linux (GtkAlertDialog has no severity). */
-  readonly type?: MessageBoxType;
-};
-
-export type MessageBoxReturnValue = {
-  /** Index into `buttons`. */
-  readonly response: number;
-};
-
-/** `extensions` carry NO leading dot; `*` means any. */
-export type FileFilter = {
-  readonly name: string;
-  readonly extensions: ReadonlyArray<string>;
-};
-
-export type OpenDialogOptions = {
-  /** Defaults to `['openFile']`; off macOS `openDirectory` wins over `openFile`; `createDirectory` is macOS only. */
-  readonly properties?: ReadonlyArray<
-    'openFile' | 'openDirectory' | 'multiSelections' | 'createDirectory'
-  >;
-  /** The folder to open in, or a file path's folder; the Windows folder picker ignores it. */
-  readonly defaultPath?: string;
-  /** The selectable extensions are the UNION of every filter's. */
-  readonly filters?: ReadonlyArray<FileFilter>;
-};
-
-export type OpenDialogReturnValue = {
-  readonly canceled: boolean;
-  readonly filePaths: string[];
-};
-
-export type SaveDialogOptions = {
-  /** A file name, a full file path, or on macOS and Linux a folder to open in. */
-  readonly defaultPath?: string;
-  /** The allowed extensions are the UNION of every filter's. */
-  readonly filters?: ReadonlyArray<FileFilter>;
-};
-
-/** Deduped, with the `*` wildcard dropped. */
-export const flattenFilterExtensions = (filters?: ReadonlyArray<FileFilter>): string[] => {
-  if (filters === undefined) {
-    return [];
-  }
-  const seen = new Set<string>();
-  for (const filter of filters) {
-    for (const ext of filter.extensions) {
-      if (ext !== '*') {
-        seen.add(ext);
-      }
-    }
-  }
-  return [...seen];
-};
-
-export type SaveDialogReturnValue = {
-  readonly canceled: boolean;
-  readonly filePath: string;
-};
+import {
+  type MessageBoxOptions,
+  type MessageBoxReturnValue,
+  type MessageBoxSyncOptions,
+  messageBoxSpec,
+  type OpenDialogOptions,
+  type OpenDialogReturnValue,
+  openDialogSpec,
+  type SaveDialogOptions,
+  type SaveDialogReturnValue,
+  saveDialogSpec,
+} from './dialog-options';
+import { currentWindowResolver } from './menu-popup';
 
 const { get: getBackend, setForTesting } = service('dialog');
 
@@ -77,66 +22,92 @@ export const setDialogBackendForTesting = setForTesting;
 
 const log = createLogger('dialog');
 
-/** Electron's optional leading window: accepted, but the dialog is not attached as a sheet. */
+/** Electron's optional leading window: on macOS the dialog attaches to it as a sheet. */
 type WithWindow<T> = [window: BrowserWindow, options: T];
+
+const optionsOf = <T>(args: [options?: T] | WithWindow<T>): T | undefined =>
+  args.length === 2 ? args[1] : args[0];
+
+/** The leading window's native handle, `0n` without one. */
+const parentOf = <T>(args: [options?: T] | WithWindow<T>): bigint =>
+  args.length === 2 ? (currentWindowResolver()?.resolve(args[0])?.nativeHandle?.() ?? 0n) : 0n;
 
 export type Dialog = {
   showMessageBox(
     ...args: [options: MessageBoxOptions] | WithWindow<MessageBoxOptions>
   ): Promise<MessageBoxReturnValue>;
+  /** Blocks until answered and returns the button index: a `close` listener can veto only this way. */
+  showMessageBoxSync(
+    ...args: [options: MessageBoxSyncOptions] | WithWindow<MessageBoxSyncOptions>
+  ): number;
   showOpenDialog(
     ...args: [options?: OpenDialogOptions] | WithWindow<OpenDialogOptions>
   ): Promise<OpenDialogReturnValue>;
+  /** `undefined` when canceled. */
+  showOpenDialogSync(
+    ...args: [options?: OpenDialogOptions] | WithWindow<OpenDialogOptions>
+  ): string[] | undefined;
   showSaveDialog(
     ...args: [options?: SaveDialogOptions] | WithWindow<SaveDialogOptions>
   ): Promise<SaveDialogReturnValue>;
+  /** `''` when canceled. */
+  showSaveDialogSync(
+    ...args: [options?: SaveDialogOptions] | WithWindow<SaveDialogOptions>
+  ): string;
   showErrorBox(title: string, content: string): void;
 };
 
 export const dialog: Dialog = {
   async showMessageBox(...args) {
-    const options = args.length === 2 ? args[1] : args[0];
-    const response = await getBackend().showMessageBox({
-      message: options.message,
-      detail: options.detail ?? '',
-      buttons: options.buttons ?? ['OK'],
-      ...(options.type !== undefined ? { type: options.type } : {}),
-    });
-    return { response };
+    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' }, parentOf(args));
+    // As in Electron, a signal aborted up front answers at once, as if cancelled.
+    if (spec.signal?.aborted === true) {
+      return { response: spec.cancelId, checkboxChecked: spec.checkboxChecked === true };
+    }
+    return getBackend().showMessageBox(spec);
+  },
+
+  showMessageBoxSync(...args) {
+    const spec = messageBoxSpec(optionsOf(args) ?? { message: '' }, parentOf(args));
+    return getBackend().showMessageBoxSync(spec);
   },
 
   async showOpenDialog(...args) {
-    const options = (args.length === 2 ? args[1] : args[0]) ?? {};
-    const properties = options.properties ?? ['openFile'];
-    const filePaths = await getBackend().showOpenDialog({
-      canChooseFiles: properties.includes('openFile'),
-      canChooseDirectories: properties.includes('openDirectory'),
-      allowsMultipleSelection: properties.includes('multiSelections'),
-      canCreateDirectories: properties.includes('createDirectory'),
-      defaultPath: options.defaultPath ?? '',
-      extensions: flattenFilterExtensions(options.filters),
-    });
+    const filePaths = await getBackend().showOpenDialog(
+      openDialogSpec(optionsOf(args), parentOf(args)),
+    );
     return { canceled: filePaths.length === 0, filePaths };
   },
 
+  showOpenDialogSync(...args) {
+    const filePaths = getBackend().showOpenDialogSync(
+      openDialogSpec(optionsOf(args), parentOf(args)),
+    );
+    return filePaths.length === 0 ? undefined : filePaths;
+  },
+
   async showSaveDialog(...args) {
-    const options = (args.length === 2 ? args[1] : args[0]) ?? {};
-    const filePath = await getBackend().showSaveDialog({
-      defaultName: options.defaultPath ?? '',
-      extensions: flattenFilterExtensions(options.filters),
-    });
+    const filePath = await getBackend().showSaveDialog(
+      saveDialogSpec(optionsOf(args), parentOf(args)),
+    );
     return { canceled: filePath.length === 0, filePath };
   },
 
-  // Electron's showErrorBox is sync and void, so an async failure is logged, never thrown.
+  showSaveDialogSync(...args) {
+    return getBackend().showSaveDialogSync(saveDialogSpec(optionsOf(args), parentOf(args)));
+  },
+
+  // The uncaught-exception reporter calls this: a throw here would end the process it reports for.
   showErrorBox(title, content) {
-    Promise.resolve(
-      getBackend().showMessageBox({
-        message: title,
-        detail: content,
-        buttons: ['OK'],
-        type: 'error',
-      }),
-    ).catch((error: unknown) => log.warn('showErrorBox failed', error));
+    const fail = (error: unknown): void => log.warn('showErrorBox failed', error);
+    try {
+      Promise.resolve(
+        getBackend().showMessageBox(
+          messageBoxSpec({ message: title, detail: content, type: 'error' }, 0n),
+        ),
+      ).catch(fail);
+    } catch (error) {
+      fail(error);
+    }
   },
 };

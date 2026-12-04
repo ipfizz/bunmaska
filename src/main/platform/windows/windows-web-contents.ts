@@ -1,13 +1,19 @@
+import type { Pointer } from 'bun:ffi';
 import { UnsupportedPlatformError } from '../../../common/errors';
 import { createLogger } from '../../../common/logger';
 import { DOM_READY_HANDLER_NAME } from '../dom-ready';
+import { runExec } from '../../ipc/exec-wrapper';
 import { ExecResultChannel } from '../exec-result-channel';
 import type {
   NativeInputEvent,
   NativeNavigationEvent,
   NativeProtocol,
   NativeWebContents,
+  NativeWindow,
+  NativeWindowOpenRequest,
+  NativeWindowOptions,
 } from '../native';
+import { AppNavigations, askWindowOpen, Listeners, RendererBridge } from '../seam-state';
 import {
   dispatchScript,
   EXEC_HANDLER_NAME,
@@ -15,20 +21,38 @@ import {
   injectedScripts,
 } from '../web-scripts';
 import { WINDOW_HANDLER_NAME } from '../window-controls';
+import { callAsyncInPage, evaluateInPage } from './windows-evaluate';
 import { WindowsWebView } from './windows-webkit-view';
 
 const log = createLogger('windows-web-contents');
+
+const engineBlocked = (method: string, why: string): Promise<never> =>
+  Promise.reject(new UnsupportedPlatformError(`${method} is unavailable on Windows: ${why}`));
+
+/** Builds a popup's window around a view from WebKit's `configuration` (windows-window.ts). */
+export type PopupWindowFactory = (
+  options: NativeWindowOptions,
+  configuration: Pointer,
+) => { readonly window: NativeWindow; readonly contents: WindowsWebContents };
 
 /** Windows {@link NativeWebContents}: a WinCairo `WKView` wired for IPC + JS eval. */
 export class WindowsWebContents implements NativeWebContents {
   readonly #webView: WindowsWebView;
   readonly #exec: ExecResultChannel;
-  #domReady = false;
-  readonly #pendingEnvelopes: string[] = [];
-  readonly #rendererEnvelopeCallbacks: Array<(json: string) => void> = [];
-  readonly #navigationCallbacks: Array<(event: NativeNavigationEvent) => void> = [];
-  readonly #windowOpCallbacks: Array<(op: string) => void> = [];
+  readonly #bridge = new RendererBridge((json) =>
+    this.#webView.evaluateJavaScript(dispatchScript(json)),
+  );
+  readonly #envelopeListeners = new Listeners<string>();
+  readonly #navigationListeners = new Listeners<NativeNavigationEvent>();
+  readonly #windowOpListeners = new Listeners<string>();
+  readonly #appNavigations = new AppNavigations();
+  readonly #closeRequests = new Listeners<void>();
+  #willNavigate: ((url: string) => boolean) | undefined;
+  #windowOpenCallback: ((request: NativeWindowOpenRequest) => void) | undefined;
+  #popupWindow: PopupWindowFactory | undefined;
+  #destroyed = false;
 
+  /** `popupConfiguration` is the one createNewPage passed for a window.open popup. */
   constructor(
     hwnd: bigint,
     width: number,
@@ -36,6 +60,7 @@ export class WindowsWebContents implements NativeWebContents {
     preloadScript?: string,
     frame?: boolean,
     protocol?: NativeProtocol,
+    popupConfiguration?: Pointer,
   ) {
     const schemes = protocol?.schemes ?? [];
     if (schemes.length > 0) {
@@ -49,6 +74,7 @@ export class WindowsWebContents implements NativeWebContents {
       frame,
       domReadyWorld: 'page',
       nativeOpChannel: true,
+      resizeEdges: true,
     });
     this.#webView = WindowsWebView.create({
       hwnd,
@@ -59,77 +85,78 @@ export class WindowsWebContents implements NativeWebContents {
         {
           name: IPC_HANDLER_NAME,
           onMessage: (json) => {
-            for (const callback of this.#rendererEnvelopeCallbacks) {
-              callback(json);
-            }
+            this.#bridge.markReady();
+            this.#envelopeListeners.emit(json);
           },
         },
-        {
-          name: EXEC_HANDLER_NAME,
-          onMessage: (json) => this.#exec.deliverExecResult(json),
-        },
+        { name: EXEC_HANDLER_NAME, onMessage: (json) => this.#exec.deliverExecResult(json) },
         {
           name: DOM_READY_HANDLER_NAME,
-          onMessage: () => this.#handleDomReady(),
+          onMessage: () => this.#dispatchNavigation({ type: 'dom-ready' }),
         },
-        {
-          name: WINDOW_HANDLER_NAME,
-          onMessage: (json) => this.#dispatchWindowOp(json),
-        },
+        { name: WINDOW_HANDLER_NAME, onMessage: (json) => this.#windowOpListeners.emit(json) },
       ],
       onNavigationEvent: (event) => this.#dispatchNavigation(event),
+      onClose: () => this.#closeRequests.emit(),
+      onCreateNewPage: (configuration, url) =>
+        askWindowOpen(this.#windowOpenCallback, { url }, (options) => {
+          const popup = this.#popupWindow?.(options, configuration);
+          if (popup === undefined) {
+            throw new Error('this window cannot build popups');
+          }
+          return { window: popup.window, view: popup.contents.#webView.page() };
+        }) ?? null,
+      ...(popupConfiguration === undefined ? {} : { configuration: popupConfiguration }),
     });
     this.#exec = new ExecResultChannel((wrapped) => this.#webView.evaluateJavaScript(wrapped));
   }
 
-  /** Flush queued envelopes once the bridge is live, then surface `dom-ready`. */
-  #handleDomReady(): void {
-    if (!this.#domReady) {
-      this.#domReady = true;
-      const queued = [...this.#pendingEnvelopes];
-      this.#pendingEnvelopes.length = 0;
-      for (const json of queued) {
-        this.#dispatchToRenderer(json);
-      }
-    }
-    this.#dispatchNavigation({ type: 'dom-ready' });
-  }
-
   #dispatchNavigation(event: NativeNavigationEvent): void {
-    for (const callback of this.#navigationCallbacks) {
-      callback(event);
+    if (event.type === 'did-start-loading') {
+      const url = this.#webView.activeURL();
+      const started = this.#appNavigations.started;
+      // As on Linux: asked as the load starts (unverified on Windows); stopped, it never commits.
+      if (!this.#appNavigations.claim(url) && this.#willNavigate?.(url) === false) {
+        if (this.#appNavigations.started === started) {
+          this.#webView.stop();
+        }
+        return;
+      }
+      this.#emitNavigation({ type: 'did-start-navigation', url });
     }
+    this.#emitNavigation(event);
   }
 
-  /** Register a handler for window ops a custom title bar triggers (drag, minimize, ...). */
-  onWindowOp(callback: (op: string) => void): void {
-    this.#windowOpCallbacks.push(callback);
+  #emitNavigation(event: NativeNavigationEvent): void {
+    this.#bridge.observe(event);
+    if (event.type === 'did-navigate') {
+      this.#exec.documentReplaced();
+    }
+    this.#navigationListeners.emit(event);
   }
 
-  #dispatchWindowOp(json: string): void {
-    let op: unknown;
-    try {
-      op = (JSON.parse(json) as { op?: unknown }).op;
-    } catch {
-      return;
-    }
-    if (typeof op !== 'string') {
-      return;
-    }
-    for (const callback of this.#windowOpCallbacks) {
-      callback(op);
-    }
+  /** @internal The page called `window.close()`. */
+  onCloseRequest(callback: () => void): void {
+    this.#closeRequests.add(callback);
   }
 
-  #dispatchToRenderer(json: string): void {
-    this.#webView.evaluateJavaScript(dispatchScript(json));
+  /** @internal How this view's popups get their window; set by the window that hosts it. */
+  setPopupWindowFactory(factory: PopupWindowFactory): void {
+    this.#popupWindow = factory;
+  }
+
+  /** The page's window-op messages (window-controls.ts): drag, resize, minimize, ... as JSON. */
+  onWindowOp(callback: (json: string) => void): void {
+    this.#windowOpListeners.add(callback);
   }
 
   loadURL(url: string): void {
+    this.#appNavigations.expect(url);
     this.#webView.loadURL(url);
   }
 
   loadHTML(html: string, baseUrl?: string): void {
+    this.#appNavigations.expect(baseUrl ?? 'about:blank');
     this.#webView.loadHTML(html, baseUrl);
   }
 
@@ -142,10 +169,12 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   reload(): void {
+    this.#appNavigations.expect(this.#webView.activeURL());
     this.#webView.reload();
   }
 
   reloadIgnoringCache(): void {
+    this.#appNavigations.expect(this.#webView.activeURL());
     this.#webView.reloadIgnoringCache();
   }
 
@@ -154,10 +183,12 @@ export class WindowsWebContents implements NativeWebContents {
   }
 
   goBack(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#webView.goBack();
   }
 
   goForward(): void {
+    this.#appNavigations.noteHistoryStep();
     this.#webView.goForward();
   }
 
@@ -169,29 +200,37 @@ export class WindowsWebContents implements NativeWebContents {
     return this.#webView.canGoForward();
   }
 
+  /**
+   * Through WebKit's own calls, which a page's CSP never governs; an engine without them (and a
+   * destroyed view) uses the page-world channel, where a strict CSP runs one expression only.
+   */
   executeJavaScript(code: string): Promise<unknown> {
-    return this.#exec.executeJavaScript(code);
-  }
-
-  // Engine-blocked on WinCairo: the UI-process WK2 C API on this build exports no
-  // PDF sink (`WKPageDrawPagesToPDF` is Cocoa-only; only Begin/Compute/EndPrinting
-  // are present, which paginate but yield no PDF data).
-  printToPDF(): Promise<Uint8Array> {
-    return Promise.reject(
-      new UnsupportedPlatformError(
-        'webContents.printToPDF is unavailable on Windows: the WinCairo WebKit C API exposes no PDF export',
-      ),
+    const api = this.#destroyed ? undefined : this.#webView.nativeEvaluation();
+    if (api === undefined) {
+      return runExec(code, (body) => this.#exec.callAsync(body));
+    }
+    const page = this.#webView.page();
+    return runExec(
+      code,
+      (body) => callAsyncInPage(api, page, body),
+      (program) => evaluateInPage(api, page, program),
     );
   }
 
-  // Engine-blocked on WinCairo: the only snapshot entry points are `WKBundlePage*`
-  // (they run in the web content process, unreachable from the UI process over FFI);
-  // there is no UI-process `WKPageCreateSnapshot`/`WKViewCreateSnapshot` to call.
+  // Engine-blocked: WKPageDrawPagesToPDF is Cocoa-only; Begin/Compute/EndPrinting paginate but
+  // yield no PDF data.
+  printToPDF(): Promise<Uint8Array> {
+    return engineBlocked(
+      'webContents.printToPDF',
+      'the WinCairo WebKit C API exposes no PDF export',
+    );
+  }
+
+  // Engine-blocked: the snapshot calls are WKBundlePage*, in the web process, out of FFI's reach.
   capturePage(): Promise<Uint8Array> {
-    return Promise.reject(
-      new UnsupportedPlatformError(
-        'webContents.capturePage is unavailable on Windows: the WinCairo WebKit C API exposes no UI-process snapshot',
-      ),
+    return engineBlocked(
+      'webContents.capturePage',
+      'the WinCairo WebKit C API exposes no UI-process snapshot',
     );
   }
 
@@ -216,34 +255,44 @@ export class WindowsWebContents implements NativeWebContents {
     this.#webView.sendInputEvent(event);
   }
 
+  /** @internal The WKView's own HWND, which takes the keyboard focus; 0 once disposed. */
+  viewWindow(): bigint {
+    return this.#webView.viewWindow();
+  }
+
+  /** @internal The page's device pixel ratio: the scale of the window's monitor. */
+  setDeviceScale(scale: number): void {
+    this.#webView.setDeviceScale(scale);
+  }
+
   /** @internal Resize the hosted view to fill the window's new client area. */
   resize(width: number, height: number): void {
     this.#webView.resize(width, height);
   }
 
   sendEnvelopeToRenderer(envelopeJson: string): void {
-    if (!this.#domReady) {
-      this.#pendingEnvelopes.push(envelopeJson);
-      return;
-    }
-    this.#dispatchToRenderer(envelopeJson);
+    this.#bridge.send(envelopeJson);
   }
 
   onRendererEnvelope(callback: (envelopeJson: string) => void): void {
-    this.#rendererEnvelopeCallbacks.push(callback);
+    this.#envelopeListeners.add(callback);
   }
 
   onNavigation(callback: (event: NativeNavigationEvent) => void): void {
-    this.#navigationCallbacks.push(callback);
+    this.#navigationListeners.add(callback);
   }
 
-  setWindowOpenHandler(_callback: (url: string) => void): void {
-    // ponytail: URL dropped (popup still blocked); forward it via WKPageUIClient createNewPage.
-    log.warn('setWindowOpenHandler is not supported on Windows yet: the handler is never called');
+  onWillNavigate(callback: (url: string) => boolean): void {
+    this.#willNavigate = callback;
   }
 
-  /** @internal Settle pending execs and blank the view. Called on window close. */
+  onWindowOpen(callback: (request: NativeWindowOpenRequest) => void): void {
+    this.#windowOpenCallback = callback;
+  }
+
+  /** @internal Reject pending execs and blank the view. Called on window close. */
   dispose(): void {
+    this.#destroyed = true;
     this.#exec.destroy();
     this.#webView.dispose();
   }

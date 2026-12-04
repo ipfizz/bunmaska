@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import type { ResolveDeps } from '../../../../../src/main/engine/resolve';
+import { type ResolveDeps, resolveEngineWith } from '../../../../../src/main/engine/resolve';
 import {
   bundledEngineDir,
   resolveWindowsEngineDir,
+  windowsEngine,
 } from '../../../../../src/main/platform/windows/webkit2-ffi';
 
 // Windows ships no system WebKit, so every "system" resolution means "no engine" (`undefined`).
@@ -12,15 +13,20 @@ const ROOT = 'C:\\store\\webkit';
 const APP_DIR = 'C:\\Program Files\\My App';
 
 /** Inject deterministic seams (no ambient env / fs); only a bundled WebKit2.dll is absent. */
-const dir = (deps: ResolveDeps & { readonly execPath?: string }): string | undefined =>
-  resolveWindowsEngineDir({
+const dir = (deps: ResolveDeps): string | undefined => {
+  const seams = {
     enginesRoot: ROOT,
-    execPath: join(APP_DIR, 'My App.exe'),
-    exists: (path) => !path.endsWith('WebKit2.dll'),
+    exists: (path: string) => !path.endsWith('WebKit2.dll'),
     readBakedId: () => null,
-    host: { os: 'windows', arch: 'x64' },
+    host: { os: 'windows', arch: 'x64' } as const,
     ...deps,
-  });
+  };
+  return resolveWindowsEngineDir(
+    resolveEngineWith(seams),
+    join(APP_DIR, 'My App.exe'),
+    seams.exists,
+  );
+};
 
 describe('resolveWindowsEngineDir', () => {
   test('BUNMASKA_WEBKIT_PATH is used verbatim (the explicit-dir pin)', () => {
@@ -81,5 +87,34 @@ describe('bundledEngineDir', () => {
     const marker = join(webkit, 'WebKit2.dll');
     expect(bundledEngineDir(exe, (p) => p === marker)).toBe(webkit);
     expect(bundledEngineDir(exe, (p) => p === join(webkit, 'other.dll'))).toBeUndefined();
+  });
+});
+
+describe('windowsEngine', () => {
+  const exe = join(APP_DIR, 'My App.exe');
+  const host = { os: 'windows', arch: 'x64' } as const;
+  // The bundled WebKit2.dll exists; the store's installed marker does not.
+  const bundledOnly = (path: string): boolean => path.endsWith('WebKit2.dll');
+  const missingPin = resolveEngineWith({
+    enginesRoot: ROOT,
+    exists: bundledOnly,
+    readBakedId: () => ID,
+    host,
+    env: {},
+  });
+
+  test("an embedded build runs its bundled engine without the store's not-installed warning", () => {
+    expect(missingPin.warnings).toHaveLength(1);
+    expect(windowsEngine(missingPin, exe, bundledOnly)).toEqual({
+      dir: join(APP_DIR, 'webkit'),
+      warnings: [],
+    });
+  });
+
+  test('with nothing bundled, the warning stays and there is no engine', () => {
+    expect(windowsEngine(missingPin, exe, () => false)).toEqual({
+      dir: undefined,
+      warnings: missingPin.warnings,
+    });
   });
 });

@@ -1,5 +1,4 @@
-import { FFIType, ptr } from 'bun:ffi';
-import { dlopen } from '../dlopen';
+import { ptr } from 'bun:ffi';
 import type { Point, RawDisplay, ScreenBackend } from '../services';
 import type { Rect } from '../native';
 import { nsString } from './cocoa-foundation';
@@ -10,33 +9,13 @@ import {
   msgSendReturnsF64,
   msgSendReturnsI64,
 } from './cocoa-msgsend-variants';
+import { observeNotification } from './cocoa-notification-observer';
 import { cocoa } from './cocoa-runtime';
-import { CORE_GRAPHICS_PATH } from './core-graphics-image-ffi';
-import { type Handle, macOSLibraryAccessor } from './objc';
+import { loadCoreGraphicsFFI } from './core-graphics-ffi';
+import type { Handle } from './objc';
 
 // bun:ffi cannot return an NSRect/NSPoint struct, so geometry goes through KVC (valueForKey:
 // boxes it in an NSValue) and is copied out with getValue:size:.
-
-const CG_SYMBOLS = {
-  CGGetActiveDisplayList: {
-    args: [FFIType.u32, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.i32,
-  },
-  CGMainDisplayID: { args: [], returns: FFIType.u32 },
-  CGDisplayPixelsWide: { args: [FFIType.u32], returns: FFIType.u64 },
-  CGDisplayPixelsHigh: { args: [FFIType.u32], returns: FFIType.u64 },
-  CGDisplayRotation: { args: [FFIType.u32], returns: FFIType.f64 },
-  CGDisplayIsBuiltin: { args: [FFIType.u32], returns: FFIType.u32 },
-  CGDisplayIsMain: { args: [FFIType.u32], returns: FFIType.u32 },
-  CGDisplayCopyDisplayMode: { args: [FFIType.u32], returns: FFIType.pointer },
-  CGDisplayModeGetWidth: { args: [FFIType.pointer], returns: FFIType.u64 },
-  CGDisplayModeGetPixelWidth: { args: [FFIType.pointer], returns: FFIType.u64 },
-  CGDisplayModeRelease: { args: [FFIType.pointer], returns: FFIType.void },
-} as const;
-
-export const loadCoreGraphicsFFI = macOSLibraryAccessor('CoreGraphics screen', () =>
-  dlopen(CORE_GRAPHICS_PATH, CG_SYMBOLS),
-);
 
 type CGSymbols = ReturnType<typeof loadCoreGraphicsFFI>['symbols'];
 
@@ -85,7 +64,7 @@ const cgDisplays = (symbols: CGSymbols): RawDisplay[] => {
 };
 
 /** Copy `count` doubles out of the NSValue that `[object valueForKey:key]` boxes. */
-const readBoxed = (object: Handle, key: string, count: number): Float64Array => {
+export const readBoxed = (object: Handle, key: string, count: number): Float64Array => {
   const rt = cocoa();
   const value = msgSendPtr(object, rt.selectors.get('valueForKey:'), nsString(key));
   const out = new Float64Array(count);
@@ -158,6 +137,10 @@ export const getDisplays = (): readonly RawDisplay[] => {
   });
 };
 
+/** An NSWindow's `frame` in top-left global coordinates. */
+export const windowScreenFrame = (window: Handle): Rect =>
+  flipRect(readBoxed(window, 'frame', 4), primaryHeightOf(screens()));
+
 export const getCursorScreenPoint = (): Point => {
   const [x = 0, y = 0] = readBoxed(cocoa().classes.get('NSEvent'), 'mouseLocation', 2);
   return { x, y: primaryHeightOf(screens()) - y };
@@ -166,4 +149,12 @@ export const getCursorScreenPoint = (): Point => {
 export const cocoaScreenBackend: ScreenBackend = {
   getDisplays,
   getCursorScreenPoint,
+  observe(onChange) {
+    const rt = cocoa();
+    const center = rt.msgSend(
+      rt.classes.get('NSNotificationCenter'),
+      rt.selectors.get('defaultCenter'),
+    );
+    observeNotification(center, 'NSApplicationDidChangeScreenParametersNotification', onChange);
+  },
 };

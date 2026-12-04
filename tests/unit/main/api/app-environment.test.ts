@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { join, resolve } from 'node:path';
 import {
   type AppEnvironment,
   buildAppEnvironment,
   defaultAppEnvironment,
   type EnvironmentDeps,
+  resolveAppFile,
 } from '../../../../src/main/api/app-environment';
 
 /** Normalize host separators to POSIX so path comparisons match on any host. */
@@ -54,28 +56,37 @@ describe('buildAppEnvironment - manifest & appPath', () => {
 });
 
 describe('buildAppEnvironment - compiled binary', () => {
-  const exeDir = '/Applications/Demo.app/Contents/MacOS';
-  const compiled = (files: Record<string, string>): AppEnvironment =>
+  const contents = '/Applications/Demo.app/Contents';
+  const compiled = (files: Record<string, string>, execPath = `${contents}/MacOS/Demo`) =>
     build({
-      execPath: `${exeDir}/Demo`,
+      execPath,
       mainScript: '/$bunfs/root/Demo',
       cwd: '/',
       readFile: (path) => files[slash(path)],
     });
 
-  test('reads the package.json beside the executable', () => {
+  test("reads a .app's files, package.json included, from Contents/Resources", () => {
     const env = compiled({
-      [`${exeDir}/package.json`]: JSON.stringify({ productName: 'Demo', version: '1.2.0' }),
+      [`${contents}/Resources/package.json`]: JSON.stringify({
+        productName: 'Demo',
+        version: '1.2.0',
+      }),
     });
+    expect(slash(env.appPath)).toBe(`${contents}/Resources`);
     expect(env.manifest?.productName).toBe('Demo');
     expect(env.manifest?.version).toBe('1.2.0');
   });
 
-  test('uses the executable directory as appPath', () => {
-    expect(slash(compiled({}).appPath)).toBe(exeDir);
+  test('reads the files beside a binary that is not in a .app', () => {
+    const env = compiled(
+      { '/opt/demo/package.json': JSON.stringify({ version: '1.2.0' }) },
+      '/opt/demo/demo',
+    );
+    expect(slash(env.appPath)).toBe('/opt/demo');
+    expect(env.manifest?.version).toBe('1.2.0');
   });
 
-  test('never adopts a package.json above the executable directory', () => {
+  test('never adopts a package.json above the app folder', () => {
     const env = compiled({ '/Applications/package.json': JSON.stringify({ version: '9.9.9' }) });
     expect(env.manifest).toBeUndefined();
   });
@@ -152,6 +163,61 @@ describe('buildAppEnvironment - passthrough', () => {
     });
     env.relaunch('/bin/app', ['--flag']);
     expect(calls).toEqual([['/bin/app', ['--flag']]]);
+  });
+});
+
+describe('resolveAppFile', () => {
+  const APP = resolve('/Applications/Demo.app/Contents/MacOS');
+
+  test('resolves a relative path against the app path, not the working directory', () => {
+    expect(resolveAppFile('index.html', APP)).toBe(join(APP, 'index.html'));
+    expect(resolveAppFile('pages/settings.html', APP)).toBe(join(APP, 'pages', 'settings.html'));
+  });
+
+  test('leaves an absolute path outside the app alone', () => {
+    const page = resolve('/Users/ada/page.html');
+    expect(resolveAppFile(page, APP)).toBe(page);
+  });
+
+  test("maps Bun's embedded filesystem (a compiled import.meta.dir) onto the shipped files", () => {
+    expect(resolveAppFile('/$bunfs/root/preload.js', APP)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile('/$bunfs/root/pages/a.html', APP)).toBe(join(APP, 'pages', 'a.html'));
+    expect(resolveAppFile('/$bunfs/root', APP)).toBe(APP);
+  });
+
+  test("maps Windows' embedded filesystem with either separator", () => {
+    expect(resolveAppFile('B:\\~BUN\\root\\preload.js', APP)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile('B:/~BUN/root/pages/a.html', APP)).toBe(join(APP, 'pages', 'a.html'));
+  });
+
+  test("maps the build's entry folder (a compiled __dirname) onto the shipped files", () => {
+    const source = resolve('/Users/dev/notes/src');
+    expect(resolveAppFile(join(source, 'preload.js'), APP, source)).toBe(join(APP, 'preload.js'));
+    expect(resolveAppFile(join(source, 'pages', 'a.html'), APP, source)).toBe(
+      join(APP, 'pages', 'a.html'),
+    );
+  });
+
+  test("leaves a path outside the build's entry folder alone, since it never shipped", () => {
+    const source = resolve('/Users/dev/notes/src');
+    for (const outside of [
+      resolve(source, '../assets/a.png'),
+      resolve('/Users/dev/notes/src2/a'),
+    ]) {
+      expect(resolveAppFile(outside, APP, source)).toBe(outside);
+    }
+  });
+});
+
+describe('defaultAppEnvironment - entry', () => {
+  test('reads the entry from Bun.main, not the argv bootstrap rewrites', () => {
+    const saved = process.argv;
+    process.argv = ['bun', '/$bunfs/root/Demo'];
+    try {
+      expect(defaultAppEnvironment().isPackaged).toBe(false);
+    } finally {
+      process.argv = saved;
+    }
   });
 });
 

@@ -1,5 +1,5 @@
-import { CString, type Pointer, read } from 'bun:ffi';
-import { InvalidArgumentError } from '../../../common/errors';
+import { type Pointer, read } from 'bun:ffi';
+import { FFIError, InvalidArgumentError } from '../../../common/errors';
 import {
   type Cookie,
   type CookieFilter,
@@ -7,10 +7,11 @@ import {
   filterCookies,
 } from '../../../common/cookie-util';
 import { cstr } from '../cstr';
-import { runAsyncReady, withDeadline } from './gasync';
-import { loadGlibFFI } from './glib-ffi';
+import { withDeadline } from '../deadline';
+import { runAsyncReady } from './gasync';
+import { loadGlibFFI, readBorrowedString } from './glib-ffi';
 import { loadSoupFFI } from './soup-ffi';
-import { loadWebKitGtkFFI } from './webkitgtk-ffi';
+import { loadWebKitSessionFFI } from './webkit-session-ffi';
 
 // Async settles follow the gasync.ts callback rules.
 
@@ -19,30 +20,27 @@ const COOKIE_TIMEOUT_MS = 15_000;
 const asPointer = (value: number): Pointer => value as Pointer;
 
 const cookieManager = (): Pointer => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const session = wk.webkit_network_session_get_default();
   if (session === null) {
-    throw new Error('webkit_network_session_get_default returned null');
+    throw new FFIError('webkit_network_session_get_default returned null');
   }
   const manager = wk.webkit_network_session_get_cookie_manager(session);
   if (manager === null) {
-    throw new Error('webkit_network_session_get_cookie_manager returned null');
+    throw new FFIError('webkit_network_session_get_cookie_manager returned null');
   }
   return manager;
 };
-
-const borrowedString = (pointer: Pointer | null): string =>
-  pointer === null ? '' : new CString(pointer).toString();
 
 const readSoupCookie = (cookie: Pointer): Cookie => {
   const soup = loadSoupFFI().symbols;
   const glib = loadGlibFFI().symbols;
   const expires = soup.soup_cookie_get_expires(cookie);
   return {
-    name: borrowedString(soup.soup_cookie_get_name(cookie)),
-    value: borrowedString(soup.soup_cookie_get_value(cookie)),
-    domain: borrowedString(soup.soup_cookie_get_domain(cookie)),
-    path: borrowedString(soup.soup_cookie_get_path(cookie)),
+    name: readBorrowedString(soup.soup_cookie_get_name(cookie)),
+    value: readBorrowedString(soup.soup_cookie_get_value(cookie)),
+    domain: readBorrowedString(soup.soup_cookie_get_domain(cookie)),
+    path: readBorrowedString(soup.soup_cookie_get_path(cookie)),
     secure: soup.soup_cookie_get_secure(cookie) !== 0,
     httpOnly: soup.soup_cookie_get_http_only(cookie) !== 0,
     ...(expires !== null ? { expirationDate: Number(glib.g_date_time_to_unix(expires)) } : {}),
@@ -70,7 +68,7 @@ const drainCookieList = (list: Pointer | null): Cookie[] => {
 };
 
 const allCookies = (): Promise<Cookie[]> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const manager = cookieManager();
   return runAsyncReady(
     (cb) => wk.webkit_cookie_manager_get_all_cookies(manager, null, cb, null),
@@ -113,7 +111,7 @@ const buildSoupCookie = (cookie: Cookie): Pointer => {
 };
 
 export const setCookie = (cookie: Cookie): Promise<void> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const soup = loadSoupFFI().symbols;
   const manager = cookieManager();
   const soupCookie = buildSoupCookie(cookie);
@@ -136,7 +134,7 @@ export const setCookie = (cookie: Cookie): Promise<void> => {
 
 /** soup_cookie_equal compares the VALUE too: rebuild the cookie verbatim, or the delete is a silent no-op. */
 const deleteOne = (target: Cookie): Promise<void> => {
-  const wk = loadWebKitGtkFFI().symbols;
+  const wk = loadWebKitSessionFFI().symbols;
   const soup = loadSoupFFI().symbols;
   const manager = cookieManager();
   const soupCookie = buildSoupCookie(target);

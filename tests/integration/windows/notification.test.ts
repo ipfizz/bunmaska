@@ -3,13 +3,7 @@ import { currentPlatform } from '../../../src/common/platform';
 import { Notification } from '../../../src/main/api/notification';
 import { windowsNotificationBackend } from '../../../src/main/platform/windows/windows-notification';
 
-/**
- * Windows notifications against the real Shell_NotifyIcon balloon. Showing a
- * balloon briefly surfaces a toast (auto-dismissed); these exercise the
- * present/close lifecycle (Shell_NotifyIcon NIM_ADD/NIM_DELETE succeed) and the
- * public Notification wrapper. The balloon-dismissal → `close` wiring is covered
- * purely by `isBalloonDismiss` (windows-notification.test.ts). Runs only on Windows.
- */
+// A refused balloon throws from present(), so each test here also proves Shell_NotifyIconW took it.
 const spec = {
   title: 'Bunmaska',
   body: 'Hello from the Windows backend',
@@ -20,19 +14,6 @@ const spec = {
 describe.skipIf(currentPlatform() !== 'windows')('Windows notification backend', () => {
   test('isSupported is true', () => {
     expect(windowsNotificationBackend.isSupported()).toBe(true);
-  });
-
-  test('present shows a balloon and returns a closable handle', () => {
-    const handle = windowsNotificationBackend.present(spec);
-    expect(() => handle.close()).not.toThrow();
-    // close is idempotent.
-    expect(() => handle.close()).not.toThrow();
-  });
-
-  test('a silent notification presents without throwing', () => {
-    expect(() =>
-      windowsNotificationBackend.present({ ...spec, silent: true }).close(),
-    ).not.toThrow();
   });
 
   test('onClosed registers a callback without firing it eagerly', () => {

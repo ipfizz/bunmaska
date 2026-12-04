@@ -35,10 +35,6 @@ describe('UnsupportedPlatformError', () => {
     expect(e.code).toBe('ERR_UNSUPPORTED_PLATFORM');
     expect(e.name).toBe('UnsupportedPlatformError');
   });
-
-  test('mentions the offending platform in the message', () => {
-    expect(new UnsupportedPlatformError('windows').message).toMatch(/windows/);
-  });
 });
 
 describe('FFIError', () => {

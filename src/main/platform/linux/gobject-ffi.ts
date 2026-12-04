@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGOBJECT_PATH = 'libgobject-2.0.so.0';
@@ -25,6 +24,10 @@ export const GOBJECT_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.u64],
     returns: FFIType.void,
   },
+  g_object_ref: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   g_object_unref: {
     args: [FFIType.pointer],
     returns: FFIType.void,
@@ -40,23 +43,32 @@ export const GOBJECT_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.cstring, FFIType.pointer, FFIType.pointer],
     returns: FFIType.void,
   },
+  // (GTypeInstance*) -> const gchar* (static, never freed): G_OBJECT_TYPE_NAME.
+  g_type_name_from_instance: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GOBJECT_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
+export const loadGObjectFFI = libraryAccessor('linux', 'loadGObjectFFI()', () =>
+  dlopenLinux(LIBGOBJECT_PATH, GOBJECT_FFI_SYMBOLS),
+);
 
-export const loadGObjectFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGObjectFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGOBJECT_PATH, GOBJECT_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+/** `g_object_new` pinned to (type, name, value, name, value, NULL): two pointer-valued properties. */
+export const GOBJECT_NEW_PAIR_SYMBOLS = {
+  g_object_new: {
+    args: [
+      FFIType.u64,
+      FFIType.cstring,
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.pointer,
+      FFIType.pointer,
+    ],
+    returns: FFIType.pointer,
+  },
+} as const;
+
+export const loadGObjectNewPair = libraryAccessor('linux', 'loadGObjectNewPair()', () =>
+  dlopenLinux(LIBGOBJECT_PATH, GOBJECT_NEW_PAIR_SYMBOLS),
+);

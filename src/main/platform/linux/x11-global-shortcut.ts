@@ -1,5 +1,6 @@
 import { CFunction, JSCallback, type Pointer, ptr } from 'bun:ffi';
 import { parseAccelerator } from '../../../common/accelerator';
+import { createLogger } from '../../../common/logger';
 import type { GlobalShortcutBackend } from '../services';
 import { cstr } from '../cstr';
 import { loadX11FFI } from './x11-ffi';
@@ -11,6 +12,7 @@ import {
   XEVENT_TYPE_OFFSET,
   XKEY_KEYCODE_OFFSET,
   GRAB_VARIANTS,
+  withShiftLevel,
   x11StateMatches,
   XKEY_STATE_OFFSET,
 } from './x11-keymap';
@@ -21,8 +23,10 @@ import {
 type Grab = { readonly keycode: number; readonly modifiers: number };
 type Registration = Grab & { readonly callback: () => void };
 
+const log = createLogger('global-shortcut');
 let display: Pointer | null | undefined;
 let displayFailed = false;
+let waylandWarned = false;
 let rootWindow = 0n;
 const registrations: Registration[] = [];
 const eventBuffer = new Uint8Array(XEVENT_BUFFER_SIZE);
@@ -92,10 +96,18 @@ const resolveGrab = (accelerator: string, dpy: Pointer): Grab | undefined => {
   if (parsed === undefined || keysymName === undefined) {
     return undefined;
   }
-  const x11 = loadX11FFI();
-  const keysym = x11.symbols.XStringToKeysym(cstr(keysymName));
-  const keycode = keysym === 0n ? 0 : x11.symbols.XKeysymToKeycode(dpy, keysym);
-  return keycode === 0 ? undefined : { keycode, modifiers: x11ModifierMask(parsed) };
+  const x11 = loadX11FFI().symbols;
+  const keysym = x11.XStringToKeysym(cstr(keysymName));
+  const keycode = keysym === 0n ? 0 : x11.XKeysymToKeycode(dpy, keysym);
+  if (keycode === 0) {
+    return undefined;
+  }
+  const levels = [0, 1].map((level) => Number(x11.XkbKeycodeToKeysym(dpy, keycode, 0, level)));
+  const modifiers = withShiftLevel(x11ModifierMask(parsed), Number(keysym), [
+    levels[0] ?? 0,
+    levels[1] ?? 0,
+  ]);
+  return { keycode, modifiers };
 };
 
 const findRegistration = (grab: Grab): number =>
@@ -110,6 +122,10 @@ const ungrab = (dpy: Pointer, grab: Grab): void => {
 
 const register = (accelerator: string, callback: () => void): boolean => {
   const dpy = ensureDisplay();
+  if (dpy === null && !waylandWarned && isWaylandSession(process.env)) {
+    waylandWarned = true;
+    log.warn('register() returns false on Wayland: the GlobalShortcuts portal is not bound yet');
+  }
   const grab = dpy === null ? undefined : resolveGrab(accelerator, dpy);
   if (dpy === null || grab === undefined || findRegistration(grab) !== -1) {
     return false;

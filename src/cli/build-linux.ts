@@ -1,21 +1,30 @@
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
-  existsSync,
   mkdirSync,
-  rmSync,
+  readdirSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { isSystemEngine, parseEngineId } from '../common/engine-id';
-import { slugifyName } from '../common/manifest';
-import { type Arch, currentArch, type Platform } from '../common/platform';
+import { type Arch, currentArch } from '../common/platform';
 import { BUNMASKA_VERSION } from '../common/version';
-import { bundlePreloadAssets, copyAppAssets, writeAppManifest } from './app-assets';
-import { runTool } from './run-tool';
-import { packageDeb, tarGz } from './deb';
+import {
+  type AppPayload,
+  appDescription,
+  appSlug,
+  assertIcon,
+  type BuildRequest,
+  compileApp,
+  replaceBuildDir,
+  stageAppPayload,
+  type TargetBuild,
+  targetOutDir,
+} from './build-common';
+import { debMaintainer, packageDeb, tarGz } from './deb';
+import { err, out } from './io';
+import { resolveProjectEngine } from './project';
 
 export type LinuxLayout = {
   readonly appDir: string;
@@ -30,9 +39,9 @@ export type LinuxLayout = {
 };
 
 /** Paths of the `<out>/<Name>` AppDir tree; POSIX joins so any build host lays it out alike. */
-export const linuxLayout = (out: string, name: string): LinuxLayout => {
+export const linuxLayout = (out: string, name: string, id?: string): LinuxLayout => {
   const { join } = posix;
-  const slug = slugifyName(name);
+  const slug = appSlug(name, id);
   const appDir = join(out, name);
   return {
     appDir,
@@ -43,22 +52,6 @@ export const linuxLayout = (out: string, name: string): LinuxLayout => {
     iconPath: join(appDir, 'usr', 'share', 'icons', 'hicolor', '512x512', 'apps', `${slug}.png`),
     engineIdPath: join(appDir, 'usr', 'lib', slug, 'engine.id'),
   };
-};
-
-/** A full engine id built for `target` verbatim, else `system`; the caller warns about a downgrade. */
-export const resolveBuildEngineId = (
-  webkitPin: string | undefined,
-  target: { readonly os: Platform; readonly arch: Arch },
-): string => {
-  if (webkitPin === undefined || isSystemEngine(webkitPin)) {
-    return 'system';
-  }
-  try {
-    const ref = parseEngineId(webkitPin);
-    return ref.os === target.os && ref.arch === target.arch ? webkitPin : 'system';
-  } catch {
-    return 'system'; // ponytail: a bare version (`2.52.4`) lands here; resolve via the catalog
-  }
 };
 
 export const tarballName = (name: string, arch: Arch = currentArch()): string =>
@@ -83,23 +76,20 @@ export const buildDesktopEntry = (opts: DesktopEntryOptions): string =>
     '',
   ].join('\n');
 
-const compileLinuxBinary = async (entry: string, outfile: string, arch: Arch): Promise<void> => {
-  await runTool('bun build --compile', [
-    process.execPath,
-    'build',
-    entry,
-    '--compile',
-    `--target=bun-linux-${arch}`,
-    '--outfile',
-    outfile,
-  ]);
+/** dpkg installs the archived modes, so a strict build umask would lock out every other user. */
+const normalizeModes = (dir: string): void => {
+  chmodSync(dir, 0o755);
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, item.name);
+    if (item.isDirectory()) {
+      normalizeModes(path);
+    } else if (item.isFile()) {
+      chmodSync(path, (statSync(path).mode & 0o111) === 0 ? 0o644 : 0o755);
+    }
+  }
 };
 
-export type BuildLinuxAppOptions = {
-  /** A built renderer directory to ship as `renderer/` beside the executable. */
-  readonly rendererDir?: string;
-  readonly entry: string;
-  readonly name: string;
+export type BuildLinuxAppOptions = Omit<AppPayload, 'version'> & {
   readonly id?: string;
   readonly out?: string;
   readonly icon?: string;
@@ -107,6 +97,8 @@ export type BuildLinuxAppOptions = {
   readonly engineId?: string;
   /** The app's own version for the .deb; defaults to the framework version. */
   readonly version?: string;
+  /** The .deb synopsis and launcher tooltip; defaults to the app name. */
+  readonly description?: string;
   /** The .deb `Maintainer`, `Name <email>`; defaults to one derived from the bundle id. */
   readonly maintainer?: string;
   /** Target architecture; defaults to the host's. */
@@ -120,8 +112,13 @@ export type BuildLinuxAppResult = {
 };
 
 export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLinuxAppResult> => {
-  const out = opts.out ?? process.cwd();
-  const layout = linuxLayout(out, opts.name);
+  if (opts.icon !== undefined) {
+    assertIcon(opts.icon, 'linux');
+  }
+  const arch = opts.arch ?? currentArch();
+  const outRoot = opts.out ?? process.cwd();
+  const out = targetOutDir(outRoot, 'linux', arch);
+  const layout = linuxLayout(out, opts.name, opts.id);
   if (layout.slug.length < 2) {
     throw new Error(
       `bunmaska build: a .deb package name needs at least 2 characters (got "${layout.slug}"); use a longer app name.`,
@@ -129,26 +126,20 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   }
   const maintainer =
     opts.maintainer ?? `${opts.id ?? `com.bunmaska.${layout.slug}`} <noreply@bunmaska.dev>`;
-  const description = `${opts.name} built with Bunmaska`;
+  const description = opts.description ?? opts.name;
   const version = opts.version ?? BUNMASKA_VERSION;
 
-  // Start clean (everything the build writes is under usr/): cpSync merges into stale trees.
-  rmSync(join(layout.appDir, 'usr'), { recursive: true, force: true });
+  // Start clean: cpSync merges, so files an earlier build shipped would ship again.
+  replaceBuildDir(layout.appDir, layout.engineIdPath);
   mkdirSync(dirname(layout.binPath), { recursive: true });
   mkdirSync(dirname(layout.launcherPath), { recursive: true });
   mkdirSync(dirname(layout.desktopPath), { recursive: true });
 
-  const arch = opts.arch ?? currentArch();
-  await compileLinuxBinary(opts.entry, layout.binPath, arch);
+  // Staged first, so its report lists the app's own files and never the executable beside them.
+  stageAppPayload(dirname(layout.binPath), { ...opts, version }, { os: 'linux', outRoot });
+  await compileApp(opts.entry, layout.binPath, [`--target=bun-linux-${arch}`]);
   chmodSync(layout.binPath, 0o755);
   symlinkSync(posix.join('..', 'lib', layout.slug, layout.slug), layout.launcherPath);
-
-  const assetsDir = dirname(layout.binPath);
-  bundlePreloadAssets(opts.entry, assetsDir, copyAppAssets(opts.entry, assetsDir));
-  writeAppManifest(assetsDir, opts.entry, opts.name, version);
-  if (opts.rendererDir !== undefined) {
-    cpSync(opts.rendererDir, join(assetsDir, 'renderer'), { recursive: true });
-  }
 
   writeFileSync(
     layout.desktopPath,
@@ -156,15 +147,13 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
   );
 
   if (opts.icon !== undefined) {
-    if (!existsSync(opts.icon)) {
-      throw new Error(`bunmaska build: icon not found: ${opts.icon}`);
-    }
     mkdirSync(dirname(layout.iconPath), { recursive: true });
     copyFileSync(opts.icon, layout.iconPath);
   }
 
   writeFileSync(layout.engineIdPath, `${opts.engineId ?? 'system'}\n`);
 
+  normalizeModes(layout.appDir);
   const tarball = join(out, tarballName(opts.name, arch));
   await tarGz(tarball, out, opts.name);
 
@@ -173,10 +162,57 @@ export const buildLinuxApp = async (opts: BuildLinuxAppOptions): Promise<BuildLi
     out,
     version,
     arch,
-    name: opts.name,
     maintainer,
     description,
   });
 
   return { appDir: layout.appDir, tarball, deb };
+};
+
+/** `bunmaska build --target linux`: the refusals, then the AppDir, tarball and .deb. */
+export const linuxBuild = (
+  req: BuildRequest,
+  build: typeof buildLinuxApp = buildLinuxApp,
+): TargetBuild => {
+  const { engineId, embed } = resolveProjectEngine(req.config, 'build', {
+    os: 'linux',
+    arch: currentArch(),
+  });
+  if (embed) {
+    // Embedding drops the .deb's WebKitGTK Depends, so no engine crashes a clean box.
+    // ponytail: Linux refuses engine.embed; copy the store engine in, as Windows does.
+    return {
+      problem:
+        'bunmaska build: engine.embed is not supported on Linux yet; remove it or set it false.',
+    };
+  }
+  return {
+    run: async (payload) => {
+      if (engineId !== 'system') {
+        // ponytail: Linux pins are dev-only until build-engine.yml packs and publishes an engine.
+        err(
+          `bunmaska build: baking ${engineId}, but no Linux engine is on the engine feed yet: ` +
+            'users who have not installed it themselves run their system WebKitGTK.',
+        );
+      }
+      const maintainer = debMaintainer(req.pkg['author']);
+      const result = await build({
+        entry: req.entry,
+        name: req.name,
+        engineId,
+        version: req.version,
+        channel: req.channel,
+        description: appDescription(req.pkg['description'], req.name),
+        ...(maintainer !== undefined ? { maintainer } : {}),
+        ...(req.id !== undefined ? { id: req.id } : {}),
+        ...(req.out !== undefined ? { out: req.out } : {}),
+        ...(req.icon !== undefined ? { icon: req.icon } : {}),
+        ...payload,
+      });
+      out(result.appDir);
+      out(result.tarball);
+      out(result.deb);
+      return result.appDir;
+    },
+  };
 };

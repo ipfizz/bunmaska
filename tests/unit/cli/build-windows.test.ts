@@ -1,38 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildCompileArgs,
+  buildWindowsApp,
   type WindowsMetadata,
-  windowsLayout,
-  zipFileName,
 } from '../../../src/cli/build-windows';
-
-describe('windowsLayout', () => {
-  const layout = windowsLayout(join('/tmp', 'out'), 'My App');
-
-  test('roots the portable dir at <out>/<Name>', () => {
-    expect(layout.appDir.endsWith(join('out', 'My App'))).toBe(true);
-  });
-
-  test('derives a slug from the name', () => {
-    expect(layout.slug).toBe('my-app');
-  });
-
-  test('names the executable <Name>.exe (Windows convention, spaces allowed)', () => {
-    expect(layout.exeName).toBe('My App.exe');
-    expect(layout.exePath.endsWith(join('My App', 'My App.exe'))).toBe(true);
-  });
-
-  test('bakes engine.id beside the executable', () => {
-    expect(layout.engineIdPath.endsWith(join('My App', 'engine.id'))).toBe(true);
-  });
-});
-
-describe('zipFileName', () => {
-  test('is <Name>-windows-x64.zip (mirrors the Linux tarball name)', () => {
-    expect(zipFileName('My App')).toBe('My App-windows-x64.zip');
-  });
-});
+import { settled } from '../../helpers/settled';
 
 describe('buildCompileArgs', () => {
   const meta: WindowsMetadata = {
@@ -99,5 +74,15 @@ describe('buildCompileArgs', () => {
   test('off a Windows host keeps only --windows-hide-console, the one flag Bun accepts there', () => {
     const cross = buildCompileArgs('entry.ts', 'out.exe', { ...meta, icon: 'app.ico' }, 'macos');
     expect(cross.filter((arg) => arg.startsWith('--windows-'))).toEqual(['--windows-hide-console']);
+  });
+});
+
+describe('buildWindowsApp', () => {
+  test('stops before compiling when the app would ship no web engine', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'bunmaska-no-engine-'));
+    expect(await settled(buildWindowsApp({ entry: 'missing.ts', name: 'Demo', out }))).toThrow(
+      /--embed-engine/,
+    );
+    expect(existsSync(join(out, 'windows-x64'))).toBe(false);
   });
 });

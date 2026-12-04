@@ -1,7 +1,8 @@
 import { FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { cstr } from '../cstr';
-import { type Handle, LIBOBJC_PATH, macOSLibraryAccessor } from './objc';
+import { libraryAccessor } from '../library-accessor';
+import { type Handle, LIBOBJC_PATH } from './objc';
 
 const { u64, u8, i64, f64, cstring } = FFIType;
 
@@ -29,7 +30,7 @@ const variant = <const Args extends readonly FFIType[], const Returns extends FF
   args: Args,
   returns: Returns,
 ) => {
-  const library = macOSLibraryAccessor(name, () =>
+  const library = libraryAccessor('macos', name, () =>
     dlopen(LIBOBJC_PATH, { objc_msgSend: { args, returns } }),
   );
   return () => library().symbols.objc_msgSend;
@@ -59,12 +60,15 @@ const ptrPointPtrReturnsU8 = variant(
   u8,
 );
 const ptr4 = variant('msgSendPtr4', [u64, u64, u64, u64, u64, u64], u64);
+const ptr5 = variant('msgSendPtr5', [u64, u64, u64, u64, u64, u64, u64], u64);
 const ptrI64U8Ptr = variant('msgSendPtrI64U8Ptr', [u64, u64, u64, i64, u8, u64], u64);
 const ptrI64 = variant('msgSendPtrI64', [u64, u64, u64, i64], u64);
 const i64Ptr = variant('msgSendI64Ptr', [u64, u64, i64, u64], u64);
 const returnsF64 = variant('msgSendReturnsF64', [u64, u64], f64);
+const ptrReturnsF64 = variant('msgSendPtrReturnsF64', [u64, u64, u64], f64);
 const ptrI64Ptr = variant('msgSendPtrI64Ptr', [u64, u64, u64, i64, u64], u64);
 const ptrPtrI64Ptr = variant('msgSendPtrPtrI64Ptr', [u64, u64, u64, u64, i64, u64], u64);
+const ptrI64PtrPtr = variant('msgSendPtrI64PtrPtr', [u64, u64, u64, i64, u64, u64], u64);
 
 /** Send `initWithContentRect:styleMask:backing:defer:`; the rect goes by value (D018). */
 export const msgSendInitWithContentRect = (
@@ -168,6 +172,16 @@ export const msgSendPtr4 = (
   arg3: Handle,
 ): Handle => ptr4()(receiver, selector, arg0, arg1, arg2, arg3);
 
+export const msgSendPtr5 = (
+  receiver: Handle,
+  selector: Handle,
+  arg0: Handle,
+  arg1: Handle,
+  arg2: Handle,
+  arg3: Handle,
+  arg4: Handle,
+): Handle => ptr5()(receiver, selector, arg0, arg1, arg2, arg3, arg4);
+
 export const msgSendPtrI64U8Ptr = (
   receiver: Handle,
   selector: Handle,
@@ -195,6 +209,10 @@ export const msgSendI64Ptr = (
 export const msgSendReturnsF64 = (receiver: Handle, selector: Handle): number =>
   returnsF64()(receiver, selector);
 
+/** One pointer argument, returning a C double (see {@link msgSendReturnsF64}). */
+export const msgSendPtrReturnsF64 = (receiver: Handle, selector: Handle, arg: Handle): number =>
+  ptrReturnsF64()(receiver, selector, arg);
+
 export const msgSendPtrI64Ptr = (
   receiver: Handle,
   selector: Handle,
@@ -211,3 +229,12 @@ export const msgSendPtrPtrI64Ptr = (
   arg2: bigint,
   arg3: Handle,
 ): Handle => ptrPtrI64Ptr()(receiver, selector, arg0, arg1, arg2, arg3);
+
+export const msgSendPtrI64PtrPtr = (
+  receiver: Handle,
+  selector: Handle,
+  arg0: Handle,
+  arg1: bigint,
+  arg2: Handle,
+  arg3: Handle,
+): Handle => ptrI64PtrPtr()(receiver, selector, arg0, arg1, arg2, arg3);

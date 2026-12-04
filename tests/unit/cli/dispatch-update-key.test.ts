@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatch } from '../../../src/cli/index';
 import { runKeygen } from '../../../src/cli/keygen';
-import { currentArch } from '../../../src/common/platform';
 import { verifyArtifact } from '../../../src/common/signature';
 import { captureStdio } from '../../helpers/capture-stdio';
 
 /** The builder is stubbed to a real mini bundle so emitUpdateArtifact runs for real. */
-const ARTIFACT = `demo-stable-linux-${currentArch()}.tar.zst`;
+const ARTIFACT = 'demo-stable-windows-x64.tar.zst'; // a Windows target builds on every host
 
 const originalCwd = process.cwd();
 let dir: string | undefined;
@@ -42,9 +42,9 @@ describe('dispatch build --update signing', () => {
         {
           kind: 'build',
           entry: 'app.ts',
-          options: { target: 'linux', name: 'Demo', update: true },
+          options: { target: 'windows', name: 'Demo', update: true },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        { buildWindows: async () => ({ appDir: bundle, exePath: '', zip: '' }) },
       );
     });
     expect(code).toBe(0);
@@ -66,13 +66,13 @@ describe('dispatch build --update signing', () => {
           kind: 'build',
           entry: 'app.ts',
           options: {
-            target: 'linux',
+            target: 'windows',
             name: 'Demo',
             update: true,
             updateKey: join(keysDir, 'update-signing-key.pem'),
           },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        { buildWindows: async () => ({ appDir: bundle, exePath: '', zip: '' }) },
       );
     });
     expect(code).toBe(0);
@@ -92,18 +92,26 @@ describe('dispatch build rejects unusable update options before building', () =>
     ['--update-key without --update', { updateKey: 'update-signing-key.pem' }],
     ['--channel without --update', { channel: 'beta' }],
     ['a public key as --update-key', { update: true, updateKey: 'update-public-key.pem' }],
+    ['an RSA key, which no app can verify', { update: true, updateKey: 'rsa.pem' }],
+    ['a name the updater could not install', { update: true, name: '100% Focus' }],
   ])('%s', async (_label, options) => {
     const { root } = setupProject();
     runKeygen(root, { out: () => undefined, err: () => undefined });
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 });
+    writeFileSync(join(root, 'rsa.pem'), rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }));
     let built = false;
     let code = -1;
     await captureStdio(async () => {
       code = await dispatch(
-        { kind: 'build', entry: 'app.ts', options: { target: 'linux', name: 'Demo', ...options } },
         {
-          buildLinux: async () => {
+          kind: 'build',
+          entry: 'app.ts',
+          options: { target: 'windows', name: 'Demo', ...options },
+        },
+        {
+          buildWindows: async () => {
             built = true;
-            return { appDir: root, tarball: '', deb: '' };
+            return { appDir: root, exePath: '', zip: '' };
           },
         },
       );
@@ -114,26 +122,33 @@ describe('dispatch build rejects unusable update options before building', () =>
 });
 
 describe('dispatch build --update manifest', () => {
-  test("uses the config's updates.channel when --channel is absent", async () => {
+  test("uses the config's updates.channel when --channel is absent, and bakes it", async () => {
     const { root, bundle } = setupProject();
     writeFileSync(
       join(root, 'bunmaska.config.ts'),
       "export default { updates: { channel: 'beta' } };\n",
     );
     let code = -1;
+    let baked: string | undefined;
     await captureStdio(async () => {
       code = await dispatch(
         {
           kind: 'build',
           entry: 'app.ts',
-          options: { target: 'linux', name: 'Demo', update: true },
+          options: { target: 'windows', name: 'Demo', update: true },
         },
-        { buildLinux: async () => ({ appDir: bundle, tarball: '', deb: '' }) },
+        {
+          buildWindows: async (opts) => {
+            baked = opts.channel;
+            return { appDir: bundle, exePath: '', zip: '' };
+          },
+        },
       );
     });
     expect(code).toBe(0);
     const manifest = JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
     expect(manifest.channel).toBe('beta');
+    expect(baked).toBe('beta');
   });
 
   test('a Windows feed is labelled x64 whatever the host arch', async () => {

@@ -6,12 +6,11 @@ import {
 } from '../../renderer/api/cross-world-bridge';
 import { generatePreloadBootstrap } from '../../renderer/preload-bootstrap';
 import { generateDomReadyScript } from './dom-ready';
-import { windowControlsScript } from './window-controls';
+import { dragRegionScript, windowControlsScript } from './window-controls';
 
-/** The isolated-world handler the preload bridge posts envelopes to. */
-export const IPC_HANDLER_NAME = 'bunmaska';
+export { IPC_HANDLER_NAME } from '../../common/wire-names';
 
-/** The page-world handler the `executeJavaScript` wrapper posts its result to (D022b). */
+/** The page-world handler the Windows `executeJavaScript` wrapper posts its result to. */
 export const EXEC_HANDLER_NAME = 'bunmaskaExec';
 
 /** The isolated world (Electron `contextIsolation`) the bridge and user preload run in. */
@@ -24,10 +23,14 @@ export const dispatchScript = (envelopeJson: string): string =>
 export type InjectedScriptOptions = {
   readonly preloadScript?: string | undefined;
   readonly frame?: boolean | undefined;
-  /** The world whose `dom-ready` handler the backend registered. */
-  readonly domReadyWorld: 'isolated' | 'page';
+  /** The world whose `dom-ready` handler the backend registered; `none` when it has its own signal. */
+  readonly domReadyWorld: 'isolated' | 'page' | 'none';
   /** Only where the page world IS the bridge world (Windows), see {@link windowControlsScript}. */
   readonly nativeOpChannel?: boolean;
+  /** A frameless window's drag regions report from the isolated world, see {@link dragRegionScript}. */
+  readonly isolatedDrag?: boolean;
+  /** A press on a frameless window's border resizes it (Linux, Windows). */
+  readonly resizeEdges?: boolean;
 };
 
 /**
@@ -47,6 +50,9 @@ export const injectedScripts = (
       generateIsolatedHostSource(channelId),
       ...(options.preloadScript !== undefined ? [options.preloadScript] : []),
       ...(options.domReadyWorld === 'isolated' ? [domReady] : []),
+      ...(options.frame === false && options.isolatedDrag === true
+        ? [dragRegionScript({ resizeEdges: options.resizeEdges === true })]
+        : []),
     ],
     // Where the page world is separate, never put __bunmaska in it: that defeats context isolation.
     page: [
@@ -54,7 +60,12 @@ export const injectedScripts = (
       // Electron ignores drag regions in a framed window, so only a frameless one pays for the scan.
       // ponytail: --app-region mirror only off Windows; window-op controls wait for the isolated bridge (D045)
       ...(options.frame === false
-        ? [windowControlsScript({ nativeOpChannel: options.nativeOpChannel === true })]
+        ? [
+            windowControlsScript({
+              nativeOpChannel: options.nativeOpChannel === true,
+              resizeEdges: options.resizeEdges === true,
+            }),
+          ]
         : []),
       ...(options.domReadyWorld === 'page' ? [domReady] : []),
     ],

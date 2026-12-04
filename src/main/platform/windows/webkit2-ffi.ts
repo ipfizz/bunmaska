@@ -1,17 +1,14 @@
-import { FFIType, ptr } from 'bun:ffi';
+import { type FFIFunction, FFIType } from 'bun:ffi';
 import { dlopen } from '../dlopen';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BUNDLED_ENGINE_DIRNAME } from '../../../common/engine-store';
 import { FFIError } from '../../../common/errors';
-import {
-  prepareEngineForLoad,
-  type ResolveDeps,
-  resolveEngine,
-  resolveEngineWith,
-} from '../../engine/resolve';
-import { winLibraryAccessor, wstr } from './win32';
+import { type EngineResolution, prepareEngineForLoad, resolveEngine } from '../../engine/resolve';
+import { libraryAccessor } from '../library-accessor';
+import { wstr } from './win32';
 import { loadKernel32 } from './win32-ffi';
+import { installTerminatingExit } from './windows-exit';
 
 // Opaque `WK*Ref` handles bind as `ptr`; `size_t` is `u64` on x64. Windows ships no system
 // WebKit, so a `system` resolution means "no engine" here.
@@ -24,6 +21,13 @@ const WEBKIT2_SYMBOLS = {
   WKPageConfigurationSetContext: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
   WKPageConfigurationSetUserContentController: {
     args: [FFIType.ptr, FFIType.ptr],
+    returns: FFIType.void,
+  },
+  WKPageConfigurationSetPreferences: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+  WKPreferencesCreate: { args: [], returns: FFIType.ptr },
+  // (WKPreferencesRef, bool); declared in WKPreferencesRefPrivate.h, still WK_EXPORT.
+  WKPreferencesSetFileAccessFromFileURLsAllowed: {
+    args: [FFIType.ptr, FFIType.u8],
     returns: FFIType.void,
   },
 
@@ -47,8 +51,8 @@ const WEBKIT2_SYMBOLS = {
   WKPageCanGoForward: { args: [FFIType.ptr], returns: FFIType.bool },
   WKPageCopyActiveURL: { args: [FFIType.ptr], returns: FFIType.ptr },
   WKPageCopyTitle: { args: [FFIType.ptr], returns: FFIType.ptr },
-  // (page, script, void* context, completion): both NULL; executeJavaScript results
-  // return out-of-band over a script message (D022b).
+  // (page, script, void* context, completion(WKTypeRef result, WKErrorRef, void* context)); this
+  // build hands a throw back as a NULL result and a NULL error, as it does `undefined`.
   WKPageEvaluateJavaScriptInMainFrame: {
     args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
     returns: FFIType.void,
@@ -124,6 +128,9 @@ const WEBKIT2_SYMBOLS = {
   WKRelease: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
 
+/** `(HANDLE)-1`, the current-process pseudo-handle. */
+const CURRENT_PROCESS = 0xffffffffffffffffn;
+
 /** `_WKUserScriptInjectionTime`: inject before the page's own scripts run. */
 export const WK_INJECT_AT_DOCUMENT_START = 0;
 
@@ -136,30 +143,151 @@ export const bundledEngineDir = (
   return exists(join(dir, 'WebKit2.dll')) ? dir : undefined;
 };
 
-/** The engine dir to load: a pin beats a {@link bundledEngineDir}; `undefined` if neither. */
-export const resolveWindowsEngineDir = (
-  deps: ResolveDeps & { readonly execPath?: string } = {},
-): string | undefined => {
-  const resolution = resolveEngineWith(deps);
+/**
+ * The engine dir to load (a pin beats a {@link bundledEngineDir}; `undefined` if neither) and the
+ * resolver warnings that still apply. A bundled engine is the build's own pin, embedded, so the
+ * store not holding that pin is no warning there.
+ */
+export const windowsEngine = (
+  resolution: EngineResolution = resolveEngine(),
+  execPath: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+): { readonly dir: string | undefined; readonly warnings: readonly string[] } => {
   if (resolution.mode === 'pinned') {
-    return resolution.libDir;
+    return { dir: resolution.libDir, warnings: resolution.warnings };
   }
-  return bundledEngineDir(deps.execPath ?? process.execPath, deps.exists ?? existsSync);
+  const bundled = bundledEngineDir(execPath, exists);
+  return { dir: bundled, warnings: bundled === undefined ? resolution.warnings : [] };
 };
 
+/** {@link windowsEngine}'s dir. */
+export const resolveWindowsEngineDir = (
+  resolution: EngineResolution = resolveEngine(),
+  execPath: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined => windowsEngine(resolution, execPath, exists).dir;
+
 /** Memoised `WebKit2.dll` symbols; the engine dir goes on the DLL search path for its closure. */
-export const loadWebKit2 = winLibraryAccessor('WebKit2', () => {
-  // Links a store pin (so prune keeps it) and prints resolver warnings, bundled engine or not.
-  prepareEngineForLoad(resolveEngine(), (text) => process.stderr.write(text));
-  // Never resolveEngineWith alone: it misses the engine bundled next to the executable.
-  const dir = resolveWindowsEngineDir();
+export const loadWebKit2 = libraryAccessor('windows', 'WebKit2', () => {
+  const resolution = resolveEngine();
+  const { dir, warnings } = windowsEngine(resolution);
+  // Links a store pin (so prune keeps it) and prints the warnings a bundled engine leaves.
+  prepareEngineForLoad({ ...resolution, warnings: [...warnings] }, (text) =>
+    process.stderr.write(text),
+  );
   if (dir === undefined) {
-    const detail = resolveEngineWith().warnings.join('; ');
+    const detail = warnings.join('; ');
     throw new FFIError(
-      `no WinCairo WebKit engine configured${detail.length > 0 ? ` (${detail})` : ''}; bundle one ` +
-        'with `bunmaska build --embed-engine`, set BUNMASKA_WEBKIT_PATH, or pin an installed engine',
+      `no WinCairo WebKit engine for this app${detail.length > 0 ? ` (${detail})` : ''}: ` +
+        '`bunmaska engine available` lists them, `bunmaska engine install <id>` installs one and ' +
+        '`bunmaska engine use <id>` pins it; a built app ships one with engine.embed: true',
     );
   }
-  loadKernel32().symbols.SetDllDirectoryW(ptr(wstr(dir)));
-  return dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
+  loadKernel32().symbols.SetDllDirectoryW(wstr(dir));
+  const library = dlopen(`${dir}\\WebKit2.dll`, WEBKIT2_SYMBOLS);
+  // From the first engine load on, a session-only app included, every exit is a kill (D043).
+  installTerminatingExit((code) =>
+    loadKernel32().symbols.TerminateProcess(CURRENT_PROCESS, code >>> 0),
+  );
+  return library;
+});
+
+/** `(WKWebsiteDataStoreConfigurationRef, WKStringRef path) -> void`. */
+const SET_PATH = { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void } as const;
+/** `(WKWebsiteDataStoreRef, void* context, void (*done)(void* context)) -> void`, async. */
+const REMOVE_DATA = {
+  args: [FFIType.ptr, FFIType.ptr, FFIType.ptr],
+  returns: FFIType.void,
+} as const;
+
+/**
+ * Symbols added without a Windows machine to try them on, each group bound apart: in
+ * {@link loadWebKit2}'s table a symbol this build lacks fails the whole engine, here only its
+ * feature (`undefined`), which then keeps its earlier behaviour.
+ */
+export const loadOptionalWebKit2 = libraryAccessor('windows', 'WebKit2 (optional)', () => {
+  loadWebKit2();
+  const path = `${resolveWindowsEngineDir()}\\WebKit2.dll`;
+  const bind = <Fns extends Record<string, FFIFunction>>(symbols: Fns) => {
+    try {
+      return dlopen(path, symbols).symbols;
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    committedUrl: bind({ WKPageCopyCommittedURL: { args: [FFIType.ptr], returns: FFIType.ptr } }),
+    errorDetail: bind({
+      WKErrorCopyDomain: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKErrorCopyFailingURL: { args: [FFIType.ptr], returns: FFIType.ptr },
+    }),
+    // (page, const WKPageStateClientBase*); NULL clears it.
+    pageState: bind({
+      WKPageSetPageStateClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+    }),
+    // Native page-world evaluation (windows-evaluate.ts), which a page's CSP never governs.
+    evaluate: bind({
+      // (page, script, WKDictionaryRef arguments, WKFrameInfoRef frame, context, completion); NULL
+      // arguments would run the script as a program, not as an async function body.
+      WKPageCallAsyncJavaScript: {
+        args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+        returns: FFIType.void,
+      },
+      // (const WKStringRef* keys, const WKTypeRef* values, size_t count)
+      WKDictionaryCreate: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.ptr },
+      WKDoubleGetTypeID: { args: [], returns: FFIType.u32 },
+      WKDoubleGetValue: { args: [FFIType.ptr], returns: FFIType.f64 },
+      WKBooleanGetTypeID: { args: [], returns: FFIType.u32 },
+      WKBooleanGetValue: { args: [FFIType.ptr], returns: FFIType.bool },
+      WKUInt64GetTypeID: { args: [], returns: FFIType.u32 },
+      WKUInt64GetValue: { args: [FFIType.ptr], returns: FFIType.u64 },
+      WKArrayGetTypeID: { args: [], returns: FFIType.u32 },
+      WKArrayGetSize: { args: [FFIType.ptr], returns: FFIType.u64 },
+      WKArrayGetItemAtIndex: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.ptr },
+      WKDictionaryGetTypeID: { args: [], returns: FFIType.u32 },
+      // (dictionary) -> WKArrayRef of its WKString keys, +1.
+      WKDictionaryCopyKeys: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKDictionaryGetItemForKey: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
+    }),
+    // The app's own data store (windows-web-context.ts).
+    dataStore: bind({
+      WKWebsiteDataStoreConfigurationCreate: { args: [], returns: FFIType.ptr },
+      WKWebsiteDataStoreConfigurationSetGeneralStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetLocalStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetIndexedDBDatabaseDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetNetworkCacheDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetCacheStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetServiceWorkerRegistrationDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetMediaKeysStorageDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetWebSQLDatabaseDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetResourceLoadStatisticsDirectory: SET_PATH,
+      WKWebsiteDataStoreConfigurationSetCookieStorageFile: SET_PATH,
+      WKWebsiteDataStoreCreateWithConfiguration: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKPageConfigurationSetWebsiteDataStore: {
+        args: [FFIType.ptr, FFIType.ptr],
+        returns: FFIType.void,
+      },
+    }),
+    // The rest of session.clearStorageData's wipe (windows-session.ts).
+    storageRemovers: bind({
+      WKWebsiteDataStoreRemoveLocalStorage: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveAllIndexedDatabases: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveAllServiceWorkerRegistrations: REMOVE_DATA,
+      WKWebsiteDataStoreRemoveNetworkCache: REMOVE_DATA,
+    }),
+    // (page, double): the page's device pixel ratio, which follows the window's monitor.
+    backingScale: bind({
+      WKPageSetCustomBackingScaleFactor: {
+        args: [FFIType.ptr, FFIType.f64],
+        returns: FFIType.void,
+      },
+    }),
+    // (page, const WKPageUIClientBase*), NULL clears it; the rest read a window.open's URL.
+    uiClient: bind({
+      WKPageSetPageUIClient: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+      WKNavigationActionCopyRequest: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKURLRequestCopyURL: { args: [FFIType.ptr], returns: FFIType.ptr },
+      WKRetain: { args: [FFIType.ptr], returns: FFIType.ptr },
+    }),
+  };
 });

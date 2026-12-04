@@ -1,6 +1,5 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBSOUP_PATH = 'libsoup-3.0.so.0';
@@ -54,23 +53,33 @@ export const SOUP_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
   },
+  // (SoupMessageHeadersType) -> SoupMessageHeaders*; RESPONSE is 1.
+  soup_message_headers_new: {
+    args: [FFIType.i32],
+    returns: FFIType.pointer,
+  },
+  soup_message_headers_append: {
+    args: [FFIType.pointer, FFIType.cstring, FFIType.cstring],
+    returns: FFIType.void,
+  },
+  // (SoupMessageHeadersIter* out /*3 pointers*/, SoupMessageHeaders*)
+  soup_message_headers_iter_init: {
+    args: [FFIType.pointer, FFIType.pointer],
+    returns: FFIType.void,
+  },
+  // (iter, const char** name, const char** value) -> gboolean; the strings are borrowed.
+  soup_message_headers_iter_next: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.i32,
+  },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof SOUP_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
+/** `SOUP_MESSAGE_HEADERS_RESPONSE`, the type WebKit requires for a scheme response's headers. */
+export const SOUP_MESSAGE_HEADERS_RESPONSE = 1;
 
-export const loadSoupFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadSoupFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBSOUP_PATH, SOUP_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+/** `sizeof(SoupMessageHeadersIter)`: three pointers. */
+export const SOUP_MESSAGE_HEADERS_ITER_SIZE = 24;
+
+export const loadSoupFFI = libraryAccessor('linux', 'loadSoupFFI()', () =>
+  dlopenLinux(LIBSOUP_PATH, SOUP_FFI_SYMBOLS),
+);

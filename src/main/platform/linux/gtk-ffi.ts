@@ -1,9 +1,12 @@
 import { FFIType } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
 const LIBGTK_PATH = 'libgtk-4.so.1';
+
+/** `gboolean` values. */
+export const GTK_TRUE = 1;
+export const GTK_FALSE = 0;
 
 export const GTK_FFI_SYMBOLS = {
   gtk_init_check: {
@@ -83,6 +86,14 @@ export const GTK_FFI_SYMBOLS = {
     args: [],
     returns: FFIType.pointer,
   },
+  gtk_about_dialog_set_program_name: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
+  gtk_about_dialog_set_version: {
+    args: [FFIType.pointer, FFIType.cstring],
+    returns: FFIType.void,
+  },
   gtk_window_set_decorated: {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
@@ -90,6 +101,10 @@ export const GTK_FFI_SYMBOLS = {
   gtk_window_set_resizable: {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
+  },
+  gtk_window_get_resizable: {
+    args: [FFIType.pointer],
+    returns: FFIType.i32,
   },
   gtk_window_fullscreen: {
     args: [FFIType.pointer],
@@ -107,24 +122,42 @@ export const GTK_FFI_SYMBOLS = {
     args: [],
     returns: FFIType.pointer,
   },
+  gtk_print_settings_new: {
+    args: [],
+    returns: FFIType.pointer,
+  },
+  gtk_print_settings_set: {
+    args: [FFIType.pointer, FFIType.cstring, FFIType.cstring],
+    returns: FFIType.void,
+  },
+  // (GtkPrinterFunc func, data, GDestroyNotify destroy, gboolean wait) -> void. A TRUE wait runs
+  // a nested main loop until every backend has listed (CUPS included): never pass TRUE (D020).
+  gtk_enumerate_printers: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
+  // (printer) -> GtkPrintBackend* (transfer-none).
+  gtk_printer_get_backend: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (GtkWidget*) -> GtkNative* (transfer-none): the window a widget is in.
+  gtk_widget_get_native: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (GtkNative*) -> GdkSurface* (transfer-none; NULL until the window is realized).
+  gtk_native_get_surface: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // (printer) -> const char* (transfer-none; translated for the file printer).
+  gtk_printer_get_name: {
+    args: [FFIType.pointer],
+    returns: FFIType.pointer,
+  },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof GTK_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-/** GTK 4 has no `gtk_window_is_minimized`: minimized state is tracked in JS. */
-export const loadGtkFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadGtkFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBGTK_PATH, GTK_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
+export const loadGtkFFI = libraryAccessor('linux', 'loadGtkFFI()', () =>
+  dlopenLinux(LIBGTK_PATH, GTK_FFI_SYMBOLS),
+);

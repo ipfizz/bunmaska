@@ -7,7 +7,7 @@ export interface FaqItem {
 export const faq: readonly FaqItem[] = [
   {
     q: 'Is bunmaska production-ready?',
-    a: "No. It's alpha, and it says so. Use it for the app you were going to rewrite anyway; if you're a large company evaluating it, please read the word 'alpha' three more times before proceeding.",
+    a: "No. It's beta, and it says so. Use it for the app you were going to rewrite anyway; if you're a large company evaluating it, please read the word 'beta' three more times before proceeding.",
   },
   {
     q: 'Why use bunmaska instead of Electron?',
@@ -15,11 +15,11 @@ export const faq: readonly FaqItem[] = [
   },
   {
     q: 'Does bunmaska really have no Chromium?',
-    a: "Correct. macOS and Linux render on the system's own WebKit (WKWebView and WebKitGTK); Windows ships a from-source WinCairo WebKit - the real WebKit port, never WebView2 or Chromium.",
+    a: "Your app ships none. macOS and Linux render on the system's own WebKit (WKWebView and WebKitGTK); Windows ships a from-source WinCairo WebKit - the real WebKit port, never WebView2. The one Chromium in the project is opt-in: an experimental Blink engine on macOS, for development, that never ships inside an app.",
   },
   {
     q: 'How is bunmaska a drop-in Electron replacement?',
-    a: "It keeps Electron's module names and shapes - app, BrowserWindow, ipcMain, ipcRenderer, Menu, dialog, clipboard, webContents - so migrating is mostly changing an import. It covers most of the surface a real app uses; the exact per-method parity, per platform, lives in the parity matrix.",
+    a: "It keeps Electron's module names and shapes - app, BrowserWindow, ipcMain, ipcRenderer, Menu, dialog, clipboard, webContents - so most apps migrate by aliasing the electron package to bunmaska. It covers most of the surface a real app uses; the exact per-method parity, per platform, lives in the parity matrix.",
   },
   {
     q: 'How do native modules work without node-gyp?',
@@ -27,7 +27,7 @@ export const faq: readonly FaqItem[] = [
   },
   {
     q: 'What breaks?',
-    a: "It's alpha: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure), and a few APIs differ per platform. We publish exactly which on the parity matrix. It's also single-process, so there's no per-window crash isolation - that's the price of the lightness.",
+    a: "It's beta: some of the Electron surface isn't implemented yet (it throws a clear error naming the missing module, not a mystery failure), and a few APIs differ per platform. We publish exactly which on the parity matrix. And pages never get Node, so code that relies on nodeIntegration has to move behind a preload first.",
   },
 ];
 
@@ -40,7 +40,7 @@ export const homeFaq: readonly FaqItem[] = [
   },
   {
     q: 'Production-ready?',
-    a: 'It says alpha for a reason. Use it for the thing you were going to rewrite anyway.',
+    a: 'It says beta for a reason. Use it for the thing you were going to rewrite anyway.',
   },
   {
     q: 'Why no Chromium?',

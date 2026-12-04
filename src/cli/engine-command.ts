@@ -1,7 +1,8 @@
 import { existsSync, statSync } from 'node:fs';
 import {
+  classifyPin,
   compareEngineIds,
-  type EngineRef,
+  isEngineId,
   isSystemEngine,
   parseEngineId,
 } from '../common/engine-id';
@@ -16,15 +17,9 @@ import {
   installFromUrl,
 } from './engine-remote';
 import { resolveEnginePublicKey } from './engine-signature';
-import {
-  gc,
-  type InstallResult,
-  installFromDir,
-  isInstalled,
-  listInstalled,
-  readLinks,
-  verifyEngine,
-} from '../common/engine-store';
+import { type InstallResult, installFromDir } from '../common/engine-install';
+import { gc, readLinks } from '../common/engine-links';
+import { isInstalled, listInstalled, verifyEngine } from '../common/engine-store';
 
 export type EngineCommandDeps = {
   /** The engine store root (the `webkit/` dir). */
@@ -57,25 +52,17 @@ const sortIds = (ids: readonly string[]): string[] =>
   });
 
 /** The pinned engine declared by a project's config (defaults to the system sentinel). */
-const configPin = (config: BunmaskaConfig): string => config.engine?.webkit ?? 'system';
+export const configPin = (config: BunmaskaConfig): string => config.engine?.webkit ?? 'system';
 
-type PinState = 'system' | 'bare' | 'foreign' | 'installed' | 'missing';
+export type PinState = 'system' | 'bare' | 'foreign' | 'installed' | 'missing';
 
 /** How this machine treats a pin; `foreign` = built for another os/arch, never loaded here. */
-const pinState = (pin: string, root: string): PinState => {
-  if (isSystemEngine(pin)) {
-    return 'system';
+export const pinState = (pin: string, root: string): PinState => {
+  const kind = classifyPin(pin, { os: currentPlatform(), arch: currentArch() }).kind;
+  if (kind === 'usable') {
+    return isInstalled(root, pin) ? 'installed' : 'missing';
   }
-  let ref: EngineRef;
-  try {
-    ref = parseEngineId(pin);
-  } catch {
-    return 'bare';
-  }
-  if (ref.os !== currentPlatform() || ref.arch !== currentArch()) {
-    return 'foreign';
-  }
-  return isInstalled(root, pin) ? 'installed' : 'missing';
+  return kind === 'malformed' ? 'bare' : kind;
 };
 
 const runList = (deps: EngineCommandDeps): number => {
@@ -153,19 +140,6 @@ const runWhich = async (target: string | undefined, deps: EngineCommandDeps): Pr
 const installedMessage = (result: InstallResult): string =>
   result.installed ? `installed ${result.id}` : `${result.id} is already installed (nothing to do)`;
 
-/** True for a bare, well-formed engine-id (not `system`, not a path, not a URL). */
-const isBareEngineId = (source: string): boolean => {
-  if (isSystemEngine(source)) {
-    return false;
-  }
-  try {
-    parseEngineId(source);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const runInstall = async (source: string, deps: EngineCommandDeps): Promise<number> => {
   const isUrl = /^https?:\/\//.test(source);
   // A local dir wins over feed routing (even one named like an engine-id), and a
@@ -175,7 +149,7 @@ const runInstall = async (source: string, deps: EngineCommandDeps): Promise<numb
     deps.out(installedMessage(await install(deps.root, source)));
     return 0;
   }
-  if (!isUrl && !isBareEngineId(source)) {
+  if (!isUrl && !isEngineId(source)) {
     deps.err(
       `bunmaska engine install: ${JSON.stringify(source)} is neither a local engine directory, an ` +
         'engine-id, nor an http(s) feed URL. Pass a built engine dir, an engine-id, or a .tar.zst URL.',
@@ -291,7 +265,7 @@ const dispatch = async (sub: EngineSubcommand, deps: EngineCommandDeps): Promise
 };
 
 /** Print a failure as one `bunmaska <label>: <message>` line; resolves to exit code 1. */
-const failed = (label: string, deps: EngineCommandDeps, error: unknown): number => {
+export const failed = (label: string, deps: EngineCommandDeps, error: unknown): number => {
   deps.err(`bunmaska ${label}: ${error instanceof Error ? error.message : String(error)}`);
   return 1;
 };
@@ -305,54 +279,5 @@ export const runEngine = async (
     return await dispatch(sub, deps);
   } catch (error) {
     return failed(`engine ${sub.action}`, deps, error);
-  }
-};
-
-const doctor = async (target: string | undefined, deps: EngineCommandDeps): Promise<number> => {
-  const installed = listInstalled(deps.root);
-  deps.out('Bunmaska doctor');
-  deps.out(`  bun:       ${Bun.version}`);
-  deps.out(`  platform:  ${currentPlatform()}-${currentArch()}`);
-  deps.out(`  store:     ${deps.root}`);
-  deps.out(`  engines:   ${installed.length} installed`);
-  const webkit = {
-    macos: 'system WKWebView (pinning deferred on macOS)',
-    linux: 'WebKitGTK 6.0 (system soname libwebkitgtk-6.0.so.4)',
-    windows: 'WinCairo WebKit (no system WebKit: bundle one or pin an installed engine)',
-  }[currentPlatform()];
-  deps.out(`  webkit:    ${webkit}`);
-
-  const config = await deps.readConfig(target ?? '.');
-  const pin = configPin(config);
-  switch (pinState(pin, deps.root)) {
-    case 'system':
-      deps.out('  project:   system WebKit (no pin)');
-      return 0;
-    case 'bare':
-      deps.out(`  project:   pins ${pin} (bare version, not resolved yet: builds bake \`system\`)`);
-      return 0;
-    case 'foreign':
-      deps.out(`  project:   pins ${pin} (built for another os/arch, not used on this machine)`);
-      return 0;
-    case 'installed':
-      deps.out(`  project:   pins ${pin} [installed ✓]`);
-      return 0;
-    case 'missing':
-      deps.err(
-        `  project:   pins ${pin} [NOT installed ✗]: run \`bunmaska engine install ${pin}\``,
-      );
-      return 1;
-  }
-};
-
-/** Exits 1 when the project pins an uninstalled engine for this machine, or doctor fails. */
-export const runDoctor = async (
-  target: string | undefined,
-  deps: EngineCommandDeps,
-): Promise<number> => {
-  try {
-    return await doctor(target, deps);
-  } catch (error) {
-    return failed('doctor', deps, error);
   }
 };

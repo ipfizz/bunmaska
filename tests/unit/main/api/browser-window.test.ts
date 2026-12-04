@@ -2,236 +2,46 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InvalidArgumentError } from '../../../../src/common/errors';
-import { app } from '../../../../src/main/api/app';
+import { type LogRecord, resetLogger, setLogSink } from '../../../../src/common/logger';
+import { reportCallbackError } from '../../../../src/common/report-error';
+import { app, resetAppForTesting, setAppEnvironmentForTesting } from '../../../../src/main/api/app';
+import { setAppErrorReporter } from '../../../../src/main/api/app-lifecycle';
 import {
   Menu,
+  realizeMenu,
   resetApplicationMenuForTesting,
   setMenuRealizerForTesting,
 } from '../../../../src/main/api/menu';
-import {
-  BrowserWindow,
-  resetWindowRegistryForTesting,
-} from '../../../../src/main/api/browser-window';
+import { BrowserWindow } from '../../../../src/main/api/browser-window';
+import { resetWindowRegistryForTesting } from '../../../../src/main/api/browser-window-registry';
 import { protocol } from '../../../../src/main/api/protocol';
-import { session } from '../../../../src/main/api/session';
-import { resetWebContentsIdsForTesting } from '../../../../src/main/api/web-contents';
+import { resetSessionForTesting, session } from '../../../../src/main/api/session';
+import { resetWebContentsIdsForTesting, WebContents } from '../../../../src/main/api/web-contents';
+import { webContents } from '../../../../src/main/api/web-contents-module';
 import { resetBootstrapForTesting } from '../../../../src/main/bootstrap';
+import { resetInertWarningsForTesting } from '../../../../src/main/member-shims';
 import { setNativeAppForTesting } from '../../../../src/main/native-app';
-import type {
-  NativeApplication,
-  NativeWebContents,
-  NativeWindow,
-  NativeWindowOptions,
-  Rect,
-  WindowEventType,
-} from '../../../../src/main/platform/native';
+import type { NativeWindowOptions, WindowEventType } from '../../../../src/main/platform/native';
+import { appEnvironmentAt } from '../../../helpers/app-env';
+import { type FakeWindow, makeFakeApp, makeFakeWindow } from '../../../helpers/fake-native-app';
 import { armInertObservers, inertMenuRealizer } from '../../../helpers/inert-observers';
 import { appExitCodes, installSafeAppExit } from '../../../helpers/safe-app-exit';
 import type { NativeMenuItemSpec } from '../../../../src/main/platform/services';
 
-type FakeWindow = NativeWindow & {
-  fireClosed: () => void;
-  /** Fire a non-preventable window event up through the seam. */
-  fireEvent: (type: WindowEventType) => void;
-  /**
-   * Simulate a native close attempt: run the registered close callback. Returns
-   * whether the close was vetoed (callback returned true). When not vetoed, the
-   * fake fires `onClosed` like a real backend would.
-   */
-  fireCloseRequest: () => boolean;
-  /** Number of times the (idempotent) teardown ran. */
-  teardownCount: () => number;
-  /** The User-Agent applied to this window's web contents, if any. */
-  appliedUserAgent: () => string | undefined;
-  /** The last opacity pushed to the native window, if any. */
-  appliedOpacity: () => number | undefined;
-  /** The last resizable flag pushed to the native window, if any. */
-  appliedResizable: () => boolean | undefined;
-  /** The last minimum size pushed to the native window, if any. */
-  appliedMinSize: () => [number, number] | undefined;
-  /** Whether `center` was called on the native window. */
-  wasCentered: () => boolean;
-};
-
-const makeFakeWindow = (options: NativeWindowOptions): FakeWindow => {
-  let title = options.title;
-  let visible = options.show;
-  let bounds: Rect = { x: 0, y: 0, width: options.width, height: options.height };
-  let maximized = false;
-  let minimized = false;
-  let fullscreen = false;
-  let focused = false;
-  let onClosed: (() => void) | undefined;
-  let onClose: (() => boolean) | undefined;
-  let teardowns = 0;
-  let tornDown = false;
-  const eventCallbacks = new Map<WindowEventType, () => void>();
-  const teardown = (): void => {
-    if (tornDown) {
-      return;
-    }
-    tornDown = true;
-    teardowns += 1;
-  };
-  let appliedUserAgent: string | undefined;
-  let appliedOpacity: number | undefined;
-  let appliedResizable: boolean | undefined;
-  let appliedMinSize: [number, number] | undefined;
-  let centered = false;
-  const webContents: NativeWebContents = {
-    loadURL: () => undefined,
-    loadHTML: () => undefined,
-    getURL: () => 'about:blank',
-    getTitle: () => '',
-    reload: () => undefined,
-    reloadIgnoringCache: () => undefined,
-    stop: () => undefined,
-    goBack: () => undefined,
-    goForward: () => undefined,
-    canGoBack: () => false,
-    canGoForward: () => false,
-    executeJavaScript: () => Promise.resolve(undefined),
-    printToPDF: () => Promise.resolve(new Uint8Array(0)),
-    capturePage: () => Promise.resolve(new Uint8Array(0)),
-    openDevTools: () => undefined,
-    closeDevTools: () => undefined,
-    setZoomFactor: () => undefined,
-    setUserAgent: (ua) => {
-      appliedUserAgent = ua;
-    },
-    sendEnvelopeToRenderer: () => undefined,
-    onRendererEnvelope: () => undefined,
-    onNavigation: () => undefined,
-    setWindowOpenHandler: () => undefined,
-    sendInputEvent: () => undefined,
-  };
-  return {
-    webContents,
-    setTitle: (t) => {
-      title = t;
-    },
-    getTitle: () => title,
-    setSize: (w, h) => {
-      bounds = { ...bounds, width: w, height: h };
-    },
-    setPosition: (x, y) => {
-      bounds = { ...bounds, x, y };
-    },
-    setBounds: (b) => {
-      bounds = { ...b };
-    },
-    getBounds: () => bounds,
-    setResizable: (r) => {
-      appliedResizable = r;
-    },
-    setOpacity: (o) => {
-      appliedOpacity = o;
-    },
-    setMinimumSize: (w, h) => {
-      appliedMinSize = [w, h];
-    },
-    center: () => {
-      centered = true;
-    },
-    show: () => {
-      visible = true;
-      eventCallbacks.get('show')?.();
-    },
-    hide: () => {
-      visible = false;
-    },
-    isVisible: () => visible,
-    focus: () => {
-      visible = true;
-      focused = true;
-    },
-    minimize: () => {
-      minimized = true;
-    },
-    maximize: () => {
-      maximized = true;
-    },
-    unmaximize: () => {
-      maximized = false;
-    },
-    isMaximized: () => maximized,
-    isMinimized: () => minimized,
-    restore: () => {
-      minimized = false;
-    },
-    isFocused: () => focused,
-    setFullScreen: (flag) => {
-      fullscreen = flag;
-    },
-    isFullScreen: () => fullscreen,
-    setAlwaysOnTop: () => undefined,
-    close: () => {
-      // A real backend routes programmatic close through the same delegate path:
-      // consult the veto, and only on a non-veto run teardown + fire closed.
-      if (onClose?.() === true) {
-        return;
-      }
-      teardown();
-      onClosed?.();
-    },
-    destroy: () => {
-      teardown();
-      onClosed?.();
-    },
-    onClosed: (cb) => {
-      onClosed = cb;
-    },
-    onClose: (cb) => {
-      onClose = cb;
-    },
-    onWindowEvent: (type, cb) => {
-      eventCallbacks.set(type, cb);
-    },
-    popupMenu: () => undefined,
-    closePopupMenu: () => undefined,
-    fireClosed: () => onClosed?.(),
-    fireEvent: (type) => eventCallbacks.get(type)?.(),
-    fireCloseRequest: () => {
-      if (onClose?.() === true) {
-        return true;
-      }
-      teardown();
-      onClosed?.();
-      return false;
-    },
-    teardownCount: () => teardowns,
-    appliedUserAgent: () => appliedUserAgent,
-    appliedOpacity: () => appliedOpacity,
-    appliedResizable: () => appliedResizable,
-    appliedMinSize: () => appliedMinSize,
-    wasCentered: () => centered,
-  };
-};
-
-const makeFakeApp = (): {
-  native: NativeApplication;
-  created: NativeWindowOptions[];
-  windows: FakeWindow[];
-} => {
-  const created: NativeWindowOptions[] = [];
-  const windows: FakeWindow[] = [];
-  const native: NativeApplication = {
-    start: () => undefined,
-    onReady: (cb) => cb(),
-    quit: () => undefined,
-    createWindow: (options) => {
-      created.push(options);
-      const window = makeFakeWindow(options);
-      windows.push(window);
-      return window;
-    },
-  };
-  return { native, created, windows };
-};
-
 let created: NativeWindowOptions[];
 let windows: FakeWindow[];
+let fakeApp: ReturnType<typeof makeFakeApp>;
+
+const throwListenerBug = (): never => {
+  throw new Error('listener bug');
+};
+
+/** Collects what the app reports from a throwing listener, until the test ends. */
+const reportAppErrors = (): unknown[] => {
+  const reported: unknown[] = [];
+  setAppErrorReporter(app, (error) => reported.push(error));
+  return reported;
+};
 
 beforeEach(() => {
   armInertObservers();
@@ -240,18 +50,19 @@ beforeEach(() => {
   resetWebContentsIdsForTesting();
   resetBootstrapForTesting();
   installSafeAppExit();
-  const fake = makeFakeApp();
-  created = fake.created;
-  windows = fake.windows;
-  setNativeAppForTesting(fake.native);
+  fakeApp = makeFakeApp();
+  created = fakeApp.created;
+  windows = fakeApp.windows;
+  setNativeAppForTesting(fakeApp.native);
 });
 
 afterEach(() => {
+  setAppErrorReporter(app, reportCallbackError);
   setNativeAppForTesting(undefined);
   setMenuRealizerForTesting(undefined);
   resetApplicationMenuForTesting();
-  app.resetForTesting();
-  session.defaultSession.resetForTesting();
+  resetAppForTesting(app);
+  resetSessionForTesting(session.defaultSession);
 });
 
 describe('BrowserWindow default-session user agent', () => {
@@ -264,6 +75,13 @@ describe('BrowserWindow default-session user agent', () => {
   test('does not override the user agent when the session has none', () => {
     new BrowserWindow();
     expect(windows[0]?.appliedUserAgent()).toBeUndefined();
+  });
+
+  test("never pins the engine's own user agent, which the session reports by default", () => {
+    setNativeAppForTesting({ ...fakeApp.native, defaultUserAgent: () => 'Engine/1.0' });
+    const win = new BrowserWindow();
+    expect(windows[0]?.appliedUserAgent()).toBeUndefined();
+    expect(win.webContents.getUserAgent()).toBe('Engine/1.0');
   });
 
   test('applies app.userAgentFallback when the session has no override', () => {
@@ -327,10 +145,53 @@ describe('BrowserWindow runtime setters', () => {
   });
 });
 
-describe('BrowserWindow construction', () => {
-  test('applies default options when none are given', () => {
+describe('BrowserWindow.loadURL', () => {
+  test("returns the web contents' load promise", async () => {
     const win = new BrowserWindow();
-    expect(created[0]).toEqual({ width: 800, height: 600, title: 'Bunmaska', show: false });
+    const loaded = win.loadURL('https://app.test/');
+    for (const type of ['did-start-loading', 'did-finish-load', 'did-stop-loading'] as const) {
+      windows[0]?.fireNavigation({ type });
+    }
+    await loaded;
+    expect(win.webContents.isLoading()).toBe(false);
+  });
+});
+
+describe('BrowserWindow construction', () => {
+  test("Electron's placement options apply through the window's own setters", () => {
+    const win = new BrowserWindow({
+      x: 40,
+      y: 60,
+      minWidth: 320,
+      minHeight: 240,
+      alwaysOnTop: true,
+      opacity: 0.5,
+    });
+    expect(win.getPosition()).toEqual([40, 60]);
+    expect(win.getMinimumSize()).toEqual([320, 240]);
+    expect(windows[0]?.alwaysOnTop).toEqual([true]);
+    expect(win.getOpacity()).toBe(0.5);
+  });
+
+  test('center applies only without an explicit position, which needs both x and y', () => {
+    new BrowserWindow({ center: true, x: 10 });
+    new BrowserWindow({ center: true, x: 10, y: 20 });
+    expect(windows[0]?.wasCentered()).toBe(true);
+    expect(windows[1]?.wasCentered()).toBe(false);
+  });
+
+  test('a named partition throws instead of sharing the one session, before a window opens', () => {
+    expect(() => new BrowserWindow({ webPreferences: { partition: 'persist:account' } })).toThrow(
+      "'webPreferences.partition' is not supported",
+    );
+    expect(created).toEqual([]);
+    expect(() => new BrowserWindow({ webPreferences: { partition: '' } })).not.toThrow();
+  });
+
+  test("applies Electron's defaults when no options are given, titled with the app's name", () => {
+    app.setName('Notes');
+    const win = new BrowserWindow();
+    expect(created[0]).toEqual({ width: 800, height: 600, title: 'Notes', show: false });
     expect(win.isVisible()).toBe(true);
   });
 
@@ -356,13 +217,14 @@ describe('BrowserWindow construction', () => {
     expect(created[0]).toMatchObject({ resizable: false, frame: false, fullscreen: true });
   });
 
-  test('hands the registered protocol schemes and their dispatcher to the backend', () => {
+  test('hands the registered protocol schemes and their dispatcher to the backend', async () => {
     protocol.handle('bmtest', () => ({ data: 'hi', mimeType: 'text/plain' }));
     try {
       new BrowserWindow();
       const served = created[0]?.protocol;
       expect(served?.schemes).toEqual(['bmtest']);
-      expect(served?.dispatch('bmtest://x')?.mimeType).toBe('text/plain');
+      const built = await served?.dispatch({ url: 'bmtest://x', method: 'GET', headers: {} });
+      expect(built?.mimeType).toBe('text/plain');
     } finally {
       protocol.unhandle('bmtest');
     }
@@ -381,19 +243,45 @@ describe('BrowserWindow construction', () => {
     expect(b.id).toBe(a.id + 1);
   });
 
-  test('exposes a WebContents instance', () => {
-    const win = new BrowserWindow();
-    expect(win.webContents).toBeDefined();
-    expect(typeof win.webContents.loadURL).toBe('function');
-  });
-
-  test('is a Node EventEmitter', () => {
-    expect(typeof new BrowserWindow().on).toBe('function');
-  });
-
   test('leaves preloadScript undefined when webPreferences is omitted', () => {
     new BrowserWindow();
     expect(created[0]?.preloadScript).toBeUndefined();
+  });
+});
+
+describe('BrowserWindow webPreferences Bunmaska replaces', () => {
+  const warningsFor = (webPreferences: Record<string, unknown>): string[] => {
+    const warnings: string[] = [];
+    setLogSink((record) => {
+      if (record.level === 'warn') {
+        warnings.push(record.message);
+      }
+    });
+    try {
+      new BrowserWindow({ webPreferences });
+    } finally {
+      resetLogger();
+    }
+    return warnings;
+  };
+
+  test('nodeIntegration: true warns that pages get no Node, pointing at contextBridge', () => {
+    const warnings = warningsFor({ nodeIntegration: true });
+    expect(warnings).toEqual([expect.stringContaining('nodeIntegration')]);
+    expect(warnings[0]).toContain('contextBridge');
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'contextIsolation: false warns that the preload stays isolated',
+    () => {
+      expect(warningsFor({ contextIsolation: false })).toEqual([
+        expect.stringContaining('contextIsolation'),
+      ]);
+    },
+  );
+
+  test("Electron's secure defaults pass without a word", () => {
+    expect(warningsFor({ nodeIntegration: false, contextIsolation: true })).toEqual([]);
   });
 });
 
@@ -408,37 +296,44 @@ describe('BrowserWindow webPreferences.preload', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('reads the preload file and passes its contents as preloadScript', () => {
-    const source = 'window.__bunmaskaPreloadRan = true;\n';
+  /** What the injected preload leaves on its world's global when it runs. */
+  const runInjected = (script: string | undefined): Record<string, unknown> => {
+    const scope: Record<string, unknown> = {};
+    new Function('globalThis', script ?? '')(scope);
+    return scope;
+  };
+
+  test('bundles the preload file and passes it as preloadScript', () => {
     const preloadPath = join(dir, 'preload.js');
-    writeFileSync(preloadPath, source);
+    writeFileSync(preloadPath, 'globalThis.ran = process.type;\n');
 
     new BrowserWindow({ webPreferences: { preload: preloadPath } });
 
-    expect(created[0]?.preloadScript).toBe(source);
+    expect(runInjected(created[0]?.preloadScript)['ran']).toBe('renderer');
   });
 
-  test('resolves a relative preload path against the current working directory', () => {
-    const source = 'void 0;\n';
-    const preloadPath = join(dir, 'relative-preload.js');
-    writeFileSync(preloadPath, source);
-    const cwd = process.cwd();
-    process.chdir(dir);
-    try {
-      new BrowserWindow({ webPreferences: { preload: 'relative-preload.js' } });
-    } finally {
-      process.chdir(cwd);
-    }
+  test('resolves a relative preload path against app.getAppPath(), not the working directory', () => {
+    writeFileSync(join(dir, 'relative-preload.js'), 'globalThis.ran = true;\n');
+    setAppEnvironmentForTesting(app, appEnvironmentAt(dir));
 
-    expect(created[0]?.preloadScript).toBe(source);
+    new BrowserWindow({ webPreferences: { preload: 'relative-preload.js' } });
+
+    expect(runInjected(created[0]?.preloadScript)['ran']).toBe(true);
   });
 
-  test('throws InvalidArgumentError naming the path when the preload is missing', () => {
+  test('opens the window without a missing preload and logs its path, as Electron does', () => {
     const missing = join(dir, 'does-not-exist.js');
-    expect(() => new BrowserWindow({ webPreferences: { preload: missing } })).toThrow(
-      InvalidArgumentError,
-    );
-    expect(() => new BrowserWindow({ webPreferences: { preload: missing } })).toThrow(missing);
+    const records: LogRecord[] = [];
+    setLogSink((record) => records.push(record));
+    try {
+      new BrowserWindow({ webPreferences: { preload: missing } });
+    } finally {
+      resetLogger();
+    }
+    expect(created.at(-1)?.preloadScript).toBeUndefined();
+    expect(records.map((r) => r.message)).toEqual([
+      expect.stringContaining(`Unable to load preload script ${missing}`),
+    ]);
   });
 });
 
@@ -488,14 +383,41 @@ describe('BrowserWindow registry', () => {
       const b = new BrowserWindow();
       b.focus();
       let received: unknown;
-      Menu.buildFromTemplate([
-        { label: 'Go', click: (_item, window) => (received = window) },
-      ]).realize();
+      realizeMenu(
+        Menu.buildFromTemplate([{ label: 'Go', click: (_item, window) => (received = window) }]),
+      );
       specs[0]?.onClick?.();
       expect(received).toBe(b);
     } finally {
       setMenuRealizerForTesting(undefined);
     }
+  });
+});
+
+describe('the webContents module', () => {
+  test('getAllWebContents lists the open windows in creation order, without closed ones', () => {
+    const a = new BrowserWindow();
+    const b = new BrowserWindow();
+    const c = new BrowserWindow();
+    b.close();
+    expect(webContents.getAllWebContents()).toEqual([a.webContents, c.webContents]);
+  });
+
+  test('fromId finds an open web contents by its own id, not its window id', () => {
+    new WebContents(makeFakeWindow({ width: 1, height: 1, title: '', show: false }).webContents);
+    const b = new BrowserWindow();
+    expect(b.webContents.id).not.toBe(b.id);
+    expect(webContents.fromId(b.webContents.id)).toBe(b.webContents);
+    b.close();
+    expect(webContents.fromId(b.webContents.id)).toBeUndefined();
+  });
+
+  test("getFocusedWebContents is the focused window's, else null", () => {
+    new BrowserWindow();
+    const b = new BrowserWindow();
+    expect(webContents.getFocusedWebContents()).toBeNull();
+    b.focus();
+    expect(webContents.getFocusedWebContents()).toBe(b.webContents);
   });
 });
 
@@ -551,7 +473,6 @@ describe('BrowserWindow lifecycle events', () => {
     'unmaximize',
     'minimize',
     'restore',
-    'ready-to-show',
   ];
 
   for (const type of simpleEvents) {
@@ -565,6 +486,70 @@ describe('BrowserWindow lifecycle events', () => {
       expect(fired).toBe(1);
     });
   }
+
+  test("passes Electron's event object first, so minimize-to-tray's preventDefault works", () => {
+    const win = new BrowserWindow();
+    let hidden = false;
+    win.on('minimize', (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      hidden = true;
+    });
+    windows[0]?.fireEvent('minimize');
+    expect(hidden).toBe(true);
+  });
+
+  test('ready-to-show and closed pass an event object too', () => {
+    const win = new BrowserWindow();
+    const got: unknown[] = [];
+    win.on('ready-to-show', (event: unknown) => got.push(event));
+    win.on('closed', (event: unknown) => got.push(event));
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    windows[0]?.fireClosed();
+    expect(got).toHaveLength(2);
+    expect(got.every((event) => typeof event === 'object' && event !== null)).toBe(true);
+  });
+
+  test('ready-to-show fires once, as the first document is ready, not at its full load', () => {
+    const win = new BrowserWindow();
+    const order: string[] = [];
+    win.on('ready-to-show', () => order.push('ready-to-show'));
+    win.webContents.on('dom-ready', () => order.push('dom-ready'));
+    win.webContents.on('did-finish-load', () => order.push('did-finish-load'));
+    windows[0]?.fireNavigation({ type: 'did-start-loading' });
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    windows[0]?.fireNavigation({ type: 'did-finish-load' });
+    windows[0]?.fireNavigation({ type: 'dom-ready' });
+    expect(order).toEqual(['ready-to-show', 'dom-ready', 'did-finish-load', 'dom-ready']);
+  });
+
+  test('a page that reports no dom-ready is ready to show at its load', () => {
+    const win = new BrowserWindow();
+    let shown = 0;
+    win.on('ready-to-show', () => {
+      shown += 1;
+    });
+    windows[0]?.fireNavigation({ type: 'did-finish-load' });
+    expect(shown).toBe(1);
+  });
+
+  test('a failed first load still shows the window; an aborted one waits for the next', () => {
+    const win = new BrowserWindow();
+    let shown = 0;
+    win.on('ready-to-show', () => {
+      shown += 1;
+    });
+    const fail = (errorCode: number) =>
+      windows[0]?.fireNavigation({
+        type: 'did-fail-load',
+        errorCode,
+        errorDescription: '',
+        url: '',
+      });
+    fail(-3);
+    expect(shown).toBe(0);
+    fail(-102);
+    expect(shown).toBe(1);
+  });
 
   test('a native close request with no listeners proceeds to closed', () => {
     const win = new BrowserWindow();
@@ -638,6 +623,103 @@ describe('BrowserWindow lifecycle events', () => {
     windows[0]?.fireCloseRequest();
     windows[0]?.fireCloseRequest();
     expect(windows[0]?.teardownCount()).toBe(1);
+  });
+});
+
+describe('BrowserWindow page title', () => {
+  const retitle = (title: string): void => {
+    windows[0]?.fireNavigation({ type: 'page-title-updated', title });
+  };
+
+  test("the window takes the page's title, after its page-title-updated", () => {
+    const win = new BrowserWindow({ title: 'Initial' });
+    const seen: unknown[] = [];
+    win.on('page-title-updated', (_event: unknown, title: string, explicitSet: boolean) => {
+      seen.push([title, explicitSet, win.getTitle()]);
+    });
+    retitle('Inbox (3)');
+    expect(seen).toEqual([['Inbox (3)', true, 'Initial']]);
+    expect(win.getTitle()).toBe('Inbox (3)');
+  });
+
+  test("preventDefault keeps the window's own title", () => {
+    const win = new BrowserWindow({ title: 'Mine' });
+    win.on('page-title-updated', (event: { preventDefault(): void }) => event.preventDefault());
+    retitle('Theirs');
+    expect(win.getTitle()).toBe('Mine');
+  });
+
+  test('a page without a title leaves the window title as it was', () => {
+    const win = new BrowserWindow({ title: 'Mine' });
+    let fired = 0;
+    win.on('page-title-updated', () => {
+      fired += 1;
+    });
+    retitle('');
+    expect([fired, win.getTitle()]).toEqual([0, 'Mine']);
+  });
+});
+
+describe('BrowserWindow menu bar', () => {
+  test('removeMenu and setMenu(null) hide the Linux or Windows menu bar for good', () => {
+    const win = new BrowserWindow();
+    win.removeMenu();
+    expect(windows[0]?.menuBarVisibility).toEqual([false]);
+    win.setMenuBarVisibility(true);
+    expect(win.isMenuBarVisible()).toBe(false);
+    new BrowserWindow().setMenu(null);
+    expect(windows[1]?.menuBarVisibility).toEqual([false]);
+  });
+
+  test('setMenuBarVisibility hides and shows the bar, and isMenuBarVisible follows', () => {
+    const win = new BrowserWindow();
+    win.setMenuBarVisibility(false);
+    expect(win.isMenuBarVisible()).toBe(false);
+    win.setMenuBarVisibility(true);
+    expect(win.isMenuBarVisible()).toBe(true);
+    expect(windows[0]?.menuBarVisibility).toEqual([false, true]);
+  });
+
+  test('autoHideMenuBar starts the bar hidden until setAutoHideMenuBar(false)', () => {
+    const win = new BrowserWindow({ autoHideMenuBar: true });
+    expect(windows[0]?.menuBarVisibility).toEqual([false]);
+    expect(win.isMenuBarAutoHide()).toBe(true);
+    win.setAutoHideMenuBar(false);
+    expect(win.isMenuBarVisible()).toBe(true);
+    expect(windows[0]?.menuBarVisibility).toEqual([false, true]);
+  });
+
+  test('setMenu with a menu shows the application menu instead, warning once', () => {
+    const records: string[] = [];
+    setLogSink((record) => records.push(record.message));
+    try {
+      const win = new BrowserWindow();
+      win.removeMenu();
+      win.setMenu(Menu.buildFromTemplate([{ label: 'File' }]));
+      win.setMenu(Menu.buildFromTemplate([{ label: 'Edit' }]));
+      expect(win.isMenuBarVisible()).toBe(true);
+      expect(records.filter((m) => m.startsWith('BrowserWindow.setMenu()'))).toHaveLength(1);
+    } finally {
+      resetLogger();
+      resetInertWarningsForTesting();
+    }
+  });
+
+  test('without a per-window bar (macOS) the calls change nothing native and warn nothing', () => {
+    const records: string[] = [];
+    setLogSink((record) => records.push(record.message));
+    try {
+      const win = new BrowserWindow();
+      const native = windows[0] as Partial<FakeWindow>;
+      delete native.setMenuBarVisible;
+      win.setMenu(Menu.buildFromTemplate([{ label: 'File' }]));
+      win.removeMenu();
+      win.setMenuBarVisibility(false);
+      expect(windows[0]?.menuBarVisibility).toEqual([]);
+      expect(records).toEqual([]);
+    } finally {
+      resetLogger();
+    }
   });
 });
 
@@ -738,12 +820,58 @@ describe('App-level window events', () => {
     expect(appExitCodes()).toEqual([0]);
   });
 
-  test('a throwing closed listener still lets the last close quit the app', () => {
+  test("closing emits the web contents' destroyed right after closed", () => {
     const win = new BrowserWindow();
-    win.on('closed', () => {
+    const order: string[] = [];
+    win.on('closed', () => order.push('closed'));
+    win.webContents.on('destroyed', () => order.push(`destroyed ${win.webContents.isDestroyed()}`));
+    win.close();
+    expect(order).toEqual(['closed', 'destroyed true']);
+  });
+
+  test('a throwing closed or destroyed listener is reported and the last close still quits', () => {
+    for (const listen of [
+      (win: BrowserWindow) => win.on('closed', throwListenerBug),
+      (win: BrowserWindow) => win.webContents.on('destroyed', throwListenerBug),
+    ]) {
+      resetAppForTesting(app);
+      installSafeAppExit();
+      const reported = reportAppErrors();
+      const win = new BrowserWindow();
+      listen(win);
+      expect(() => win.close()).not.toThrow();
+      expect(reported.map((error) => (error as Error).message)).toEqual(['listener bug']);
+      expect(appExitCodes()).toEqual([0]);
+    }
+  });
+
+  test('a throwing close listener is reported and does not veto the close', () => {
+    const reported = reportAppErrors();
+    const win = new BrowserWindow();
+    win.on('close', throwListenerBug);
+    expect(() => win.close()).not.toThrow();
+    expect(win.isDestroyed()).toBe(true);
+    expect(reported).toHaveLength(1);
+  });
+
+  test('a close listener that prevents the close and then throws still vetoes it', () => {
+    reportAppErrors();
+    const win = new BrowserWindow();
+    win.on('close', (event: { preventDefault(): void }) => {
+      event.preventDefault();
       throw new Error('listener bug');
     });
-    expect(() => win.close()).toThrow('listener bug');
+    win.close();
+    expect(win.isDestroyed()).toBe(false);
+  });
+
+  test('app.quit finishes past a throwing closed listener and closes every window', () => {
+    reportAppErrors();
+    const a = new BrowserWindow();
+    const b = new BrowserWindow();
+    a.on('closed', throwListenerBug);
+    app.quit();
+    expect(b.isDestroyed()).toBe(true);
     expect(appExitCodes()).toEqual([0]);
   });
 
@@ -756,6 +884,28 @@ describe('App-level window events', () => {
     app.quit();
     expect(closed).toEqual(['a', 'b']);
     expect(appExitCodes()).toEqual([0]);
+  });
+
+  test("app.quit finishes when one window's closed listener closes another", () => {
+    const main = new BrowserWindow();
+    const prefs = new BrowserWindow();
+    main.on('closed', () => prefs.close());
+    app.quit();
+    expect(prefs.isDestroyed()).toBe(true);
+    expect(appExitCodes()).toEqual([0]);
+  });
+
+  test('app.exit destroys every window without asking: closed fires, close does not', () => {
+    const win = new BrowserWindow();
+    const events: string[] = [];
+    win.on('close', (event: { preventDefault(): void }) => {
+      events.push('close');
+      event.preventDefault();
+    });
+    win.on('closed', () => events.push('closed'));
+    app.exit(4);
+    expect(events).toEqual(['closed']);
+    expect(appExitCodes()).toEqual([4]);
   });
 
   test('a close veto during app.quit keeps the window and cancels the quit', () => {
@@ -808,11 +958,6 @@ describe('BrowserWindow window controls', () => {
     expect(win.isFullScreen()).toBe(true);
     win.setFullScreen(false);
     expect(win.isFullScreen()).toBe(false);
-  });
-
-  test('setAlwaysOnTop does not throw', () => {
-    const win = new BrowserWindow();
-    expect(() => win.setAlwaysOnTop(true)).not.toThrow();
   });
 
   test('destroy force-closes even when a close listener vetoes', () => {

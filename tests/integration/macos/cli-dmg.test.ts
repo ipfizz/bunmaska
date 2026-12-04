@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMacApp } from '../../../src/cli/build-macos';
-import { currentPlatform } from '../../../src/common/platform';
+import { currentArch, currentPlatform } from '../../../src/common/platform';
 
 // `hdiutil verify` checksums the real image; no volume is mounted.
 if (currentPlatform() === 'macos') {
@@ -28,7 +28,7 @@ if (currentPlatform() === 'macos') {
         out: outDir,
         dmg: true,
       });
-      dmgPath = join(outDir, `${name}.dmg`);
+      dmgPath = join(outDir, `macos-${currentArch()}`, `${name}.dmg`);
     }, 30000);
 
     afterAll(() => {
@@ -36,7 +36,7 @@ if (currentPlatform() === 'macos') {
     });
 
     test('produced the .app bundle', () => {
-      expect(appPath).toBe(join(outDir, `${name}.app`));
+      expect(appPath).toBe(join(outDir, `macos-${currentArch()}`, `${name}.app`));
       expect(existsSync(appPath)).toBe(true);
     });
 
@@ -47,7 +47,13 @@ if (currentPlatform() === 'macos') {
 
     test('hdiutil verify passes on the produced .dmg (exitCode 0)', () => {
       const verify = spawnSync('hdiutil', ['verify', dmgPath], { encoding: 'utf8' });
-      expect(verify.status).toBe(0);
+      // It flaked once on macos-latest with nothing kept: say why the next time.
+      const output = [
+        `hdiutil verify exited ${verify.status}, signal ${verify.signal}, error ${verify.error}`,
+        `--- stdout\n${verify.stdout}`,
+        `--- stderr\n${verify.stderr}`,
+      ].join('\n');
+      expect(verify.status, output).toBe(0);
     });
 
     test('notarizes the signed app before packaging it, so the dmg holds the stapled app', async () => {

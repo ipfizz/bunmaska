@@ -1,9 +1,9 @@
 import { FFIType, type Pointer } from 'bun:ffi';
-import { FFIError, UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { FFIError } from '../../../common/errors';
 import { reportCallbackError } from '../../../common/report-error';
 import { cstr } from '../cstr';
 import { dlopen } from '../dlopen';
+import { libraryAccessor } from '../library-accessor';
 
 /** An Objective-C `id`/`SEL`/`Class`/`IMP`: always a bigint (D016) in a u64 slot (D029). */
 export type Handle = bigint;
@@ -47,23 +47,9 @@ export const setNativeErrorReporterForTesting = (
   reportNativeError = report ?? reportCallbackError;
 };
 
-/** Memoise a macOS-only resource; throws {@link UnsupportedPlatformError} at call time elsewhere. */
-export const macOSLibraryAccessor = <T>(name: string, open: () => T): (() => T) => {
-  let cached: T | undefined;
-  return () => {
-    if (currentPlatform() !== 'macos') {
-      throw new UnsupportedPlatformError(`${name} is only supported on macOS`);
-    }
-    if (cached === undefined) {
-      cached = open();
-    }
-    return cached;
-  };
-};
-
 const RTLD_NOW = 2;
 
-const loadDl = macOSLibraryAccessor('libSystem dlsym', () =>
+const loadDl = libraryAccessor('macos', 'libSystem dlsym', () =>
   dlopen('/usr/lib/libSystem.B.dylib', {
     dlopen: { args: [FFIType.cstring, FFIType.i32], returns: FFIType.pointer },
     dlsym: { args: [FFIType.pointer, FFIType.cstring], returns: FFIType.pointer },

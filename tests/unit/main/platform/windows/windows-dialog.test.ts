@@ -1,35 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { ptr } from 'bun:ffi';
+import { type Pointer, read } from 'bun:ffi';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FFIError } from '../../../../../src/common/errors';
+import { openDialogSpec } from '../../../../../src/main/api/dialog-options';
 import {
   buildFileFilter,
+  type FileDialogRequest,
   initialDirectory,
-  messageBoxResponse,
-  messageBoxUType,
+  openDialogFlags,
+  openFileName,
   parseSelectedPaths,
   readFileDialogResult,
+  runFileDialog,
 } from '../../../../../src/main/platform/windows/windows-dialog';
-import type { MessageBoxSpec } from '../../../../../src/main/platform/services';
-
-/**
- * Pure option→native mapping for the Windows dialog backend. The dialogs
- * themselves are modal (untestable on CI, like macOS `runModal`); these cover the
- * `MessageBoxW` button-set/icon/response mapping, the `OPENFILENAMEW` filter
- * string, and multi-select result parsing.
- */
-const MB_OK = 0x0;
-const MB_OKCANCEL = 0x1;
-const MB_YESNO = 0x4;
-const MB_YESNOCANCEL = 0x3;
-const MB_ICONERROR = 0x10;
-const MB_ICONWARNING = 0x30;
-const MB_ICONINFORMATION = 0x40;
-const IDOK = 1;
-const IDCANCEL = 2;
-const IDYES = 6;
-const IDNO = 7;
 
 /** A UTF-16LE `lpstrFile` buffer holding `text`, zero-padded to `wchars`. */
 const fileBuffer = (text: string, wchars: number): Uint8Array => {
@@ -40,62 +25,6 @@ const fileBuffer = (text: string, wchars: number): Uint8Array => {
   }
   return buffer;
 };
-
-const spec = (buttons: string[], type?: MessageBoxSpec['type']): MessageBoxSpec => ({
-  message: 'm',
-  detail: 'd',
-  buttons,
-  ...(type !== undefined ? { type } : {}),
-});
-
-describe('messageBoxUType', () => {
-  test('button count and a cancel label pick the MessageBoxW set', () => {
-    expect(messageBoxUType(spec(['OK']))).toBe(MB_OK);
-    expect(messageBoxUType(spec(['Save', 'Cancel']))).toBe(MB_OKCANCEL);
-    expect(messageBoxUType(spec(['Save', 'Discard']))).toBe(MB_YESNO);
-    expect(messageBoxUType(spec(['Yes', 'No', 'Cancel']))).toBe(MB_YESNOCANCEL);
-    expect(messageBoxUType(spec(['a', 'b', 'c', 'd']))).toBe(MB_YESNOCANCEL);
-  });
-
-  test('severity adds the icon flag', () => {
-    expect(messageBoxUType(spec(['OK'], 'error'))).toBe(MB_OK | MB_ICONERROR);
-    expect(messageBoxUType(spec(['OK'], 'warning'))).toBe(MB_OK | MB_ICONWARNING);
-    expect(messageBoxUType(spec(['OK'], 'info'))).toBe(MB_OK | MB_ICONINFORMATION);
-    expect(messageBoxUType(spec(['OK'], 'none'))).toBe(MB_OK);
-  });
-});
-
-describe('messageBoxResponse', () => {
-  test('single OK is always index 0', () => {
-    expect(messageBoxResponse(['OK'], IDOK)).toBe(0);
-  });
-
-  test('native Cancel (and Esc) resolves to the cancel label, never the other button', () => {
-    expect(messageBoxResponse(['Cancel', 'Delete'], IDCANCEL)).toBe(0);
-    expect(messageBoxResponse(['Cancel', 'Delete'], IDOK)).toBe(1);
-    expect(messageBoxResponse(['OK', 'Cancel'], IDOK)).toBe(0);
-    expect(messageBoxResponse(['OK', 'Cancel'], IDCANCEL)).toBe(1);
-  });
-
-  test('two buttons without a cancel label map Yes/No to 0/1', () => {
-    expect(messageBoxResponse(['Save', 'Discard'], IDYES)).toBe(0);
-    expect(messageBoxResponse(['Save', 'Discard'], IDNO)).toBe(1);
-  });
-
-  test('three buttons map Cancel to the cancel label and Yes/No to the rest in order', () => {
-    const buttons = ['Cancel', 'Yes, please', 'No, thanks'];
-    expect(messageBoxResponse(buttons, IDCANCEL)).toBe(0);
-    expect(messageBoxResponse(buttons, IDYES)).toBe(1);
-    expect(messageBoxResponse(buttons, IDNO)).toBe(2);
-    expect(messageBoxResponse(['Save', "Don't Save", 'Cancel'], IDCANCEL)).toBe(2);
-    expect(messageBoxResponse(['Save', "Don't Save", 'Cancel'], IDNO)).toBe(1);
-  });
-
-  test('without a cancel label, Cancel resolves to 0 like Electron', () => {
-    expect(messageBoxResponse(['a', 'b', 'c'], IDCANCEL)).toBe(0);
-    expect(messageBoxResponse(['a', 'b', 'c'], IDYES)).toBe(1);
-  });
-});
 
 describe('buildFileFilter', () => {
   test('empty extensions → All Files only', () => {
@@ -137,12 +66,12 @@ describe('readFileDialogResult', () => {
   test('a single-select result stops at the first NUL, ignoring a longer default name', () => {
     // GetSaveFileNameW overwrote 'C:\\docs\\Untitled Document.txt' with a shorter path.
     const buffer = fileBuffer('C:\\docs\\a.txt\0ed Document.txt\0', 64);
-    expect(readFileDialogResult(ptr(buffer), 64, false)).toEqual(['C:\\docs\\a.txt']);
+    expect(readFileDialogResult(buffer, false)).toEqual(['C:\\docs\\a.txt']);
   });
 
   test('a multi-select result reads the directory and names up to the double NUL', () => {
     const buffer = fileBuffer('C:\\docs\0a.txt\0b.png\0', 64);
-    expect(readFileDialogResult(ptr(buffer), 64, true)).toEqual([
+    expect(readFileDialogResult(buffer, true)).toEqual([
       join('C:\\docs', 'a.txt'),
       join('C:\\docs', 'b.png'),
     ]);
@@ -161,5 +90,93 @@ describe('initialDirectory', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('openFileName', () => {
+  const request: FileDialogRequest = {
+    owner: 0x1234n,
+    flags: 0,
+    title: 'Export report',
+    extensions: ['json', 'csv'],
+    defaultName: 'report',
+    initialDir: '',
+  };
+
+  /** The wide string an `OPENFILENAMEW` pointer field at `offset` points to. */
+  const stringAt = (ofn: Uint8Array, offset: number): string => {
+    const address = Number(new DataView(ofn.buffer).getBigUint64(offset, true)) as Pointer;
+    let text = '';
+    for (let at = 0; read.u16(address, at) !== 0; at += 2) {
+      text += String.fromCharCode(read.u16(address, at));
+    }
+    return text;
+  };
+
+  test('names the first extension as lpstrDefExt (offset 104), so a typed name gets it', () => {
+    const dialog = openFileName(request);
+    expect(stringAt(dialog.ofn, 104)).toBe('json');
+    expect(stringAt(dialog.ofn, 48)).toBe('report');
+    expect(dialog.keepAlive.length).toBeGreaterThan(0);
+  });
+
+  test("shows Electron's title as lpstrTitle (offset 88)", () => {
+    const dialog = openFileName(request);
+    expect(stringAt(dialog.ofn, 88)).toBe('Export report');
+    expect(dialog.keepAlive.length).toBeGreaterThan(0);
+  });
+
+  test('puts the owner window at hwndOwner (offset 8), which the dialog disables while open', () => {
+    const { ofn } = openFileName(request);
+    expect(new DataView(ofn.buffer).getBigUint64(8, true)).toBe(0x1234n);
+  });
+
+  test('gives a multi-select dialog room for thousands of names, not 32K characters', () => {
+    const { ofn } = openFileName({ ...request, flags: 0x200 }); // OFN_ALLOWMULTISELECT
+    expect(new DataView(ofn.buffer).getUint32(56, true)).toBeGreaterThanOrEqual(1 << 20);
+  });
+});
+
+describe('openDialogFlags', () => {
+  const OFN_FILEMUSTEXIST = 0x1000;
+  const OFN_CREATEPROMPT = 0x2000;
+
+  test('promptToCreate asks before taking a name that does not exist, instead of refusing it', () => {
+    const flags = openDialogFlags(openDialogSpec({ properties: ['openFile', 'promptToCreate'] }));
+    expect(flags & (OFN_FILEMUSTEXIST | OFN_CREATEPROMPT)).toBe(OFN_CREATEPROMPT);
+    const plain = openDialogFlags(openDialogSpec({ properties: ['openFile'] }));
+    expect(plain & (OFN_FILEMUSTEXIST | OFN_CREATEPROMPT)).toBe(OFN_FILEMUSTEXIST);
+  });
+});
+
+describe('runFileDialog', () => {
+  const request: FileDialogRequest = {
+    owner: 0n,
+    flags: 0,
+    title: '',
+    extensions: [],
+    defaultName: '',
+    initialDir: '',
+  };
+
+  test('a FALSE return is a cancel only when CommDlgExtendedError reports no error', () => {
+    expect(
+      runFileDialog(
+        () => 0,
+        request,
+        () => 0,
+      ),
+    ).toEqual([]);
+  });
+
+  test('a FALSE return with an error code (a too-small buffer) throws instead of a cancel', () => {
+    const FNERR_BUFFERTOOSMALL = 0x3003;
+    expect(() =>
+      runFileDialog(
+        () => 0,
+        request,
+        () => FNERR_BUFFERTOOSMALL,
+      ),
+    ).toThrow(FFIError);
   });
 });

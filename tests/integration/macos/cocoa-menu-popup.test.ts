@@ -12,7 +12,6 @@ if (currentPlatform() === 'macos') {
           label: 'Copy',
           type: 'normal',
           enabled: true,
-          keyEquivalent: '',
           onClick: () => undefined,
         },
       ]);

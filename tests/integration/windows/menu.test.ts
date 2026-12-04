@@ -18,7 +18,6 @@ const item = (overrides: Partial<NativeMenuItemSpec>): NativeMenuItemSpec => ({
   label: 'Item',
   type: 'normal',
   enabled: true,
-  keyEquivalent: '',
   ...overrides,
 });
 
@@ -68,14 +67,14 @@ describe.skipIf(currentPlatform() !== 'windows')('Windows menu realizer', () => 
     loadUser32().symbols.DestroyMenu(handle);
   });
 
-  test('an editing role item stores no JS click, so its id dispatches to nothing', () => {
+  test("an editing role item runs the app's click, since WinCairo has no editing command", () => {
     const realizer = createWindowsMenuRealizer();
     let clicks = 0;
     const handle = realizer.realize([
       item({ label: 'Copy', role: 'copy', onClick: () => clicks++ }),
     ]);
     realizer.dispatchMenuCommand(1, target());
-    expect(clicks).toBe(0);
+    expect(clicks).toBe(1);
     loadUser32().symbols.DestroyMenu(handle);
   });
 

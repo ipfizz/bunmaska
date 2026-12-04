@@ -6,7 +6,7 @@ order: 4
 
 The `ipcMain` module receives messages sent from renderer processes. It registers fire-and-forget channel listeners (`on`/`once`) and request/response handlers (`handle`) that respond to `ipcRenderer.invoke`. In Bunmaska the transport is WebKit-backed (a `WKScriptMessageHandler` inbound, `evaluateJavaScript` outbound) rather than Chromium's IPC, but the router itself is transport-agnostic and the API mirrors Electron's.
 
-Unlike Electron, Bunmaska's `ipcMain` is **not** a Node.js `EventEmitter` - it is a small purpose-built router. That distinction matters in a few places, called out below. It is a singleton, imported from the main entry point:
+As in Electron, `ipcMain` is a Node.js `EventEmitter` whose events are your channels, so `off`, `addListener`, `listenerCount`, `setMaxListeners` and friends all work. It is a singleton, imported from the main entry point:
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -23,7 +23,7 @@ To push messages the other way (main to renderer), use [`webContents.send`](/doc
   * `event` IpcMainEvent
   * `...args` unknown[]
 
-Listens on `channel`. When a renderer calls `ipcRenderer.send(channel, ...args)`, `listener` is called with `listener(event, ...args)`. Returns `this`, so calls chain. The `event` object carries `sender` (the originating `WebContents`) and `reply(channel, ...args)`; see [Properties](#properties). A listener that throws is caught and logged, and the other listeners on the channel still run.
+Listens on `channel`. When a renderer calls `ipcRenderer.send(channel, ...args)`, `listener` is called with `listener(event, ...args)`. Returns `this`, so calls chain; `addListener` is the same method. The `event` object carries `sender` (the originating `WebContents`) and `reply(channel, ...args)`; see [Properties](#properties). A listener that throws becomes an uncaught exception (Electron's error box, unless you handle `uncaughtException`), and the other listeners on the channel still run. A renderer channel named `error` or `newListener` is delivered like any other, never treated as `EventEmitter`'s special events.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -35,7 +35,7 @@ ipcMain.on('counter:increment', (event, by: number) => {
 
 ```ts
 // preload.js
-import { ipcRenderer } from 'bunmaska/renderer';
+const { ipcRenderer } = require('electron');
 
 ipcRenderer.send('counter:increment', 1);
 ```
@@ -62,7 +62,7 @@ ipcMain.once('app:ready-handshake', (event) => {
 * `channel` string
 * `listener` Function
 
-Removes a specific `listener` previously added with `on` or `once` for `channel`. Returns `this`. Pass the same function reference you registered.
+Removes a specific `listener` previously added with `on` or `once` for `channel` (a `once` listener is found by the function you passed). Returns `this`; `off` is the same method. Pass the same function reference you registered.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -93,9 +93,11 @@ ipcMain.removeAllListeners();           // everything
   * `event` IpcMainInvokeEvent
   * `...args` unknown[]
 
-Registers a handler for an invokable IPC. It is called whenever a renderer runs `ipcRenderer.invoke(channel, ...args)`. If `listener` returns a Promise, its resolved value is sent back as the reply; otherwise the plain return value is used. There is exactly **one** handler per channel - calling `handle` again on the same channel replaces the previous handler.
+Registers a handler for an invokable IPC. It is called whenever a renderer runs `ipcRenderer.invoke(channel, ...args)`. If `listener` returns a Promise, its resolved value is sent back as the reply; otherwise the plain return value is used. There is exactly **one** handler per channel: as in Electron, a second `handle` (or `handleOnce`) on the same channel throws `Attempted to register a second handler for '<channel>'`, so call `removeHandler` first.
 
-If the handler throws (or rejects), the error is caught and only its `message` string is serialized back to the renderer, where the `invoke` Promise rejects. The original error object, stack, and custom properties do not cross the boundary. A result JSON cannot carry (a function, symbol or `bigint`) also rejects the `invoke`, instead of leaving it waiting forever.
+Arguments and the result are copied with Electron's structured-clone rules (`undefined`, `Date`, `Map`, `Set`, `bigint`, typed arrays, `Error` and friends arrive as themselves). A result structured clone refuses (a function, a symbol, a circular structure) rejects the `invoke` instead of leaving it waiting forever.
+
+If the handler throws (or rejects), main logs `Error occurred in handler for '<channel>':` with the error, and the renderer's `invoke` rejects with `Error invoking remote method '<channel>': <Name>: <message>`, exactly as in Electron. The stack and custom properties stay in main.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -108,7 +110,7 @@ ipcMain.handle('fs:read-config', async (event, name: string) => {
 
 ```ts
 // preload.js (bundled to a classic script, so no top-level await)
-import { ipcRenderer } from 'bunmaska/renderer';
+const { ipcRenderer } = require('electron');
 
 ipcRenderer.invoke('fs:read-config', 'app').then((config) => console.log(config));
 ```
@@ -120,7 +122,7 @@ ipcRenderer.invoke('fs:read-config', 'app').then((config) => console.log(config)
   * `event` IpcMainInvokeEvent
   * `...args` unknown[]
 
-Like `handle`, but the handler is removed after it responds to the first `invoke`. Subsequent invokes on the channel get the "no handler registered" rejection until you register again.
+Like `handle`, but the handler is removed as soon as the first `invoke` reaches it, before it runs, so a second `invoke` that arrives while the first is still running already gets the rejection. Subsequent invokes on the channel get the "no handler registered" rejection until you register again.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -134,7 +136,7 @@ ipcMain.handleOnce('license:activate', async (event, key: string) => {
 
 * `channel` string
 
-Removes the handler registered for `channel`, if any. After this, an `invoke` on the channel rejects with `No handler registered for '<channel>'`.
+Removes the handler registered for `channel`, if any. After this, an `invoke` on the channel rejects with `Error invoking remote method '<channel>': Error: No handler registered for '<channel>'`.
 
 ```ts
 import { ipcMain } from 'bunmaska';
@@ -144,30 +146,40 @@ ipcMain.removeHandler('fs:read-config');
 
 ## Events
 
-`ipcMain` is a plain router in Bunmaska, not an `EventEmitter`, so it has no module-level lifecycle events of its own. All "events" are the user-defined channels you subscribe to via `on`/`once`.
+`ipcMain`'s events are the channels renderers send on; it has no lifecycle events of its own. The channels that start with `__bunmaska:` are Bunmaska's own: `__bunmaska:webFrame.executeJavaScript` serves the preload's [`webFrame.executeJavaScript`](/docs/api/web-frame), and `__bunmaska:preload-error` reports a preload that threw. `handle` and `handleOnce` refuse both.
 
 ## Properties
 
-`ipcMain` exposes no public properties - it is the bare router singleton.
+`ipcMain` has no properties beyond the `EventEmitter` ones.
 
-The `event` argument passed to your listeners and handlers carries:
+The `event` argument passed to your listeners and handlers carries, on both `IpcMainEvent` and `IpcMainInvokeEvent`:
 
-* `event.sender` - the `WebContents` that sent the message, on both `IpcMainEvent` and `IpcMainInvokeEvent`. `BrowserWindow.fromWebContents(event.sender)` finds its window.
+* `event.sender` - the `WebContents` that sent the message. `BrowserWindow.fromWebContents(event.sender)` finds its window.
+* `event.senderFrame` - the frame that sent it, as it was when it sent: `url` and `origin` (`'null'` for an opaque one), plus `name`, `top` (itself), `parent` (`null`), `processId` and `routingId`. It is read from the sending page's `location` by the preload's bridge, so it names the page that really sent the message, even mid-navigation. It is a snapshot, not a live `WebFrameMain`: it has no methods and does not follow later navigations. `null` for a message that named no frame.
+* `event.type` (`'frame'`), `event.processId` (the web contents' `id`) and `event.frameId` (always `1`: only the main frame runs the preload).
 * `event.reply(channel, ...args)` - on `IpcMainEvent` only (the `on`/`once` event), as in Electron: sends back to the renderer the message came from, the same as `event.sender.send(...)`.
 
-The richer Electron event shape is not present (see below).
+Electron's sender check works unchanged:
+
+```ts
+const validateSender = (frame) => frame !== null && frame.origin === 'https://app.example';
+
+ipcMain.handle('get-secrets', (event) => {
+  if (!validateSender(event.senderFrame)) return null;
+  return getSecrets();
+});
+```
+
+Check `senderFrame`, not `event.sender.getURL()`: the window may have moved to another page since the message was sent.
 
 ## Not in Bunmaska (yet)
 
-The router covers the everyday `on`/`once`/`handle` flow, but several Electron members are absent. Document-worthy gaps:
+The router covers the everyday `on`/`once`/`handle` flow, but several Electron members are absent:
 
-* **`ipcMain.off`, `ipcMain.addListener`** - these Electron aliases for `removeListener`/`on` do not exist. Use `removeListener` and `on` directly.
 * **Synchronous IPC (`event.returnValue`)** - there is no synchronous `ipcRenderer.sendSync` path, so listeners cannot set `event.returnValue` to reply inline. Use `handle`/`invoke` for request/response instead.
-* **`event.frameId` / `event.processId` / `event.senderFrame`** - frame and process routing metadata is not exposed; `event.sender` is all you get, and iframe-level addressing is not modeled.
-* **`event.ports` and `MessagePort` transfer** - `MessagePortMain` / `postMessage` channels are not implemented; payloads cross as JSON, not structured clone. A `Map`, `Set`, `ArrayBuffer`, typed array, function, symbol or `bigint` is refused on both sides rather than arriving mangled: the preload throws a `TypeError`, and main throws an `InvalidArgumentError` (a handler that returns one makes the page's `invoke` reject). A Node `Buffer` sent from main arrives as `{ type: 'Buffer', data: [...] }`.
-* **`EventEmitter` surface** - because `ipcMain` is not an `EventEmitter`, methods like `eventNames()`, `listenerCount()`, `setMaxListeners()`, and `prependListener()` are unavailable.
-* **Full-fidelity error propagation** - `handle` errors are flattened to the `message` string only; stack traces and custom error properties are lost across the boundary (the same limitation Electron documents, noted here for parity).
+* **A live `WebFrameMain`** - `event.senderFrame` is a read-only snapshot without `send`, `executeJavaScript` or `frames`, and iframe-level addressing is not modeled.
+* **`event.ports` and `MessagePort` transfer** - `MessagePortMain` / `postMessage` channels are not implemented. Values are copied, never transferred, and a circular structure is refused rather than rebuilt.
 
 Everything in the [Methods](#methods) section above is genuinely wired and exercised without FFI. The router is platform-neutral and the renderer-to-main transport (the WebKit script-message channel) works on all three platforms - macOS, Linux, and Windows.
 
-One security note for Windows: there is no isolated world there yet, so the bridge lives in the page world and **any page script can invoke any handler**. If a window may load content you do not control, check `event.sender.getURL()` in the handlers that matter.
+One security note for Windows: there is no isolated world there yet, so the bridge lives in the page world and **any page script can invoke any handler**, with a `senderFrame` it wrote itself. If a window may load content you do not control, refuse foreign pages with [`will-navigate`](/docs/api/web-contents#event-will-navigate) rather than trusting `senderFrame` there.

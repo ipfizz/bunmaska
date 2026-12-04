@@ -1,9 +1,8 @@
-import { CString, FFIType, type Pointer } from 'bun:ffi';
-import { UnsupportedPlatformError } from '../../../common/errors';
-import { currentPlatform } from '../../../common/platform';
+import { FFIType } from 'bun:ffi';
+import { libraryAccessor } from '../library-accessor';
 import { dlopenLinux } from './glib-ffi';
 
-const LIBWEBKITGTK_PATH = 'libwebkitgtk-6.0.so.4';
+export const LIBWEBKITGTK_PATH = 'libwebkitgtk-6.0.so.4';
 
 /** `WebKitLoadEvent`: STARTED=0, REDIRECTED=1, COMMITTED=2, FINISHED=3. */
 export const WEBKIT_LOAD_STARTED = 0;
@@ -102,6 +101,32 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     ],
     returns: FFIType.void,
   },
+  // (view, GAsyncResult*, GError**) -> JSCValue* (transfer-full; NULL on error).
+  webkit_web_view_evaluate_javascript_finish: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
+  // WK6.0 9-arg form: (view, body, length:i64 /*-1 = NUL-terminated*/, GVariant* arguments,
+  //  world_name, source_uri, cancellable, callback, user_data); the 4.x name took other args.
+  webkit_web_view_call_async_javascript_function: {
+    args: [
+      FFIType.pointer,
+      FFIType.cstring,
+      FFIType.i64,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+      FFIType.pointer,
+    ],
+    returns: FFIType.void,
+  },
+  // (view, GAsyncResult*, GError**) -> JSCValue* (transfer-full; NULL on error).
+  webkit_web_view_call_async_javascript_function_finish: {
+    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
+    returns: FFIType.pointer,
+  },
   webkit_web_view_get_settings: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
@@ -110,11 +135,19 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     args: [FFIType.pointer, FFIType.i32],
     returns: FFIType.void,
   },
+  webkit_settings_set_allow_file_access_from_file_urls: {
+    args: [FFIType.pointer, FFIType.i32],
+    returns: FFIType.void,
+  },
   // (settings, user_agent /*null resets to default*/) -> void
   webkit_settings_set_user_agent: {
     args: [FFIType.pointer, FFIType.cstring],
     returns: FFIType.void,
   },
+  // () -> WebKitSettings* (a new reference, holding the engine's defaults)
+  webkit_settings_new: { args: [], returns: FFIType.pointer },
+  // (settings) -> const gchar*: owned by the settings, so read it before the unref
+  webkit_settings_get_user_agent: { args: [FFIType.pointer], returns: FFIType.pointer },
   webkit_web_view_get_inspector: {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
@@ -180,58 +213,10 @@ export const WEBKITGTK_FFI_SYMBOLS = {
     args: [FFIType.pointer],
     returns: FFIType.pointer,
   },
-  // (request, GInputStream*, stream_length:gint64, content_type:char* /*nullable*/) -> void.
-  // `finish` takes its own ref on the stream; -1 length = unknown.
-  webkit_uri_scheme_request_finish: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.i64, FFIType.pointer],
-    returns: FFIType.void,
-  },
   // (request, GError*) -> void.
   webkit_uri_scheme_request_finish_error: {
     args: [FFIType.pointer, FFIType.pointer],
     returns: FFIType.void,
-  },
-  // () -> WebKitNetworkSession* (transfer-none).
-  webkit_network_session_get_default: {
-    args: [],
-    returns: FFIType.pointer,
-  },
-  // (WebKitNetworkSession*) -> WebKitCookieManager* (transfer-none).
-  webkit_network_session_get_cookie_manager: {
-    args: [FFIType.pointer],
-    returns: FFIType.pointer,
-  },
-  // (manager, cancellable /*null*/, GAsyncReadyCallback, user_data /*null*/) -> void.
-  // WebKitGTK 2.42+, and Bun resolves the whole table at dlopen: this sets the backend's floor.
-  webkit_cookie_manager_get_all_cookies: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.void,
-  },
-  // (manager, GAsyncResult*, GError** /*null ok*/) -> GList* of SoupCookie*
-  // (transfer-FULL: soup_cookie_free each node's data, then g_list_free the list).
-  webkit_cookie_manager_get_all_cookies_finish: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.pointer,
-  },
-  // (manager, SoupCookie* /*NOT consumed - caller frees after the finish*/,
-  //  cancellable /*null*/, GAsyncReadyCallback, user_data /*null*/) -> void.
-  webkit_cookie_manager_add_cookie: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.void,
-  },
-  // (manager, GAsyncResult*, GError** /*null ok*/) -> gboolean (i32).
-  webkit_cookie_manager_add_cookie_finish: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.i32,
-  },
-  // Same shape as add_cookie; matches on the cookie's name+domain+path.
-  webkit_cookie_manager_delete_cookie: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.void,
-  },
-  webkit_cookie_manager_delete_cookie_finish: {
-    args: [FFIType.pointer, FFIType.pointer, FFIType.pointer],
-    returns: FFIType.i32,
   },
   // (view, region:WebKitSnapshotRegion /*i32 enum, VISIBLE=0*/, options /*i32 flags, NONE=0*/,
   //  cancellable /*null*/, GAsyncReadyCallback, user_data /*null*/) -> void.
@@ -254,25 +239,6 @@ export const WEBKITGTK_FFI_SYMBOLS = {
   },
 } as const;
 
-const cache: { ffi: ReturnType<typeof dlopenLinux<typeof WEBKITGTK_FFI_SYMBOLS>> | undefined } = {
-  ffi: undefined,
-};
-
-export const loadWebKitGtkFFI = () => {
-  const platform = currentPlatform();
-  if (platform !== 'linux') {
-    throw new UnsupportedPlatformError(
-      `loadWebKitGtkFFI() is only supported on Linux; current platform is ${platform}`,
-    );
-  }
-  if (cache.ffi) {
-    return cache.ffi;
-  }
-  const ffi = dlopenLinux(LIBWEBKITGTK_PATH, WEBKITGTK_FFI_SYMBOLS);
-  cache.ffi = ffi;
-  return ffi;
-};
-
-/** Decode `webkit_web_view_get_uri`'s borrowed string; NULL before the first load reads as `''`. */
-export const readGetUriResult = (ptr: Pointer | null): string =>
-  ptr === null ? '' : new CString(ptr).toString();
+export const loadWebKitGtkFFI = libraryAccessor('linux', 'loadWebKitGtkFFI()', () =>
+  dlopenLinux(LIBWEBKITGTK_PATH, WEBKITGTK_FFI_SYMBOLS),
+);

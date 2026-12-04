@@ -5,6 +5,7 @@ import {
   MOD1_MASK,
   MOD4_MASK,
   SHIFT_MASK,
+  withShiftLevel,
   x11KeysymName,
   x11ModifierMask,
   x11StateMatches,
@@ -28,6 +29,15 @@ describe('x11KeysymName', () => {
 
   test('maps function keys to their X names', () => {
     expect(x11KeysymName('F5')).toBe('F5');
+  });
+
+  test('maps PrintScreen and the lock keys, which Electron accepts as key codes', () => {
+    expect(['PrintScreen', 'Capslock', 'Numlock', 'Scrolllock'].map(x11KeysymName)).toEqual([
+      'Print',
+      'Caps_Lock',
+      'Num_Lock',
+      'Scroll_Lock',
+    ]);
   });
 
   test('maps named keys to X keysym strings', () => {
@@ -109,5 +119,20 @@ describe('x11StateMatches', () => {
 
   test('ignores a held pointer button', () => {
     expect(x11StateMatches(CONTROL_MASK | (1 << 8), CONTROL_MASK)).toBe(true);
+  });
+});
+
+describe('withShiftLevel', () => {
+  const XK_1 = 0x31;
+  const XK_EXCLAM = 0x21;
+
+  test("adds Shift for a character on its key's shifted level, as typing it needs", () => {
+    expect(withShiftLevel(CONTROL_MASK, XK_EXCLAM, [XK_1, XK_EXCLAM])).toBe(
+      CONTROL_MASK | SHIFT_MASK,
+    );
+  });
+
+  test('leaves a character on the unshifted level alone', () => {
+    expect(withShiftLevel(CONTROL_MASK, XK_1, [XK_1, XK_EXCLAM])).toBe(CONTROL_MASK);
   });
 });

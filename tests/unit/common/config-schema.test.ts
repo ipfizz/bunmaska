@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { validateConfig } from '../../../src/common/config-schema';
-import { InvalidArgumentError } from '../../../src/common/errors';
+import { configChannel, rendererOutDir, validateConfig } from '../../../src/common/config-schema';
+import { BunmaskaError, InvalidArgumentError } from '../../../src/common/errors';
 
 describe('validateConfig engine field', () => {
   test('omits engine when absent (default = system behaviour, no key)', () => {
@@ -79,6 +79,13 @@ describe('validateConfig strictness', () => {
     );
   });
 
+  test('keeps a preload list and rejects anything but an array of strings', () => {
+    expect(validateConfig({ preload: ['src/bridge.js'] }).preload).toEqual(['src/bridge.js']);
+    expect(() => validateConfig({ preload: 'src/bridge.js' })).toThrow(
+      /"preload" must be an array of strings/,
+    );
+  });
+
   test('rejects an array where an object is expected', () => {
     expect(() => validateConfig([])).toThrow(/config must be an object/);
     expect(() => validateConfig({ engine: [] })).toThrow(/"engine" must be an object/);
@@ -104,5 +111,73 @@ describe('validateConfig renderer field', () => {
     expect(() => validateConfig({ renderer: { entry: 'a', copy: [1] } })).toThrow(
       /"renderer.copy" must be an array of strings/,
     );
+  });
+});
+
+describe('validateConfig assets block', () => {
+  test('accepts include and exclude globs', () => {
+    const assets = { include: ['src/data/*.sqlite'], exclude: ['src/fixtures/**'] };
+    expect(validateConfig({ assets })).toEqual({ assets });
+  });
+
+  test('rejects globs that are not an array of strings', () => {
+    expect(() => validateConfig({ assets: { include: 'src/**' } })).toThrow('assets.include');
+  });
+});
+
+describe('validateConfig', () => {
+  test('accepts and copies known string fields', () => {
+    const config = validateConfig({
+      name: 'My App',
+      id: 'com.example.app',
+      entry: 'src/main.ts',
+      icon: 'icon.png',
+    });
+    expect(config).toEqual({
+      name: 'My App',
+      id: 'com.example.app',
+      entry: 'src/main.ts',
+      icon: 'icon.png',
+    });
+  });
+
+  test('accepts a nested updates object', () => {
+    const config = validateConfig({ updates: { url: 'https://x/y', channel: 'canary' } });
+    expect(config.updates).toEqual({ url: 'https://x/y', channel: 'canary' });
+  });
+
+  test('returns an empty config for {}', () => {
+    expect(validateConfig({})).toEqual({});
+  });
+
+  test('rejects a non-object config', () => {
+    expect(() => validateConfig(null)).toThrow(BunmaskaError);
+    expect(() => validateConfig('nope')).toThrow(/must be an object/);
+  });
+
+  test('rejects a non-string field naming it', () => {
+    expect(() => validateConfig({ name: 42 })).toThrow(/"name" must be a string/);
+    expect(() => validateConfig({ updates: { url: 5 } })).toThrow(/"updates.url" must be a string/);
+  });
+
+  test('rejects a non-object updates', () => {
+    expect(() => validateConfig({ updates: 'x' })).toThrow(/"updates" must be an object/);
+  });
+});
+
+describe('configChannel', () => {
+  test('defaults to stable', () => {
+    expect(configChannel({})).toBe('stable');
+  });
+
+  test('uses the configured channel', () => {
+    expect(configChannel({ updates: { channel: 'canary' } })).toBe('canary');
+  });
+});
+
+describe('rendererOutDir', () => {
+  test('defaults to dist/renderer', () => {
+    expect(rendererOutDir({ entry: 'src/renderer/main.ts' })).toBe('dist/renderer');
+    expect(rendererOutDir({ entry: 'e', outDir: 'out/r' })).toBe('out/r');
   });
 });

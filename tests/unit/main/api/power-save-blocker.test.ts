@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { app } from '../../../../src/main/api/app';
+import { app, resetAppForTesting } from '../../../../src/main/api/app';
 import { PowerSaveBlockerImpl } from '../../../../src/main/api/power-save-blocker';
 import type {
   NativeBlocker,
@@ -104,7 +104,7 @@ describe('powerSaveBlocker app identity', () => {
     try {
       blocker.start('prevent-display-sleep');
     } finally {
-      app.resetForTesting();
+      resetAppForTesting(app);
     }
     expect(names).toEqual(['Notes Test']);
   });
